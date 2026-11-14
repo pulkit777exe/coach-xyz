@@ -103,16 +103,16 @@ describe('the reachability figures AGENTS.md states are re-derivable', () => {
     expect(lib, 'no lib/ line in the untouched breakdown').not.toBeNull()
     expect(Number(app![1]) + Number(lib![1])).toBe(field(out, 'touched by nothing at all'))
 
-    // The sweep-only list has grown as components move in/out of test coverage.
+    // The sweep-only list changes as components move in/out of test coverage.
     // Match only the indented data lines, not the section's own header line —
     // and stop at the next section.
     const block = (out.split('components with NO test written for them')[1] ?? '').split(
       'the 25 largest untouched files',
     )[0]
     const sweptOnly = block.split('\n').filter((l) => /^\s{4,}\d+\s+\S/.test(l))
-    expect(sweptOnly, 'the sweep-only component list changed shape').toHaveLength(5)
+    expect(sweptOnly, 'the sweep-only component list changed shape').toHaveLength(3)
+    expect(sweptOnly.some((l) => l.includes('MarketingLanding.tsx'))).toBe(true)
     expect(sweptOnly.some((l) => l.includes('SettingsClient.tsx'))).toBe(true)
-    expect(sweptOnly.some((l) => l.includes('MemberRow.tsx'))).toBe(true)
-    expect(sweptOnly.some((l) => l.includes('DefRow.tsx'))).toBe(true)
+    expect(sweptOnly.some((l) => l.includes('OrgSwitcher.tsx'))).toBe(true)
   })
 })
