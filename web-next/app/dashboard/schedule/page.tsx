@@ -38,11 +38,7 @@ export default async function SchedulePage() {
         description="Training sessions, matches, and team events."
       />
       <div className="mt-6">
-        <ScheduleClient
-          auth0Id={auth0Id}
-          initialEvents={scheduleRes.events}
-          canWrite={canWrite}
-        />
+        <ScheduleClient auth0Id={auth0Id} initialEvents={scheduleRes.events} canWrite={canWrite} />
       </div>
     </div>
   )

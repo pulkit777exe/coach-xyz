@@ -77,7 +77,11 @@ const TIMELINE_STEPS = [
     t: 'We detect every athlete',
     d: 'MediaPipe finds each player with boxes + confidence.',
   },
-  { n: '3', t: 'Gemini reviews & corrects', d: 'Qualitative read of each attempt, labelled as judged evidence.' },
+  {
+    n: '3',
+    t: 'Gemini reviews & corrects',
+    d: 'Qualitative read of each attempt, labelled as judged evidence.',
+  },
   { n: '4', t: 'You get annotated video', d: 'Pose overlays, HUD stats, coaching cues.' },
   { n: '5', t: 'Share & track progress', d: 'Link to roster, reports and trends.' },
 ]
@@ -242,9 +246,21 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
           className={`mx-auto grid max-w-[1120px] grid-cols-1 divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0 divide-border `}
         >
           {[
-            { k: '3', l: 'bounded actions', d: 'Cricket off-drive · football instep kick · basketball free throw' },
-            { k: '33', l: 'paper criteria', d: 'CR/FB/BB IDs traced from manuscript to measurement' },
-            { k: '2', l: 'evidence lanes', d: 'Measured vs judged — labelled separately, never blended' },
+            {
+              k: '3',
+              l: 'bounded actions',
+              d: 'Cricket off-drive · football instep kick · basketball free throw',
+            },
+            {
+              k: '33',
+              l: 'paper criteria',
+              d: 'CR/FB/BB IDs traced from manuscript to measurement',
+            },
+            {
+              k: '2',
+              l: 'evidence lanes',
+              d: 'Measured vs judged — labelled separately, never blended',
+            },
           ].map((s) => (
             <div key={s.k} className="px-6 py-7 text-center">
               <p className={statLabel}>{s.l}</p>
@@ -419,7 +435,8 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
               </p>
               <div className="mt-3 flex gap-4 text-caption leading-4">
                 <span className="text-muted-foreground">
-                  <strong className="font-semibold text-primary">Measured vs judged</strong>, labelled
+                  <strong className="font-semibold text-primary">Measured vs judged</strong>,
+                  labelled
                 </span>
                 <span className="text-muted-foreground">
                   <strong className="font-semibold text-primary">No score</strong> without coverage
@@ -486,9 +503,15 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               { k: '33', d: 'paper criteria with permanent CR/FB/BB IDs, manuscript to report' },
-              { k: '2', d: 'evidence lanes — measured values never blend with qualitative judgement' },
+              {
+                k: '2',
+                d: 'evidence lanes — measured values never blend with qualitative judgement',
+              },
               { k: '≥65%', d: 'measured coverage required before any aggregate score is emitted' },
-              { k: 'F01–F14', d: 'structured failure codes — missing evidence is never scored as zero' },
+              {
+                k: 'F01–F14',
+                d: 'structured failure codes — missing evidence is never scored as zero',
+              },
             ].map((s) => (
               <div key={s.k} className={`p-6 text-center ${card}`}>
                 <p className={statLabel}>{s.d}</p>

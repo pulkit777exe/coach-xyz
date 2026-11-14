@@ -2,7 +2,14 @@ import type { UserRecord } from './user'
 import type { OrgMemberRole } from './members'
 import { mutateJson, postJob, queryJson } from './data/client'
 import { meUrl } from './data/transport'
-import type { AttendanceWithStudent, AttendanceSummary, PerformanceSeriesPoint, ReportRecord, ScheduleEvent, Student } from './org/types'
+import type {
+  AttendanceWithStudent,
+  AttendanceSummary,
+  PerformanceSeriesPoint,
+  ReportRecord,
+  ScheduleEvent,
+  Student,
+} from './org/types'
 
 // ── Player Hub API ──────────────────────────────────────────────────────────
 // Self-scoped ("/api/me/*") read-only endpoints for the player/student face.

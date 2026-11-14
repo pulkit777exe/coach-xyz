@@ -29,7 +29,9 @@ const openPalette = async () => {
   await act(async () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
   })
-  await act(async () => { await Promise.resolve() })
+  await act(async () => {
+    await Promise.resolve()
+  })
 }
 
 describe('SidebarSearch a11y semantics', () => {
@@ -42,7 +44,9 @@ describe('SidebarSearch a11y semantics', () => {
 
     await openPalette()
 
-    const input = document.body.querySelector('input[aria-label="Search pages and players"]') as HTMLInputElement | null
+    const input = document.body.querySelector(
+      'input[aria-label="Search pages and players"]',
+    ) as HTMLInputElement | null
     const listbox = document.body.querySelector('[role="listbox"]') as HTMLElement | null
     expect(input).not.toBeNull()
     expect(listbox).not.toBeNull()
@@ -55,9 +59,9 @@ describe('SidebarSearch a11y semantics', () => {
     expect(input?.getAttribute('aria-activedescendant')).toBe(activeId)
 
     await act(async () => {
-      document.body.querySelector('[role="dialog"]')?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
-      )
+      document.body
+        .querySelector('[role="dialog"]')
+        ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     })
     const updated = document.body.querySelectorAll('[role="option"]')
     expect(updated[1]?.getAttribute('aria-selected')).toBe('true')

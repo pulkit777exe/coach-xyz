@@ -1521,14 +1521,25 @@ add(
     id: 'components/org/StudentImportDialog.tsx',
     render: async () => {
       const { default: StudentImportDialog } = await import('@/components/org/StudentImportDialog')
-      return h(StudentImportDialog, { open: false, onOpenChange: noop, auth0Id: ORG, onImported: noop })
+      return h(StudentImportDialog, {
+        open: false,
+        onOpenChange: noop,
+        auth0Id: ORG,
+        onImported: noop,
+      })
     },
   },
   {
     id: 'components/org/StudentProfileHeader.tsx',
     render: async () => {
-      const { default: StudentProfileHeader } = await import('@/components/org/StudentProfileHeader')
-      return h(StudentProfileHeader, { student: student as never, canWrite: true, onEdit: noop, onDelete: noop })
+      const { default: StudentProfileHeader } =
+        await import('@/components/org/StudentProfileHeader')
+      return h(StudentProfileHeader, {
+        student: student as never,
+        canWrite: true,
+        onEdit: noop,
+        onDelete: noop,
+      })
     },
   },
   {
@@ -2061,9 +2072,8 @@ add(
   {
     id: 'components/dashboard/DashboardAnalyseClient.tsx',
     render: async () => {
-      const { default: DashboardAnalyseClient } = await import(
-        '@/components/dashboard/DashboardAnalyseClient'
-      )
+      const { default: DashboardAnalyseClient } =
+        await import('@/components/dashboard/DashboardAnalyseClient')
       return h(DashboardAnalyseClient, { auth0Id: 'test-user' })
     },
   },

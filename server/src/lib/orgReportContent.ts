@@ -63,10 +63,12 @@ export const buildReportContent = async (
   const formScores = series.filter((point) => point.metric_key === 'form_score')
   const formScoreAvg =
     formScores.length > 0
-      ? Math.round((formScores.reduce((sum, point) => sum + point.metric_value, 0) / formScores.length) * 10) /
-        10
+      ? Math.round(
+          (formScores.reduce((sum, point) => sum + point.metric_value, 0) / formScores.length) * 10,
+        ) / 10
       : null
-  const formScoreLatest = formScores.length > 0 ? formScores[formScores.length - 1].metric_value : null
+  const formScoreLatest =
+    formScores.length > 0 ? formScores[formScores.length - 1].metric_value : null
 
   const orgBlock = student_id
     ? null
@@ -91,7 +93,8 @@ export const buildReportContent = async (
     form_score_avg: formScoreAvg,
     form_score_latest: formScoreLatest,
     total_sessions: formScores.length,
-    latest_analysis_at: formScores.length > 0 ? formScores[formScores.length - 1].measured_at : null,
+    latest_analysis_at:
+      formScores.length > 0 ? formScores[formScores.length - 1].measured_at : null,
   }
   const analysesBlock = analyses.map((analysis) => ({
     server_job_id: analysis.server_job_id,
@@ -109,7 +112,9 @@ export const buildReportContent = async (
   let summary: string | null
   if (orgBlock) {
     const parts: string[] = []
-    parts.push(`${orgBlock.student_count} student(s) on the roster (${orgBlock.active_students} active).`)
+    parts.push(
+      `${orgBlock.student_count} student(s) on the roster (${orgBlock.active_students} active).`,
+    )
     if (orgBlock.avg_attendance_rate !== null) {
       parts.push(`Roster attendance over the last 30 days: ${orgBlock.avg_attendance_rate}%.`)
     }

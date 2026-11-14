@@ -140,13 +140,14 @@ describe('StudentsClient — only the newest roster read may answer', () => {
   test('a double toggle does not end up showing the rows the toggle hides', async () => {
     const StudentsClient = await load()
     await render(
-      <StudentsClient auth0Id="auth0|org"
-      initialStudents={[ACTIVE]}
-      sports={['Football']}
-      teams={[{ id: 't1', name: 'A Squad' }]}
-      canManage
-      canInvite
-    />,
+      <StudentsClient
+        auth0Id="auth0|org"
+        initialStudents={[ACTIVE]}
+        sports={['Football']}
+        teams={[{ id: 't1', name: 'A Squad' }]}
+        canManage
+        canInvite
+      />,
     )
     expect(text()).toContain('Active Alice')
 
@@ -178,13 +179,14 @@ describe('StudentsClient — only the newest roster read may answer', () => {
     // also pass the case above — the roster would simply never change.
     const StudentsClient = await load()
     await render(
-      <StudentsClient auth0Id="auth0|org"
-      initialStudents={[ACTIVE]}
-      sports={['Football']}
-      teams={[{ id: 't1', name: 'A Squad' }]}
-      canManage
-      canInvite
-    />,
+      <StudentsClient
+        auth0Id="auth0|org"
+        initialStudents={[ACTIVE]}
+        sports={['Football']}
+        teams={[{ id: 't1', name: 'A Squad' }]}
+        canManage
+        canInvite
+      />,
     )
 
     await click(buttonByLabel('Show archived'))

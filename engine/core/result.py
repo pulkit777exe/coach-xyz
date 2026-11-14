@@ -76,7 +76,7 @@ def _events(
         k = len(events) + 1
         try:
             pose_conf = float(track.conf[c.i]) if i < len(track.conf) else 0.0
-        except Exception:
+        except Exception:  # noqa: BLE001
             pose_conf = 0.0
         if not np.isfinite(pose_conf):
             pose_conf = 0.0
@@ -85,7 +85,7 @@ def _events(
         else:
             try:
                 vconf = float(verdict.get("confidence"))
-            except Exception:
+            except Exception:  # noqa: BLE001
                 vconf = 0.0
             if not np.isfinite(vconf):
                 vconf = 0.0
@@ -123,7 +123,7 @@ def _events(
         ev_result = ev_result if isinstance(ev_result, str) and ev_result else "unknown"
         try:
             t_val = float(c.t)
-        except Exception:
+        except Exception:  # noqa: BLE001
             t_val = 0.0
         if not np.isfinite(t_val):
             t_val = 0.0
@@ -190,18 +190,18 @@ def _findings(
     for event in events:
         try:
             t = float(event.get("t"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             t = 0.0
         if not np.isfinite(t):
             t = 0.0
         try:
             near = np.flatnonzero(track.valid & (np.abs(track.t - t) <= 0.5))
             frames = [round(float(track.t[j]) * fps) for j in near]
-        except Exception:
+        except Exception:  # noqa: BLE001
             frames = []
         try:
             conf = float(event.get("confidence"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             conf = 0.0
         if not np.isfinite(conf):
             conf = 0.0
@@ -209,7 +209,7 @@ def _findings(
         confirmed = bool(event.get("confirmed"))
         try:
             dur = float(getattr(pack, "display_s", 0.0) or 0.0)
-        except Exception:
+        except Exception:  # noqa: BLE001
             dur = 0.0
         if not np.isfinite(dur) or dur < 0:
             dur = 0.0
@@ -217,8 +217,8 @@ def _findings(
             {
                 "id": event.get("id"),
                 "category": event.get("type"),
-                "start_ms": int(round(t * 1000)),
-                "end_ms": int(round((t + dur) * 1000)),
+                "start_ms": int(round(t * 1000)),  # noqa: RUF046
+                "end_ms": int(round((t + dur) * 1000)),  # noqa: RUF046
                 "confidence": conf,
                 "confidence_band": band,
                 "severity": _severity(event["score"]),
@@ -353,7 +353,7 @@ def _event_detection(
                     continue
                 try:
                     idx = int(i)
-                except Exception:
+                except Exception:  # noqa: BLE001, S112
                     continue
                 if 0 <= idx < n_cands:
                     unseen_set.add(idx)
@@ -364,7 +364,7 @@ def _event_detection(
                 # prefer deriving times from candidate indices below.
                 try:
                     ft = round(float(t), 2)
-                except Exception:
+                except Exception:  # noqa: BLE001, S112
                     continue
                 if idx not in unseen_time_pairs:
                     unseen_time_pairs[idx] = ft
@@ -533,7 +533,7 @@ def build(
     if track.valid.any():
         try:
             mean_conf = float(track.conf[track.valid].mean())
-        except Exception:
+        except Exception:  # noqa: BLE001
             mean_conf = 0.0
     else:
         mean_conf = 0.0
@@ -542,7 +542,7 @@ def build(
     if confirmed_events:
         try:
             event_conf = float(np.mean([e["confidence"] for e in confirmed_events]))
-        except Exception:
+        except Exception:  # noqa: BLE001
             event_conf = mean_conf
     else:
         event_conf = mean_conf

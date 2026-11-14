@@ -23,7 +23,8 @@ export default function PerformanceChart({
 }) {
   const seriesLabels = keys.map((k) => String(config[k]?.label ?? k))
   const chartLabel =
-    label ?? (seriesLabels.length ? `Performance chart: ${seriesLabels.join(', ')}` : 'Performance chart')
+    label ??
+    (seriesLabels.length ? `Performance chart: ${seriesLabels.join(', ')}` : 'Performance chart')
   const latest = data[data.length - 1]
   const first = data[0]
   const rangeSummary =
@@ -90,7 +91,11 @@ export default function PerformanceChart({
       {data.length > 0 && (
         <details className="mt-3 rounded-[6px] border border-border bg-card">
           <summary className="cursor-pointer list-none px-3 py-2 text-meta font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
-            View {chartLabel.toLowerCase().startsWith('performance chart') ? 'chart' : chartLabel.toLowerCase()} data table ({data.length} row{data.length === 1 ? '' : 's'})
+            View{' '}
+            {chartLabel.toLowerCase().startsWith('performance chart')
+              ? 'chart'
+              : chartLabel.toLowerCase()}{' '}
+            data table ({data.length} row{data.length === 1 ? '' : 's'})
           </summary>
           <div className="overflow-x-auto border-t border-border px-3 pb-3 pt-2">
             <table className="w-full min-w-[20rem] text-left text-meta">
@@ -101,7 +106,11 @@ export default function PerformanceChart({
                     Date
                   </th>
                   {keys.map((key) => (
-                    <th key={key} scope="col" className="py-2 pr-3 font-medium text-muted-foreground">
+                    <th
+                      key={key}
+                      scope="col"
+                      className="py-2 pr-3 font-medium text-muted-foreground"
+                    >
                       {String(config[key]?.label ?? key)}
                     </th>
                   ))}
@@ -113,7 +122,10 @@ export default function PerformanceChart({
                   const dateLabel =
                     typeof dateVal === 'string' ? formatDateShort(dateVal) : String(dateVal ?? '')
                   return (
-                    <tr key={`${String(dateVal ?? idx)}-${idx}`} className="border-b border-border/60 last:border-b-0">
+                    <tr
+                      key={`${String(dateVal ?? idx)}-${idx}`}
+                      className="border-b border-border/60 last:border-b-0"
+                    >
                       <th scope="row" className="py-2 pr-3 font-medium text-foreground">
                         {dateLabel}
                       </th>

@@ -1,6 +1,13 @@
 'use client'
 
-import { CalendarIcon, MailIcon, MoreHorizontalIcon, PencilIcon, PhoneIcon, TrashIcon } from 'lucide-react'
+import {
+  CalendarIcon,
+  MailIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  PhoneIcon,
+  TrashIcon,
+} from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/9ui/ui/avatar'
 import { Button } from '@/components/9ui/ui/button'
 import {

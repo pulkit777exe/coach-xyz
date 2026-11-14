@@ -17,7 +17,14 @@ const stats: ProfessionalStats = {
       key: 'output',
       label: 'Output',
       stats: [
-        { key: 'attempts', label: 'Attempts', unit: '', value: 3, source: 'counted', note: 'moments judged to be real actions' },
+        {
+          key: 'attempts',
+          label: 'Attempts',
+          unit: '',
+          value: 3,
+          source: 'counted',
+          note: 'moments judged to be real actions',
+        },
         { key: 'conversion', label: 'Conversion', unit: '%', value: 66.7, source: 'counted' },
       ],
     },
@@ -53,7 +60,10 @@ const stats: ProfessionalStats = {
   provenance: { measured: 1, counted: 2, observed: 1 },
   bands: { developing: 'mean technique score 6.0-8.4 / 10' },
   unavailable: [
-    { label: 'Shot chart / court location', reason: 'the camera view is not mapped to court coordinates' },
+    {
+      label: 'Shot chart / court location',
+      reason: 'the camera view is not mapped to court coordinates',
+    },
   ],
 }
 

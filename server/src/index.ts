@@ -37,17 +37,17 @@ assertServiceGuardConfigured()
 // ── Global Crash Prevention ─────────────────────────────────────────────────
 process.on('unhandledRejection', (reason) => {
   logEvent('error', 'unhandled_rejection', {
-      reason: reason instanceof Error ? reason.message : String(reason),
-      stack: reason instanceof Error ? reason.stack : undefined,
-      timestamp: new Date().toISOString(),
+    reason: reason instanceof Error ? reason.message : String(reason),
+    stack: reason instanceof Error ? reason.stack : undefined,
+    timestamp: new Date().toISOString(),
   })
 })
 
 process.on('uncaughtException', (error) => {
   logEvent('error', 'uncaught_exception', {
-      message: error.message,
-      stack: error.stack,
-      timestamp: new Date().toISOString(),
+    message: error.message,
+    stack: error.stack,
+    timestamp: new Date().toISOString(),
   })
   // Give in-flight requests time to drain, then exit
   setTimeout(() => process.exit(1), 1000)
@@ -66,16 +66,14 @@ const maxRequestBodySize = Math.max(MAX_FILE_SIZE_BYTES + 10 * 1024 * 1024, 64 *
 // Only the scan route legitimately accepts a large body (multipart video).
 // Everything else is JSON metadata; cap it at the request edge so an
 // authenticated caller cannot make the process buffer hundreds of megabytes.
-const MAX_NON_UPLOAD_BODY_BYTES = Number(
-  process.env.MAX_NON_UPLOAD_BODY_BYTES ?? 2 * 1024 * 1024,
-)
+const MAX_NON_UPLOAD_BODY_BYTES = Number(process.env.MAX_NON_UPLOAD_BODY_BYTES ?? 2 * 1024 * 1024)
 
 try {
   await initializeHistoryStore()
 } catch (err) {
   logEvent('error', 'history_store_init_failed', {
-      error: err instanceof Error ? err.message : 'unknown',
-      timestamp: new Date().toISOString(),
+    error: err instanceof Error ? err.message : 'unknown',
+    timestamp: new Date().toISOString(),
   })
   // Continue — history is non-critical
 }
@@ -177,8 +175,8 @@ const app = new Elysia({
   })
 
 logEvent('info', 'server_started', {
-    port: app.server?.port,
-    maxRequestBodySize,
-  })
+  port: app.server?.port,
+  maxRequestBodySize,
+})
 logEvent('info', 'history_store_status', { enabled: historyStoreEnabled() })
 logEvent('info', 'worker_started', {})

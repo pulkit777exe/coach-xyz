@@ -147,10 +147,7 @@ export const MAX_JSON_BODY_BYTES = 1024 * 1024
  * already-parsed `body` context parameter as the second argument; `request.json()`
  * is only used as a fallback for contexts where Elysia didn't pre-parse.
  */
-export const readJsonBody = async (
-  request: Request,
-  preparsed?: unknown,
-): Promise<JsonBody> => {
+export const readJsonBody = async (request: Request, preparsed?: unknown): Promise<JsonBody> => {
   // Fast path: Elysia already parsed the JSON — validate shape only.
   if (preparsed !== undefined) {
     const body = preparsed

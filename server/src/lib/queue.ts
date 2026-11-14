@@ -4,8 +4,4 @@
 // caller-facing API unchanged so enqueue call sites (admission, aiReports) and
 // tests need zero edits.
 export type { AnalysisPayload, AiReportPayload } from './workerLifecycle'
-export {
-  JOB_PRIORITY,
-  enqueueAnalysis,
-  enqueueAiReport,
-} from './workerLifecycle'
+export { JOB_PRIORITY, enqueueAnalysis, enqueueAiReport } from './workerLifecycle'

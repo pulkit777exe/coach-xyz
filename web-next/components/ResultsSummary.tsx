@@ -109,7 +109,8 @@ export default function ResultsSummary({
   const recommendedAngles = Array.isArray(summary.recommended_angles)
     ? summary.recommended_angles
         .map((a) => {
-          const label = typeof a?.label === 'string' ? a.label : typeof a?.id === 'string' ? a.id : null
+          const label =
+            typeof a?.label === 'string' ? a.label : typeof a?.id === 'string' ? a.id : null
           const description = typeof a?.description === 'string' ? a.description : null
           if (!label && !description) return null
           return description ? `${label ?? 'Angle'} — ${description}` : (label as string)
@@ -121,7 +122,9 @@ export default function ResultsSummary({
     provenance?.engine ? `engine ${provenance.engine}` : null,
     provenance?.analyzed_at ? `analyzed ${provenance.analyzed_at}` : null,
     provenance?.sport_pack_version != null ? `pack v${provenance.sport_pack_version}` : null,
-  ].filter(Boolean).join(' · ')
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const needsReview = Boolean(summary.needs_review || summary.quality?.needs_review)
   const qualityIssues = Array.isArray(summary.quality?.issues) ? summary.quality?.issues : []
   const failures = Array.isArray(summary.failures) ? summary.failures : []
@@ -133,14 +136,17 @@ export default function ResultsSummary({
         : null
       const code = typeof f.code === 'string' ? f.code : null
       const stage = typeof f.stage === 'string' ? f.stage : null
-      const retryable = typeof f.retryable === 'boolean' ? (f.retryable ? 'retryable' : 'not retryable') : null
+      const retryable =
+        typeof f.retryable === 'boolean' ? (f.retryable ? 'retryable' : 'not retryable') : null
       let message = typeof f.message === 'string' && f.message ? f.message : ''
       if (f.code === 'F07_MISSED_CANDIDATE' && unseen) {
         message = `${unseen} candidate moment${unseen === 1 ? '' : 's'} not shown for model review${message ? ` — ${message}` : ''}`
       }
       const core = message || code || ''
       const prefix = [code, stage].filter(Boolean).join(' · ')
-      return [prefix && core && prefix !== core ? `${prefix}: ${core}` : core, retryable].filter(Boolean).join(' · ')
+      return [prefix && core && prefix !== core ? `${prefix}: ${core}` : core, retryable]
+        .filter(Boolean)
+        .join(' · ')
     })
     .filter(Boolean)
   const shotEvents = Array.isArray(summary.shot_events) ? summary.shot_events : []
@@ -191,12 +197,7 @@ export default function ResultsSummary({
           <div className="flex items-center gap-3">
             {onStartChat && (
               <Button onClick={onStartChat}>
-                <svg
-                  className="w-4 h-4 mr-2"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
+                <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -219,10 +220,13 @@ export default function ResultsSummary({
               Session summary
             </h2>
             <p className="text-body leading-[1.7] text-foreground">{narrative}</p>
-            {scopeNote ? <p className="mt-3 text-meta text-muted-foreground">Scope: {scopeNote}</p> : null}
+            {scopeNote ? (
+              <p className="mt-3 text-meta text-muted-foreground">Scope: {scopeNote}</p>
+            ) : null}
             {angle ? (
               <p className="mt-2 text-meta text-muted-foreground">
-                Angle: {angle}{angleSource ? ` (${angleSource})` : ''}
+                Angle: {angle}
+                {angleSource ? ` (${angleSource})` : ''}
               </p>
             ) : null}
             {recommendedAngles.length > 0 ? (
@@ -238,7 +242,9 @@ export default function ResultsSummary({
             {failureNotes.length > 0 && (
               <div className="mt-2 space-y-1">
                 {failureNotes.slice(0, 3).map((note, i) => (
-                  <p key={i} className="text-meta text-muted-foreground">{note}</p>
+                  <p key={i} className="text-meta text-muted-foreground">
+                    {note}
+                  </p>
                 ))}
               </div>
             )}
@@ -246,24 +252,45 @@ export default function ResultsSummary({
               <p className="mt-2 text-meta text-muted-foreground">Provenance: {provenanceNote}</p>
             ) : null}
           </div>
-        ) : qualityIssues.length > 0 || failureNotes.length > 0 || scopeNote || angle || recommendedAngles.length > 0 ? (
+        ) : qualityIssues.length > 0 ||
+          failureNotes.length > 0 ||
+          scopeNote ||
+          angle ||
+          recommendedAngles.length > 0 ? (
           <div className="gsap-item rounded-[6px] border border-border bg-card p-6 space-y-1">
-            {scopeNote ? <p className="text-meta text-muted-foreground">Scope: {scopeNote}</p> : null}
-            {angle ? <p className="text-meta text-muted-foreground">Angle: {angle}{angleSource ? ` (${angleSource})` : ''}</p> : null}
-            {recommendedAngles.length > 0 ? <p className="text-meta text-muted-foreground">Recommended angles: {recommendedAngles.join(' · ')}</p> : null}
+            {scopeNote ? (
+              <p className="text-meta text-muted-foreground">Scope: {scopeNote}</p>
+            ) : null}
+            {angle ? (
+              <p className="text-meta text-muted-foreground">
+                Angle: {angle}
+                {angleSource ? ` (${angleSource})` : ''}
+              </p>
+            ) : null}
+            {recommendedAngles.length > 0 ? (
+              <p className="text-meta text-muted-foreground">
+                Recommended angles: {recommendedAngles.join(' · ')}
+              </p>
+            ) : null}
             {qualityIssues.length > 0 && (
               <p className="text-meta text-muted-foreground">
                 Quality notes: {qualityIssues.join('; ')}
               </p>
             )}
             {failureNotes.length > 0 && (
-              <div className={`${qualityIssues.length > 0 || scopeNote || angle || recommendedAngles.length > 0 ? 'mt-1 ' : ''}space-y-1`}>
+              <div
+                className={`${qualityIssues.length > 0 || scopeNote || angle || recommendedAngles.length > 0 ? 'mt-1 ' : ''}space-y-1`}
+              >
                 {failureNotes.slice(0, 3).map((note, i) => (
-                  <p key={i} className="text-meta text-muted-foreground">{note}</p>
+                  <p key={i} className="text-meta text-muted-foreground">
+                    {note}
+                  </p>
                 ))}
               </div>
             )}
-            {provenanceNote ? <p className="text-meta text-muted-foreground">Provenance: {provenanceNote}</p> : null}
+            {provenanceNote ? (
+              <p className="text-meta text-muted-foreground">Provenance: {provenanceNote}</p>
+            ) : null}
           </div>
         ) : null}
 
@@ -409,7 +436,8 @@ export default function ResultsSummary({
                 {candidateEvents > 0 ? (
                   <>
                     {' '}
-                    · <span className="tabular-nums">{candidateEvents}</span> unconfirmed candidate{candidateEvents === 1 ? '' : 's'}
+                    · <span className="tabular-nums">{candidateEvents}</span> unconfirmed candidate
+                    {candidateEvents === 1 ? '' : 's'}
                   </>
                 ) : null}
                 {uncertainEvents > 0 ? (
@@ -505,7 +533,8 @@ export default function ResultsSummary({
                         {confirmedEvents !== null ? (
                           <>
                             {' '}
-                            · <span className="tabular-nums">{confirmedEvents}</span> confirmed events
+                            · <span className="tabular-nums">{confirmedEvents}</span> confirmed
+                            events
                           </>
                         ) : null}
                       </p>
@@ -532,7 +561,8 @@ export default function ResultsSummary({
                 </summary>
                 <div className="px-6 pb-6 pt-2 space-y-4 border-t border-border mt-2">
                   {shotEvents.map((event, index) => {
-                    const eventScore = typeof event.form_score === 'number' ? event.form_score : null
+                    const eventScore =
+                      typeof event.form_score === 'number' ? event.form_score : null
                     const toneClass =
                       eventScore === null
                         ? 'bg-accent text-muted-foreground'
@@ -578,24 +608,26 @@ export default function ResultsSummary({
                           <p className="text-muted-foreground text-body leading-[1.55] pl-3">
                             {event.feedback}
                           </p>
-                          {event.metrics && event.metrics.length > 0 && !(event.matchup?.primary?.metrics?.length) && (
-                            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 pl-3">
-                              {event.metrics
-                                .filter((metric) => typeof metric.value === 'number')
-                                .slice(0, 3)
-                                .map((metric) => (
-                                  <span
-                                    key={metric.key}
-                                    className="text-label text-muted-foreground"
-                                  >
-                                    {metric.label}{' '}
-                                    <span className="tabular-nums text-foreground">
-                                      {formatMetric(metric.value as number, metric.unit)}
+                          {event.metrics &&
+                            event.metrics.length > 0 &&
+                            !event.matchup?.primary?.metrics?.length && (
+                              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 pl-3">
+                                {event.metrics
+                                  .filter((metric) => typeof metric.value === 'number')
+                                  .slice(0, 3)
+                                  .map((metric) => (
+                                    <span
+                                      key={metric.key}
+                                      className="text-label text-muted-foreground"
+                                    >
+                                      {metric.label}{' '}
+                                      <span className="tabular-nums text-foreground">
+                                        {formatMetric(metric.value as number, metric.unit)}
+                                      </span>
                                     </span>
-                                  </span>
-                                ))}
-                            </div>
-                          )}
+                                  ))}
+                              </div>
+                            )}
                           {event.matchup && (
                             <div className="mt-3 rounded-[6px] border border-border bg-background p-3">
                               <div className="grid gap-3 sm:grid-cols-2">

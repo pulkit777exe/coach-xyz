@@ -100,8 +100,9 @@ const render = async (ui: ReactElement) => {
 }
 
 const buttonByLabel = (label: string) =>
-  [...document.body.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim() === label) ??
-  null
+  [...document.body.querySelectorAll('button')].find(
+    (b) => (b.textContent ?? '').trim() === label,
+  ) ?? null
 
 const click = async (el: HTMLElement | null) => {
   expect(el).not.toBeNull()

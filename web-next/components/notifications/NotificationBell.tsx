@@ -49,7 +49,7 @@ export default function NotificationBell() {
   // The snapshot read has its own failure flag: a caught error must not leave
   // `notifications` at `[]`, which would assert "No notifications yet".
   const [loadFailed, setLoadFailed] = useState(false)
-const [inAppEnabled, setInAppEnabled] = useState<boolean | null>(null)
+  const [inAppEnabled, setInAppEnabled] = useState<boolean | null>(null)
   const [open, setOpen] = useState(false)
   const notificationsLoadedRef = useRef(false)
   const liveNotificationIdsRef = useRef<Set<string>>(new Set())
@@ -191,16 +191,14 @@ const [inAppEnabled, setInAppEnabled] = useState<boolean | null>(null)
     markAllRead().catch((err: unknown) => {
       const failed = new Set(unreadBefore)
       for (const id of unreadBefore) locallyReadIdsRef.current.delete(id)
-      setNotifications((prev) =>
-        prev.map((n) => (failed.has(n.id) ? { ...n, read: false } : n)),
-      )
+      setNotifications((prev) => prev.map((n) => (failed.has(n.id) ? { ...n, read: false } : n)))
       setUnreadCount((prev) => prev + unreadBefore.length)
       toast.error(errorMessageOf(err, 'Could not mark notifications as read.'))
     })
     setOpen(false)
   }
 
-if (inAppEnabled !== true) return null
+  if (inAppEnabled !== true) return null
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>

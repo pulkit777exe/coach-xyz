@@ -3,9 +3,8 @@ from __future__ import annotations
 import json
 
 import numpy as np
-import pytest
 
-from core import exports, failures, judge, pipeline, render, result, sports
+from core import exports, judge, pipeline, render, result, sports
 from core.judge import Judgement
 from core.motion import Candidate
 from core.track import Track

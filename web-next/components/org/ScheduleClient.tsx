@@ -36,7 +36,12 @@ import { cn } from '@/lib/utils'
 import type { EventStatus, ScheduleEvent } from '@/lib/org/types'
 import { orgSchedule, orgDeleteEvent } from '@/lib/org/schedule'
 import { EVENT_STATUSES, EVENT_TYPE_LABELS, EVENT_STATUS_LABELS } from '@/lib/org/types'
-import { formatWeekdayLongDate, formatWeekdayMonthDay, toISODate, scheduleMonthWindow } from '@/lib/date'
+import {
+  formatWeekdayLongDate,
+  formatWeekdayMonthDay,
+  toISODate,
+  scheduleMonthWindow,
+} from '@/lib/date'
 import { usePreferences } from '@/lib/preferences'
 import type { CoachAIError } from '@/lib/data/errors'
 
@@ -462,90 +467,91 @@ export default function ScheduleClient({
             ))}
           </div>
           <div className="grid grid-cols-7">
-          {cells.map((cell, idx) => {
-            if (!cell)
+            {cells.map((cell, idx) => {
+              if (!cell)
+                return (
+                  <div
+                    key={`blank-${idx}`}
+                    className="border-border bg-background/40 min-h-28 border-b border-r p-1.5"
+                  />
+                )
+              const { date, key } = cell
+              const dayEvents = byDay.get(key) ?? []
+              const isToday = date.toDateString() === todayKey
+              const openDay = () => setDayView(date)
               return (
                 <div
-                  key={`blank-${idx}`}
-                  className="border-border bg-background/40 min-h-28 border-b border-r p-1.5"
-                />
-              )
-            const { date, key } = cell
-            const dayEvents = byDay.get(key) ?? []
-            const isToday = date.toDateString() === todayKey
-            const openDay = () => setDayView(date)
-            return (
-              <div
-                key={key}
-                onClick={openDay}
-                className={`border-border group min-h-28 cursor-pointer border-b border-r p-1.5 text-left align-top transition-colors hover:bg-accent/40 ${
-                  isToday ? 'bg-accent/40' : ''
-                }`}
-              >
-                <button
-                  type="button"
-                  aria-label={`View events for ${formatWeekdayLongDate(date)}`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    openDay()
-                  }}
-                  className={cn(
-                    'mb-1 inline-flex size-6 items-center justify-center rounded-[4px] text-caption tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 sm:size-5',
-                    isToday ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground',
-                  )}
+                  key={key}
+                  onClick={openDay}
+                  className={`border-border group min-h-28 cursor-pointer border-b border-r p-1.5 text-left align-top transition-colors hover:bg-accent/40 ${
+                    isToday ? 'bg-accent/40' : ''
+                  }`}
                 >
-                  {date.getDate()}
-                </button>
-                <div className="space-y-1">
-                  {dayEvents.slice(0, 3).map((ev) => {
-                    const meta = TYPE_META[ev.event_type] ?? TYPE_META.other
-                    const chipClassName = cn(
-                      'block w-full truncate rounded-[4px] border px-1.5 py-1.5 text-left text-label font-medium leading-tight transition-colors sm:min-h-0 sm:py-0.5',
-                      meta.text,
-                      meta.bg,
-                      meta.border,
-                      ev.status === 'cancelled' ? 'line-through opacity-60' : '',
-                      canWrite && 'hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
-                    )
-                    return canWrite ? (
+                  <button
+                    type="button"
+                    aria-label={`View events for ${formatWeekdayLongDate(date)}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      openDay()
+                    }}
+                    className={cn(
+                      'mb-1 inline-flex size-6 items-center justify-center rounded-[4px] text-caption tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 sm:size-5',
+                      isToday ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    {date.getDate()}
+                  </button>
+                  <div className="space-y-1">
+                    {dayEvents.slice(0, 3).map((ev) => {
+                      const meta = TYPE_META[ev.event_type] ?? TYPE_META.other
+                      const chipClassName = cn(
+                        'block w-full truncate rounded-[4px] border px-1.5 py-1.5 text-left text-label font-medium leading-tight transition-colors sm:min-h-0 sm:py-0.5',
+                        meta.text,
+                        meta.bg,
+                        meta.border,
+                        ev.status === 'cancelled' ? 'line-through opacity-60' : '',
+                        canWrite &&
+                          'hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+                      )
+                      return canWrite ? (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openEdit(ev, e)
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          title={ev.title}
+                          aria-label={`Edit event ${ev.title}`}
+                          className={chipClassName}
+                        >
+                          <span className="tabular-nums">{ev.starts_at.slice(11, 16)}</span>{' '}
+                          {ev.title}
+                        </button>
+                      ) : (
+                        <div key={ev.id} title={ev.title} className={chipClassName}>
+                          <span className="tabular-nums">{ev.starts_at.slice(11, 16)}</span>{' '}
+                          {ev.title}
+                        </div>
+                      )
+                    })}
+                    {dayEvents.length > 3 && (
                       <button
-                        key={ev.id}
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation()
-                          openEdit(ev, e)
+                          setDayView(date)
                         }}
-                        onKeyDown={(e) => e.stopPropagation()}
-                        title={ev.title}
-                        aria-label={`Edit event ${ev.title}`}
-                        className={chipClassName}
+                        className="text-muted-foreground block min-h-10 w-full px-1 text-left text-label tabular-nums underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 sm:min-h-0"
                       >
-                        <span className="tabular-nums">{ev.starts_at.slice(11, 16)}</span>{' '}
-                        {ev.title}
+                        +{dayEvents.length - 3} more
                       </button>
-                    ) : (
-                      <div key={ev.id} title={ev.title} className={chipClassName}>
-                        <span className="tabular-nums">{ev.starts_at.slice(11, 16)}</span>{' '}
-                        {ev.title}
-                      </div>
-                    )
-                  })}
-                  {dayEvents.length > 3 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setDayView(date)
-                      }}
-                      className="text-muted-foreground block min-h-10 w-full px-1 text-left text-label tabular-nums underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 sm:min-h-0"
-                    >
-                      +{dayEvents.length - 3} more
-                    </button>
-                  )}
+                    )}
+                  </div>
                 </div>
-              </div>
-            )
-          })}
+              )
+            })}
           </div>
         </div>
       </div>

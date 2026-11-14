@@ -360,7 +360,7 @@ def review(
         for i in unseen_sorted:
             try:
                 unseen_times.append(round(float(cands[i].t), 2))
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
         failure_list.append(
             failures.failure(

@@ -29,7 +29,13 @@ import {
   type Team,
   type TeamMember,
 } from '@/lib/teams'
-import { orgCreateMatch, orgCreateSeason, orgDeleteMatch, orgDeleteSeason, orgMatches } from '@/lib/org/compete'
+import {
+  orgCreateMatch,
+  orgCreateSeason,
+  orgDeleteMatch,
+  orgDeleteSeason,
+  orgMatches,
+} from '@/lib/org/compete'
 import { type Match, type Season } from '@/lib/org/compete'
 import { getFindingsTrends, type FindingsTrendPoint } from '@/lib/library'
 import EmptyState from './EmptyState'
@@ -262,9 +268,7 @@ export default function TeamsClient({
     void Promise.all(reads).then(() => {
       if (cancelled) return
       setPanelLoadedFor(id)
-      setPanelError((prev) =>
-        prev?.teamId === id ? prev : { teamId: id, ...error },
-      )
+      setPanelError((prev) => (prev?.teamId === id ? prev : { teamId: id, ...error }))
     })
     return () => {
       cancelled = true

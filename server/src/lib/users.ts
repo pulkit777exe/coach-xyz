@@ -51,7 +51,6 @@ export const upsertUser = async (user: {
   email_verified?: boolean
 }): Promise<UserRecord | null> => {
   return withHistoryStore(async (db) => {
-
     // Check if a user with this auth0_id already exists
     const existingById = await db<UserRecord[]>`
       select * from users where auth0_id = ${user.sub} limit 1;

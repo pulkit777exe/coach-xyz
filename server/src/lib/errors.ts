@@ -77,10 +77,7 @@ export function wrapEngineError(body: Partial<CoachAIError>): CoachAIError {
  *                              caller owns the status assignment.
  */
 export function badRequest(message?: string): CoachAIError
-export function badRequest(
-  set: { status?: number | string },
-  message?: string,
-): CoachAIError
+export function badRequest(set: { status?: number | string }, message?: string): CoachAIError
 export function badRequest(
   setOrMessage?: { status?: number | string } | string,
   message = 'Missing required parameters',
@@ -99,7 +96,6 @@ export function badRequest(
  */
 export function isQueueRetryable(error: Pick<CoachAIError, 'retryable'>): boolean {
   return error.retryable !== false
-
 }
 
 /**

@@ -136,7 +136,8 @@ export const readDeclaredVars = (root) => {
 
 /** 8/6/4/3-digit hex, longest first so `#ffffffff` is one match. Negative lookahead
  *  keeps `#12345g` (not hex) out and stops a 3-digit read of a 6-digit value. */
-export const HEX_RE = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-fA-F])/g
+export const HEX_RE =
+  /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-fA-F])/g
 /** rgb()/rgba()/hsl()/hsla() — reported in the BOUNDARY section (rule 1 is hex-scoped).
  *  NO `\b` before the name: in a Tailwind arbitrary value the function follows `_`
  *  (`shadow-[0_10px_30px_rgba(0,0,0,0.08)]`), and `_` is a word character, so a word
@@ -305,8 +306,7 @@ export const DARK_RE =
 /** Colour properties a `dark:` pair can carry. `shadow` is here so `dark:shadow-none`
  *  is CLASSIFIED (sanctioned) rather than invisible; `tokenUsage.test.ts` owns whether a
  *  shadow pairs with it at all. */
-const COLOUR_PROPS =
-  'bg|text|border|ring|from|via|to|divide|outline|decoration|fill|stroke|shadow'
+const COLOUR_PROPS = 'bg|text|border|ring|from|via|to|divide|outline|decoration|fill|stroke|shadow'
 
 const isColourClass = (cls) => new RegExp(`^(?:${COLOUR_PROPS})-`).test(cls)
 
@@ -377,7 +377,8 @@ export const classifyDarkPair = ({ cls: rawClass, lineText, colorNames, declared
     // (kind B). First-party kind A is remitted to darkVariantTokens' table by the guard;
     // first-party B no longer exists (the scrim is `--overlay` now) and `firstPartyViolations`
     // flags it if it reappears — only the vendored registry pair is tolerated.
-    const baseLit = base.length === 1 && isLiteralHue(splitChain(base[0]).cls.replace(`${prop}-`, ''))
+    const baseLit =
+      base.length === 1 && isLiteralHue(splitChain(base[0]).cls.replace(`${prop}-`, ''))
     return {
       kind: baseLit ? 'B' : 'A',
       reason: 'literal hue under dark:',
@@ -413,7 +414,8 @@ export const classifyDarkPair = ({ cls: rawClass, lineText, colorNames, declared
   if (!there || (!colorNames.has(there.name) && !isLiteralHue(baseVal))) {
     return { kind: 'U', reason: `unparseable base ${base[0]}` }
   }
-  if (here.name !== there.name) return { kind: 'C', reason: 'token → different token', base: base[0] }
+  if (here.name !== there.name)
+    return { kind: 'C', reason: 'token → different token', base: base[0] }
   if (here.alpha === there.alpha) {
     return { kind: 'E', reason: 'identical value on both sides (dead variant)', base: base[0] }
   }
@@ -449,15 +451,17 @@ export const NON_DARK_HUE_RE = new RegExp(
 )
 export const nonDarkLiteralHuesIn = (file, src) => {
   const masked = maskComments(src)
-  return [...masked.matchAll(NON_DARK_HUE_RE)]
-    // A lookbehind would exclude `dark:` but also `hover:`; filter on the token instead.
-    .filter((m) => {
-      const before = masked.slice(0, m.index)
-      const tokenStart = before.search(/[\s"'`{}]([^\s"'`]*)$/)
-      const token = (tokenStart === -1 ? before : before.slice(tokenStart + 1)) + m[0]
-      return !token.startsWith('dark:')
-    })
-    .map((m) => ({ file, line: lineAt(masked, m.index), cls: m[0] }))
+  return (
+    [...masked.matchAll(NON_DARK_HUE_RE)]
+      // A lookbehind would exclude `dark:` but also `hover:`; filter on the token instead.
+      .filter((m) => {
+        const before = masked.slice(0, m.index)
+        const tokenStart = before.search(/[\s"'`{}]([^\s"'`]*)$/)
+        const token = (tokenStart === -1 ? before : before.slice(tokenStart + 1)) + m[0]
+        return !token.startsWith('dark:')
+      })
+      .map((m) => ({ file, line: lineAt(masked, m.index), cls: m[0] }))
+  )
 }
 
 // ── Whole-tree scan ─────────────────────────────────────────────────────────────
@@ -479,9 +483,7 @@ export const scan = (root) => {
 
   const rule1First = firstParty.flatMap((f) => hexSitesIn(f.file, f.src))
   const rule1Vend = vendored.flatMap((f) => hexSitesIn(f.file, f.src))
-  const rule2First = firstParty.flatMap((f) =>
-    darkPairsIn(f.file, f.src, colorNames, declaredVars),
-  )
+  const rule2First = firstParty.flatMap((f) => darkPairsIn(f.file, f.src, colorNames, declaredVars))
   const rule2Vend = vendored.flatMap((f) => darkPairsIn(f.file, f.src, colorNames, declaredVars))
   const rule3First = firstParty.flatMap((f) => paletteSitesIn(f.file, f.src))
   const rule3Vend = vendored.flatMap((f) => paletteSitesIn(f.file, f.src))
@@ -489,17 +491,15 @@ export const scan = (root) => {
   const exempted = HEX_EXEMPTIONS.map(parseCounted)
   const countHex = (sites, entry) =>
     sites.filter((s) => s.file === entry.file && s.hex === entry.value).length
-  const rule1Unknown = rule1First.concat(rule1Vend).filter(
-    (s) => !exempted.some((e) => e.file === s.file && e.value === s.hex),
-  )
+  const rule1Unknown = rule1First
+    .concat(rule1Vend)
+    .filter((s) => !exempted.some((e) => e.file === s.file && e.value === s.hex))
 
   return {
     colorUtilityCount: colorNames.size,
     files: {
       app: firstParty.filter((f) => f.file.startsWith('app/')).map((f) => f.file),
-      components: firstParty
-        .filter((f) => f.file.startsWith('components/'))
-        .map((f) => f.file),
+      components: firstParty.filter((f) => f.file.startsWith('components/')).map((f) => f.file),
       lib: firstParty.filter((f) => f.file.startsWith('lib/')).map((f) => f.file),
       vendored: vendored.map((f) => f.file),
     },
@@ -516,20 +516,18 @@ export const scan = (root) => {
     rule3: { firstParty: rule3First, vendored: rule3Vend },
     boundary: {
       hexOutsideContext: firstParty.flatMap((f) => hexOutsideContextIn(f.file, f.src)),
-      rgbaInClass: firstParty
-        .concat(vendored)
-        .flatMap((f) =>
-          presentationValues(f.src)
-            .filter((v) => v.kind === 'className')
-            .flatMap((v) =>
-              [...v.text.matchAll(RGB_RE)].map((m) => ({
-                file: f.file,
-                line: v.line,
-                fn: m[0].slice(0, m[0].indexOf('(')),
-                vendored: isVendored(f.file),
-              })),
-            ),
-        ),
+      rgbaInClass: firstParty.concat(vendored).flatMap((f) =>
+        presentationValues(f.src)
+          .filter((v) => v.kind === 'className')
+          .flatMap((v) =>
+            [...v.text.matchAll(RGB_RE)].map((m) => ({
+              file: f.file,
+              line: v.line,
+              fn: m[0].slice(0, m[0].indexOf('(')),
+              vendored: isVendored(f.file),
+            })),
+          ),
+      ),
       nonDarkHues: firstParty.flatMap((f) => nonDarkLiteralHuesIn(f.file, f.src)),
       vendoredHues: vendored.flatMap((f) => nonDarkLiteralHuesIn(f.file, f.src)),
     },
@@ -576,12 +574,18 @@ export const formatCensus = (r) => {
   const L = []
   const fpFiles = r.files.app.length + r.files.components.length + r.files.lib.length
   L.push('web-next colour census')
-  L.push('re-derive: node scripts/colourCensus.mjs   (freshness pinned by lib/__tests__/colourTokens.test.ts)')
+  L.push(
+    're-derive: node scripts/colourCensus.mjs   (freshness pinned by lib/__tests__/colourTokens.test.ts)',
+  )
   L.push('')
   L.push('scope')
   L.push('  roots: app/, components/, lib/ — *.ts/*.tsx; *.test.* and __tests__/ excluded')
-  L.push(`  first-party files: ${fpFiles} (app ${r.files.app.length}, components ${r.files.components.length}, lib ${r.files.lib.length})`)
-  L.push(`  vendored path exemption: components/9ui/, components/interior/ — ${r.files.vendored.length} files`)
+  L.push(
+    `  first-party files: ${fpFiles} (app ${r.files.app.length}, components ${r.files.components.length}, lib ${r.files.lib.length})`,
+  )
+  L.push(
+    `  vendored path exemption: components/9ui/, components/interior/ — ${r.files.vendored.length} files`,
+  )
   L.push(`  colour utilities resolvable from @theme (--color-*): ${r.colorUtilityCount}`)
   L.push('')
   L.push('rule 1 — raw hex literals in className / inline style')
@@ -613,7 +617,9 @@ export const formatCensus = (r) => {
   L.push('rule 3 — Tailwind stock palette classes')
   L.push(`  first-party sites: ${r.rule3.firstParty.length}`)
   for (const s of r.rule3.firstParty) L.push(`    ${s.file}:${s.line} ${s.cls}`)
-  L.push(`  vendored sites: ${r.rule3.vendored.length} (path exemption present; unexercised for this rule unless shown above)`)
+  L.push(
+    `  vendored sites: ${r.rule3.vendored.length} (path exemption present; unexercised for this rule unless shown above)`,
+  )
   for (const s of r.rule3.vendored) L.push(`    ${s.file}:${s.line} ${s.cls}`)
   L.push('')
   L.push('boundary — recorded, NOT guarded (outside the three rules)')
@@ -627,7 +633,7 @@ export const formatCensus = (r) => {
   }
   if (outside.has('components/VideoPlayer.tsx')) {
     L.push(
-      "    (VideoPlayer paints to canvas, which cannot take var(): theme-invariant overlay scrims + getComputedStyle-resolved token fallbacks — components/VideoPlayer.colors.test.ts pins them)",
+      '    (VideoPlayer paints to canvas, which cannot take var(): theme-invariant overlay scrims + getComputedStyle-resolved token fallbacks — components/VideoPlayer.colors.test.ts pins them)',
     )
   }
   for (const s of r.boundary.rgbaInClass) {
@@ -661,7 +667,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     try {
       stored = readFileSync(CENSUS_PATH, 'utf8')
     } catch {
-      console.error(`FAIL  ${CENSUS_PATH} is missing — run: node scripts/colourCensus.mjs > docs/colour-census.txt`)
+      console.error(
+        `FAIL  ${CENSUS_PATH} is missing — run: node scripts/colourCensus.mjs > docs/colour-census.txt`,
+      )
       process.exit(1)
     }
     if (stored !== fresh) {

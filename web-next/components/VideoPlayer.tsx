@@ -566,7 +566,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           <ul className="mt-2 flex flex-wrap gap-2" aria-label="Key moments and events">
             {keyMoments.map(({ evt, index }) => {
               const t = evt.timestamp
-              const scoreText = evt.form_score == null ? 'score unavailable' : `score ${evt.form_score}/10`
+              const scoreText =
+                evt.form_score == null ? 'score unavailable' : `score ${evt.form_score}/10`
               const label = `${eventTypeLabel(evt.event_type)} at ${formatSeconds(t)}, ${scoreText}`
               return (
                 <li key={`${evt.event_type}-${t}-${index}`}>

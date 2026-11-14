@@ -141,7 +141,8 @@ describe('fetchNews', () => {
       </item></channel></rss>`
     const fetchImpl = (async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('feeds.bbci.co.uk/sport/football')) return new Response(duplicate, { status: 200 })
+      if (url.includes('feeds.bbci.co.uk/sport/football'))
+        return new Response(duplicate, { status: 200 })
       if (url.includes('skysports.com/rss/12040')) return new Response(duplicate, { status: 200 })
       if (url.includes('espn.com/espn/rss/soccer')) return new Response(second, { status: 200 })
       throw new Error('network down')

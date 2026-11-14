@@ -86,7 +86,7 @@ def measurements_csv(r: dict) -> str:
             ideal = m.get("ideal") or (None, None)
             try:
                 lo, hi = ideal[0], ideal[1]
-            except Exception:
+            except Exception:  # noqa: BLE001
                 lo, hi = None, None
             frames = m.get("source_frames")
             times = m.get("source_t")
@@ -154,11 +154,11 @@ def findings_csv(r: dict) -> str:
         end = f.get("end_ms")
         try:
             start_s = float(start) / 1000 if start is not None else None
-        except Exception:
+        except Exception:  # noqa: BLE001
             start_s = None
         try:
             end_s = float(end) / 1000 if end is not None else None
-        except Exception:
+        except Exception:  # noqa: BLE001
             end_s = None
         if start_s is not None and not math.isfinite(start_s):
             start_s = None
@@ -293,7 +293,7 @@ def metrics_csv(r: dict) -> str:
             ideal = m.get("ideal") or (None, None)
             try:
                 lo, hi = ideal[0], ideal[1]
-            except Exception:
+            except Exception:  # noqa: BLE001
                 lo, hi = None, None
             rows.append(
                 [
@@ -320,7 +320,7 @@ def metrics_csv(r: dict) -> str:
             ideal = m.get("ideal") or (None, None)
             try:
                 lo, hi = ideal[0], ideal[1]
-            except Exception:
+            except Exception:  # noqa: BLE001
                 lo, hi = None, None
             rows.append(
                 [

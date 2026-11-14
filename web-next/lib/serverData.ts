@@ -20,13 +20,8 @@ import {
 } from './library'
 
 import { orgOverview as libOrgOverview } from './org/overview'
-import {
-  orgSchedule as libOrgSchedule,
-} from './org/schedule'
-import {
-  orgReports as libOrgReports,
-  orgReport as libOrgReport,
-} from './org/reports'
+import { orgSchedule as libOrgSchedule } from './org/schedule'
+import { orgReports as libOrgReports, orgReport as libOrgReport } from './org/reports'
 import {
   orgStudents as libOrgStudents,
   orgStudentsSports as libOrgStudentsSports,
@@ -40,9 +35,7 @@ import {
   orgStudentPerformance as libOrgStudentPerformance,
   orgStudentAnalyses as libOrgStudentAnalyses,
 } from './org/student'
-import {
-  orgSeasons as libOrgSeasons,
-} from './org/compete'
+import { orgSeasons as libOrgSeasons } from './org/compete'
 import { orgMembers as libOrgMembers } from './members'
 import { orgSubscription as libOrgSubscription } from './org/subscription'
 import { orgAuditLogs as libOrgAuditLogs, orgInvites as libOrgInvites } from './members'

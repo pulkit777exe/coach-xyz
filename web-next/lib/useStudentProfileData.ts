@@ -14,7 +14,14 @@ import { orgAttendanceSummary } from './org/attendance'
 import { orgCompareStudents, orgStudentTrends, orgStudents } from './org/students'
 import { orgDeleteReport } from './org/reports'
 import { orgUpdatePerformanceMetric } from './org/performance'
-import { type AttendanceSummary, type ComparisonStudent, type MetricTrend, type PerformanceSeriesPoint, type ReportRecord, type Student } from './org/types'
+import {
+  type AttendanceSummary,
+  type ComparisonStudent,
+  type MetricTrend,
+  type PerformanceSeriesPoint,
+  type ReportRecord,
+  type Student,
+} from './org/types'
 
 export type MetricInput = {
   metric_key: string

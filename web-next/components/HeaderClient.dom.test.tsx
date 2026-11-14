@@ -26,39 +26,53 @@ afterEach(() => {
 describe('HeaderClient marketing nav', () => {
   test('mobile menu toggles aria state, links controls, and closes/restores on Escape', async () => {
     const { default: HeaderClient } = await import('./HeaderClient')
-    await act(async () => { root.render(<HeaderClient user={null} />) })
+    await act(async () => {
+      root.render(<HeaderClient user={null} />)
+    })
 
-    const toggle = document.body.querySelector('button[aria-label="Open menu"]') as HTMLButtonElement | null
+    const toggle = document.body.querySelector(
+      'button[aria-label="Open menu"]',
+    ) as HTMLButtonElement | null
     expect(toggle).not.toBeNull()
     expect(toggle?.getAttribute('aria-expanded')).toBe('false')
     expect(toggle?.getAttribute('aria-controls')).toBe('marketing-mobile-menu')
 
     toggle!.focus()
-    await act(async () => { toggle!.click() })
-    const closeToggle = document.body.querySelector('button[aria-label="Close menu"]') as HTMLButtonElement | null
+    await act(async () => {
+      toggle!.click()
+    })
+    const closeToggle = document.body.querySelector(
+      'button[aria-label="Close menu"]',
+    ) as HTMLButtonElement | null
     expect(closeToggle?.getAttribute('aria-expanded')).toBe('true')
     expect(document.getElementById('marketing-mobile-menu')).not.toBeNull()
 
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
-    const reopened = document.body.querySelector('button[aria-label="Open menu"]') as HTMLButtonElement | null
+    const reopened = document.body.querySelector(
+      'button[aria-label="Open menu"]',
+    ) as HTMLButtonElement | null
     expect(reopened?.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(reopened)
   })
 
   test('desktop nav group exposes menu semantics and Escape returns focus to toggle', async () => {
     const { default: HeaderClient } = await import('./HeaderClient')
-    await act(async () => { root.render(<HeaderClient user={null} />) })
+    await act(async () => {
+      root.render(<HeaderClient user={null} />)
+    })
 
-    const groupToggle = Array.from(document.body.querySelectorAll('button[aria-haspopup="menu"]')).find(
-      (b) => b.textContent?.includes('Product'),
-    ) as HTMLButtonElement | undefined
+    const groupToggle = Array.from(
+      document.body.querySelectorAll('button[aria-haspopup="menu"]'),
+    ).find((b) => b.textContent?.includes('Product')) as HTMLButtonElement | undefined
     expect(groupToggle).toBeTruthy()
     expect(groupToggle!.getAttribute('aria-expanded')).toBe('false')
 
     groupToggle!.focus()
-    await act(async () => { groupToggle!.click() })
+    await act(async () => {
+      groupToggle!.click()
+    })
     expect(groupToggle!.getAttribute('aria-expanded')).toBe('true')
     const menu = document.body.querySelector('[role="menu"]') as HTMLElement | null
     expect(menu).not.toBeNull()

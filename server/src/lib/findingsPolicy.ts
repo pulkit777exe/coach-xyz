@@ -92,7 +92,6 @@ export type FindingsTrendQuery = {
   teamId: string | null
 }
 
-
 /**
  * Pure parser for the findings-trends query string. Bounds days to 1..365,
  * strips text filters to a safe alphabet, and accepts only well-formed UUIDs

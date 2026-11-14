@@ -176,12 +176,16 @@ const load = async (opts: {
   }))
   vi.doMock('@/lib/notifications', () => ({
     fetchNotificationsWithRetry: async () => opts.snapshot(),
-    markRead: opts.markRead ?? (async (id: string) => {
-      pushed.push(`read:${id}`)
-    }),
-    markAllRead: opts.markAllRead ?? (async () => {
-      pushed.push('read-all')
-    }),
+    markRead:
+      opts.markRead ??
+      (async (id: string) => {
+        pushed.push(`read:${id}`)
+      }),
+    markAllRead:
+      opts.markAllRead ??
+      (async () => {
+        pushed.push('read-all')
+      }),
     // Real behaviour: a `data.href` wins, otherwise fall back to the analysis route.
     notificationHref: (n: { data: Record<string, unknown> }) => {
       const href = n.data.href

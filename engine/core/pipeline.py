@@ -113,7 +113,7 @@ def _load_judgement(path: Path) -> Judgement | None:
         for k, v in verdicts.items():
             try:
                 normalized[int(k)] = v
-            except Exception:
+            except Exception:  # noqa: BLE001, S112
                 continue
         raw = {**raw, "verdicts": normalized}
         return Judgement(**raw)

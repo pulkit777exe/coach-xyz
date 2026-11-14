@@ -1,7 +1,15 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { ArrowRight, CalendarDays, ClipboardCheck, FileText, History, Target, Users } from 'lucide-react'
+import {
+  ArrowRight,
+  CalendarDays,
+  ClipboardCheck,
+  FileText,
+  History,
+  Target,
+  Users,
+} from 'lucide-react'
 
 import { getSession } from '@/lib/session'
 import { unstable_noStore as noStore } from 'next/cache'
@@ -53,11 +61,7 @@ function roleTone(role: OrgMemberRole): StatusTone {
  * caller's permissions.
  */
 function isPermissionDenied(err: unknown): boolean {
-  return (
-    !!err &&
-    typeof err === 'object' &&
-    (err as { code?: unknown }).code === 'FORBIDDEN'
-  )
+  return !!err && typeof err === 'object' && (err as { code?: unknown }).code === 'FORBIDDEN'
 }
 
 /**

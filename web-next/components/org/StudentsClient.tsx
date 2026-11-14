@@ -124,7 +124,7 @@ export default function StudentsClient({
   // each other, so an earlier response could land last. Same rule as the debounced
   // searches: only the newest roster read may answer.
   const rosterSeq = useRef(0)
-const [showArchived, setShowArchived] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteForBulk, setInviteForBulk] = useState(false)

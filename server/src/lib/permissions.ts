@@ -70,11 +70,7 @@ const JUNIOR_COACH_PERMISSIONS: readonly Permission[] = [
   'attendance.mark',
 ]
 
-const PLAYER_PERMISSIONS: readonly Permission[] = [
-  'team.read',
-  'analysis.read',
-  'report.read',
-]
+const PLAYER_PERMISSIONS: readonly Permission[] = ['team.read', 'analysis.read', 'report.read']
 
 const ROLE_PERMISSIONS: Record<OrgMemberRole, readonly Permission[]> = {
   owner: ALL,
@@ -134,10 +130,7 @@ export function hasPermission(
   return false
 }
 
-export function canAssignRole(
-  actorRole: OrgMemberRole | null,
-  targetRole: OrgMemberRole,
-): boolean {
+export function canAssignRole(actorRole: OrgMemberRole | null, targetRole: OrgMemberRole): boolean {
   if (actorRole === 'owner') {
     return targetRole === 'head_coach' || targetRole === 'junior_coach' || targetRole === 'player'
   }

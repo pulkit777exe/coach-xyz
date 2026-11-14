@@ -77,10 +77,15 @@ export async function enqueueAnalysis(job: AnalysisPayload): Promise<void> {
     created_at: Date.now(),
     owner_ids: job.owner_ids ?? [],
   })
-  await enqueueDurableJob('analysis', job.server_job_id, { ...job }, {
-    priority: job.priority ?? JOB_PRIORITY,
-    maxAttempts: 3,
-  })
+  await enqueueDurableJob(
+    'analysis',
+    job.server_job_id,
+    { ...job },
+    {
+      priority: job.priority ?? JOB_PRIORITY,
+      maxAttempts: 3,
+    },
+  )
 }
 
 /** Create a queued report job record and enqueue the durable job. */
@@ -89,9 +94,14 @@ export const enqueueAiReport = async (
 ): Promise<string | null> => {
   const reportJobId = randomUUID()
   await initAiReportJob({ report_job_id: reportJobId, auth0_id: payload.auth0_id })
-  await enqueueDurableJob('ai_report', reportJobId, { ...payload, report_job_id: reportJobId }, {
-    maxAttempts: 3,
-  })
+  await enqueueDurableJob(
+    'ai_report',
+    reportJobId,
+    { ...payload, report_job_id: reportJobId },
+    {
+      maxAttempts: 3,
+    },
+  )
   return reportJobId
 }
 
@@ -132,12 +142,17 @@ const notifyFailure = async (
 async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
   const payload = job.payload
   try {
-    await runAnalysisProcessor(payload, async () => 'processing', {
-      analyzeVideo,
-      getEngineJobStatus,
-      getJob,
-      persistAnalysisStatus,
-    }, DEFAULT_MODEL)
+    await runAnalysisProcessor(
+      payload,
+      async () => 'processing',
+      {
+        analyzeVideo,
+        getEngineJobStatus,
+        getJob,
+        persistAnalysisStatus,
+      },
+      DEFAULT_MODEL,
+    )
     await completeJob('analysis', job.key)
     await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
   } catch (error) {
@@ -219,14 +234,16 @@ async function drain(): Promise<void> {
         payload: job.payload,
         attempts: job.attempts,
         max_attempts: job.max_attempts,
-      })),
+      }),
+    ),
     ...claimedReports.map((job) =>
       processReportJob({
         key: job.key,
         payload: job.payload,
         attempts: job.attempts,
         max_attempts: job.max_attempts,
-      })),
+      }),
+    ),
   ])
 }
 
@@ -253,7 +270,12 @@ const runStuckRecovery = async () => {
   }
   for (const job of await failStuckJobs('analysis', STUCK_TIMEOUT_MS)) {
     const payload = job.payload as unknown as AnalysisPayload
-    await notifyFailure(payload, 'Job exceeded the 13 minute timeout.', job.attempts, job.max_attempts)
+    await notifyFailure(
+      payload,
+      'Job exceeded the 13 minute timeout.',
+      job.attempts,
+      job.max_attempts,
+    )
     reclaimed += 1
   }
   for (const job of await failStuckJobs('ai_report', STUCK_TIMEOUT_MS)) {

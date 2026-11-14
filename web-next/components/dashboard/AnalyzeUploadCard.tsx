@@ -23,16 +23,13 @@ export function AnalyzeUploadCard({ onFileSelected }: AnalyzeUploadCardProps) {
       const file = e.dataTransfer.files[0]
       if (file) onFileSelected(file)
     },
-    [onFileSelected]
+    [onFileSelected],
   )
 
-  const handleDragOver = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault()
-      setDragActive(true)
-    },
-    []
-  )
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault()
+    setDragActive(true)
+  }, [])
 
   const handleDragLeave = useCallback(() => setDragActive(false), [])
 
@@ -41,7 +38,7 @@ export function AnalyzeUploadCard({ onFileSelected }: AnalyzeUploadCardProps) {
       const file = e.target.files?.[0]
       if (file) onFileSelected(file)
     },
-    [onFileSelected]
+    [onFileSelected],
   )
 
   const maxSizeMB = Math.round(MAX_FILE_SIZE_BYTES / (1024 * 1024))

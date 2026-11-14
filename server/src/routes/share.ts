@@ -15,9 +15,7 @@ import {
 } from '../lib/serviceGuard'
 import { createShareTokenStore } from '../lib/shareTokens'
 import type { ShareTokenStore } from '../lib/shareTokens'
-import {
-  getAnalysisByServerJobId,
-} from '../lib/analyses'
+import { getAnalysisByServerJobId } from '../lib/analyses'
 import type { DashboardAnalysis } from '../lib/analyses'
 import { readRequestMeta } from '../lib/requestMeta'
 import { checkLimit } from '../lib/ratelimit'
@@ -90,57 +88,60 @@ export const publicShareRoute = (deps: ShareRouteDeps = {}) => {
   const store = deps.store ?? defaultStore
   const getAnalysis = deps.getAnalysis ?? getAnalysisByServerJobId
 
-  return new Elysia({ name: 'publicShare' }).get('/api/share/:token', async ({ params, request, set }) => {
-    const { token } = params as { token: string }
-    if (!token) {
-      return badRequest(set, 'Missing share token')
-    }
-
-    const meta = readRequestMeta(request)
-    const { allowed, reset } = await checkLimit({
-      key: `rl:share:public:${meta.clientIp ?? 'unknown'}`,
-      limit: 120,
-      windowSec: 60,
-    })
-    if (!allowed) {
-      const retryAfter = Math.ceil((reset - Date.now()) / 1000)
-      set.status = 429
-      return {
-        ...buildError('RATE_LIMITED', 'Too many share requests. Try again later.', true),
-        retry_after: retryAfter,
+  return new Elysia({ name: 'publicShare' }).get(
+    '/api/share/:token',
+    async ({ params, request, set }) => {
+      const { token } = params as { token: string }
+      if (!token) {
+        return badRequest(set, 'Missing share token')
       }
-    }
 
-    // Raw read first so we can distinguish 404 (never existed) from 410 (expired).
-    const record = await store.getShareToken(token)
-    if (!record) {
-      set.status = 404
-      return buildError('NOT_FOUND', 'Share link not found or was removed', false)
-    }
-    if (Date.parse(record.expires_at) <= Date.now()) {
-      set.status = 410
-      return buildError('SHARE_EXPIRED', 'This share link has expired.', false)
-    }
+      const meta = readRequestMeta(request)
+      const { allowed, reset } = await checkLimit({
+        key: `rl:share:public:${meta.clientIp ?? 'unknown'}`,
+        limit: 120,
+        windowSec: 60,
+      })
+      if (!allowed) {
+        const retryAfter = Math.ceil((reset - Date.now()) / 1000)
+        set.status = 429
+        return {
+          ...buildError('RATE_LIMITED', 'Too many share requests. Try again later.', true),
+          retry_after: retryAfter,
+        }
+      }
 
-    const analysis = await getAnalysis(record.server_job_id)
-    if (!analysis) {
-      set.status = 404
-      return buildError('NOT_FOUND', 'Analysis not found', false)
-    }
+      // Raw read first so we can distinguish 404 (never existed) from 410 (expired).
+      const record = await store.getShareToken(token)
+      if (!record) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Share link not found or was removed', false)
+      }
+      if (Date.parse(record.expires_at) <= Date.now()) {
+        set.status = 410
+        return buildError('SHARE_EXPIRED', 'This share link has expired.', false)
+      }
 
-    set.status = 200
-    return {
-      server_job_id: record.server_job_id,
-      expires_at: record.expires_at,
-      analysis: {
-        summary_json: analysis.summary_json,
-        display_name: analysis.display_name,
-        requested_at: analysis.requested_at,
-        model: analysis.model,
-        video_ready: analysis.video_ready,
-      },
-    }
-  })
+      const analysis = await getAnalysis(record.server_job_id)
+      if (!analysis) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Analysis not found', false)
+      }
+
+      set.status = 200
+      return {
+        server_job_id: record.server_job_id,
+        expires_at: record.expires_at,
+        analysis: {
+          summary_json: analysis.summary_json,
+          display_name: analysis.display_name,
+          requested_at: analysis.requested_at,
+          model: analysis.model,
+          video_ready: analysis.video_ready,
+        },
+      }
+    },
+  )
 }
 
 export default new Elysia({ name: 'share' }).use(orgShareRoute()).use(publicShareRoute())

@@ -19,8 +19,9 @@ export interface ServerJob {
   owner_ids?: string[]
 }
 
-const ownerSet = (auth0Id: string | null, requestedBy: string | null): string[] =>
-  [...new Set([auth0Id, requestedBy].filter((s): s is string => Boolean(s)))]
+const ownerSet = (auth0Id: string | null, requestedBy: string | null): string[] => [
+  ...new Set([auth0Id, requestedBy].filter((s): s is string => Boolean(s))),
+]
 
 export async function saveJob(job: ServerJob): Promise<void> {
   // Admission (persistAnalysisStart) already wrote the analysis row; this

@@ -260,7 +260,10 @@ function MarketingNav({ user }: { user: HeaderUser }) {
       </div>
 
       {open && (
-        <div id="marketing-mobile-menu" className="border-t border-topbar-border bg-topbar lg:hidden">
+        <div
+          id="marketing-mobile-menu"
+          className="border-t border-topbar-border bg-topbar lg:hidden"
+        >
           <div className="mx-auto flex max-w-[1200px] flex-col px-5 py-3">
             {NAV_GROUPS.map((g) => (
               <div key={g.label} className="py-1">

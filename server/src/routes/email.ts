@@ -23,9 +23,7 @@ const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000'
 /** Max recipients per invite request — bounds one POST's Resend spend. */
 export const MAX_INVITE_BATCH = 25
 
-export type InviteBatch =
-  | { ok: true; addresses: string[] }
-  | { ok: false; message: string }
+export type InviteBatch = { ok: true; addresses: string[] } | { ok: false; message: string }
 
 /** Pure validation for the invite batch (size cap + address shaping). */
 export const validateInviteBatch = (emails: unknown): InviteBatch => {
@@ -223,7 +221,10 @@ export default new Elysia()
       }
     }
     if (!recipient || !isEmail(recipient)) {
-      return badRequest(set, 'No valid recipient for this report (student has no email and no `to` given).')
+      return badRequest(
+        set,
+        'No valid recipient for this report (student has no email and no `to` given).',
+      )
     }
 
     const content = (report.content_json ?? {}) as { summary?: string | null }

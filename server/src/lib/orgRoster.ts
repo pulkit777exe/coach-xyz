@@ -330,7 +330,6 @@ export const importStudents = async (
   rows: Array<{ cleaned: Record<string, unknown> }>,
 ): Promise<ImportResult> => {
   return withHistoryStore(async (db) => {
-
     const result: ImportResult = {
       imported: 0,
       failed: [],

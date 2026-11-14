@@ -25,7 +25,9 @@ export const compareStudents = async (
 
   for (const studentId of studentIds) {
     const series = await getStudentPerformanceSeries(auth0Id, studentId, {})
-    const values = series.filter((point) => point.metric_key === metricKey).map((point) => point.metric_value)
+    const values = series
+      .filter((point) => point.metric_key === metricKey)
+      .map((point) => point.metric_value)
     const student = await getStudent(auth0Id, studentId)
 
     result.push({
@@ -117,7 +119,6 @@ export const searchOrg = async (auth0Id: string, query: string): Promise<OrgSear
 
   return (
     (await withHistoryStore(async (db) => {
-
       const [students, schedule, reports, analyses] = await Promise.all([
         db<
           {
@@ -191,7 +192,8 @@ export const searchOrg = async (auth0Id: string, query: string): Promise<OrgSear
         students: (students ?? []).map((student) => ({
           id: student.id,
           label: student.full_name,
-          subtitle: [student.email, student.sport, student.position].filter(Boolean).join(' · ') || null,
+          subtitle:
+            [student.email, student.sport, student.position].filter(Boolean).join(' · ') || null,
         })),
         schedule: (schedule ?? []).map((event) => ({
           id: event.id,

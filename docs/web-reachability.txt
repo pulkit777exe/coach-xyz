@@ -9,39 +9,39 @@ touched by nothing at all         60
   static import edge              74.3% of files
   any loader at all (edge+sweep)  75.5% of files
 
-lines in source                  36475
-lines in untouched files         4643  (12.7%)
+lines in source                  37045
+lines in untouched files         4655  (12.6%)
 
 touched by nothing, by top-level directory
-  app            54 files    4428 lines
+  app            54 files    4440 lines
   lib             6 files     215 lines
 
 components with NO test written for them (sweep-rendered only)
-    459  components/MarketingLanding.tsx
+    516  components/MarketingLanding.tsx
     164  components/org/SettingsClient.tsx
     133  components/org/OrgSwitcher.tsx
 
 the 25 largest untouched files
-    303  app/dashboard/org/page.tsx
-    249  app/pricing/page.tsx
+    307  app/dashboard/org/page.tsx
+    253  app/pricing/page.tsx
     238  app/dashboard/news/page.tsx
     234  app/dashboard/features/page.tsx
     184  app/account/page.tsx
     177  app/dashboard/support/page.tsx
+    169  app/about/page.tsx
     167  app/dashboard/history/page.tsx
-    165  app/about/page.tsx
     149  app/dashboard/help/page.tsx
     147  lib/useAnalysisDetailState.ts
     142  app/dashboard/page.tsx
     132  app/privacy/page.tsx
     132  app/terms/page.tsx
     131  app/dashboard/layout.tsx
-    126  app/features/page.tsx
+    130  app/features/page.tsx
     103  app/contact/page.tsx
      91  app/dashboard/_shell.ts
      83  app/dashboard/students/[id]/page.tsx
      75  app/login/page.tsx
-     74  app/layout.tsx
+     73  app/layout.tsx
      71  app/player/layout.tsx
      67  app/signup/page.tsx
      65  app/dashboard/attendance/page.tsx

@@ -9,7 +9,6 @@ import { Toaster } from '@/components/9ui/ui/sonner'
 import './globals.css'
 import { Analytics } from '@vercel/analytics/next'
 
-
 export const metadata: Metadata = {
   title: 'CoachXYZ | AI Sports Form Analysis',
   description:

@@ -179,8 +179,8 @@ export default function InvitesClient({
           // landed (so the list below really is empty) and a refresh that failed with
           // rows from an earlier successful read still on screen.
           <p className="text-body text-muted-foreground">
-            Invitations could not be read. This is a loading problem, not an empty list — reload
-            the page.
+            Invitations could not be read. This is a loading problem, not an empty list — reload the
+            page.
           </p>
         ) : (
           invites.length === 0 && (

@@ -101,7 +101,10 @@ export default new Elysia()
       )
     })
     if (invalid) {
-      return badRequest(set, 'Entry requires a valid student_id, session_date (YYYY-MM-DD) and status')
+      return badRequest(
+        set,
+        'Entry requires a valid student_id, session_date (YYYY-MM-DD) and status',
+      )
     }
 
     // Verify every student belongs to this org before any write.

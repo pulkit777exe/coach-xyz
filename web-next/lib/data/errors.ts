@@ -210,8 +210,7 @@ export function streamFailureError(
 ): ScanProgressFailedError | ChatFailedError {
   const message = (body?.message as string | undefined) ?? defaultMessage
   return { code, message, layer: 'server', retryable: true } as
-    | ScanProgressFailedError
-    | ChatFailedError
+    ScanProgressFailedError | ChatFailedError
 }
 
 export function unknownError(err: unknown): UnknownDataError {

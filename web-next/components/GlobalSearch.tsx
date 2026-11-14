@@ -215,16 +215,28 @@ export default function GlobalSearch({ sub }: { sub: string | null }) {
                 </div>
               </>
             ) : error ? (
-              <p role="status" aria-live="polite" className="px-4 py-8 text-center text-body text-muted-foreground">
+              <p
+                role="status"
+                aria-live="polite"
+                className="px-4 py-8 text-center text-body text-muted-foreground"
+              >
                 {error}
               </p>
             ) : loading && !results ? (
-              <div role="status" aria-live="polite" className="flex items-center justify-center py-8">
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center justify-center py-8"
+              >
                 <Spinner />
                 <span className="sr-only">Searching</span>
               </div>
             ) : totalItems === 0 ? (
-              <p role="status" aria-live="polite" className="px-4 py-8 text-center text-body text-muted-foreground">
+              <p
+                role="status"
+                aria-live="polite"
+                className="px-4 py-8 text-center text-body text-muted-foreground"
+              >
                 No results for &apos;{query.trim()}&apos;
               </p>
             ) : (

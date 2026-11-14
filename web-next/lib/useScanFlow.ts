@@ -226,8 +226,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
 
   const handlePlayerSelected = useCallback(
     async (playerIndex: number) => {
-      const active =
-        angleScans.find((s) => (s.angle ?? 'primary') === activeAngle) ?? scanResult
+      const active = angleScans.find((s) => (s.angle ?? 'primary') === activeAngle) ?? scanResult
       if (!active) return
       try {
         await beginAnalyze(active, playerIndex)

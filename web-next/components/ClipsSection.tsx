@@ -151,8 +151,7 @@ export default function ClipsSection({ auth0Id, jobId, onSeek }: ClipsSectionPro
             // instruction to act on data we do not have: a coach with saved clips would
             // re-mark the same ranges and duplicate them.
             <p className="py-2 text-meta text-muted-foreground">
-              Clips failed to load. This is a loading problem, not an empty list — reload to
-              retry.
+              Clips failed to load. This is a loading problem, not an empty list — reload to retry.
             </p>
           ) : signedOut ? (
             // Signed out: no read was attempted, so neither the failed copy nor the empty

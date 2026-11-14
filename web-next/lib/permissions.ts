@@ -70,11 +70,7 @@ const JUNIOR_COACH_PERMISSIONS: readonly Permission[] = [
   'attendance.write',
 ]
 
-const PLAYER_PERMISSIONS: readonly Permission[] = [
-  'team.read',
-  'analysis.read',
-  'report.read',
-]
+const PLAYER_PERMISSIONS: readonly Permission[] = ['team.read', 'analysis.read', 'report.read']
 
 /** Role → granted permissions. Exported for the pinning test only. */
 export const ROLE_PERMISSIONS: Record<OrgMemberRole, readonly Permission[]> = {
@@ -103,11 +99,7 @@ export function hasPermission(
  * Roles allowed to email a report. Pinned from the app-level
  * `orgRoleGuard([...])` on the email route family in server/src/index.ts.
  */
-export const REPORT_SEND_ROLES: readonly OrgMemberRole[] = [
-  'owner',
-  'head_coach',
-  'junior_coach',
-]
+export const REPORT_SEND_ROLES: readonly OrgMemberRole[] = ['owner', 'head_coach', 'junior_coach']
 
 /**
  * Roles allowed to delete a team. Pinned from the owner floor in

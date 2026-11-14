@@ -43,7 +43,9 @@ describe('Drawer', () => {
     const titleId = dialog?.getAttribute('aria-labelledby')
     expect(document.getElementById(titleId!)?.textContent).toBe('Analysis Metadata')
 
-    const closeBtn = document.body.querySelector('button[aria-label="Close drawer"]') as HTMLButtonElement | null
+    const closeBtn = document.body.querySelector(
+      'button[aria-label="Close drawer"]',
+    ) as HTMLButtonElement | null
     expect(closeBtn).not.toBeNull()
     expect(document.activeElement).toBe(closeBtn)
 

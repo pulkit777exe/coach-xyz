@@ -38,7 +38,11 @@ export default new Elysia()
     const verified = caller.verified
     if (!caller.can('medical.read')) {
       set.status = 403
-      return buildError('FORBIDDEN', 'Recording wellness data requires the medical permission', false)
+      return buildError(
+        'FORBIDDEN',
+        'Recording wellness data requires the medical permission',
+        false,
+      )
     }
     const raw = (body ?? {}) as Record<string, unknown>
     const checkin = await createWellnessCheckin(auth0Id, verified, {

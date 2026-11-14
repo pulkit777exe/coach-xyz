@@ -21,7 +21,10 @@ describe('me routes contract (real app, identity boundary)', () => {
     const cases: Array<[string, RequestInit]> = [
       ['/api/me/orgs', {}],
       ['/api/me/profile', {}],
-      ['/api/me/profile', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' }],
+      [
+        '/api/me/profile',
+        { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' },
+      ],
       ['/api/me/attendance', {}],
       ['/api/me/schedule', {}],
       ['/api/me/performance', {}],
@@ -29,15 +32,26 @@ describe('me routes contract (real app, identity boundary)', () => {
       ['/api/me/analyses', {}],
       ['/api/me/reports', {}],
       ['/api/me/reports/rep-1', {}],
-      ['/api/me/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }],
-      ['/api/me/invites/accept', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }],
+      [
+        '/api/me/analyze',
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
+      ],
+      [
+        '/api/me/invites/accept',
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
+      ],
       ['/api/me/attribution/mint', {}],
     ]
 
     for (const [path, init] of cases) {
       const res = await guarded(path, init)
       expect(res.status).toBe(403)
-      const body = (await res.json()) as { code?: string; layer?: string; retryable?: boolean; message?: unknown }
+      const body = (await res.json()) as {
+        code?: string
+        layer?: string
+        retryable?: boolean
+        message?: unknown
+      }
       expect(body).toMatchObject({ code: 'FORBIDDEN', layer: 'server', retryable: false })
       expect(typeof body.message).toBe('string')
     }
@@ -54,6 +68,7 @@ describe('me routes contract (real app, identity boundary)', () => {
 })
 
 process.on('exit', () => {
-  if (prevToken === undefined) delete (process.env as Record<string, string | undefined>).SERVICE_TOKEN
+  if (prevToken === undefined)
+    delete (process.env as Record<string, string | undefined>).SERVICE_TOKEN
   else process.env.SERVICE_TOKEN = prevToken
 })

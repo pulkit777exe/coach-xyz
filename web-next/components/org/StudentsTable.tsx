@@ -74,25 +74,46 @@ export function StudentsTable({
                     aria-label="Select all students"
                   />
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                <th
+                  scope="col"
+                  className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground"
+                >
                   Student
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                <th
+                  scope="col"
+                  className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground"
+                >
                   Sport
                 </th>
-                <th scope="col" className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground md:table-cell">
+                <th
+                  scope="col"
+                  className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground md:table-cell"
+                >
                   Team
                 </th>
-                <th scope="col" className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground md:table-cell">
+                <th
+                  scope="col"
+                  className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground md:table-cell"
+                >
                   Position
                 </th>
-                <th scope="col" className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground md:table-cell">
+                <th
+                  scope="col"
+                  className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground md:table-cell"
+                >
                   Joined
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                <th
+                  scope="col"
+                  className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground"
+                >
                   Status
                 </th>
-                <th scope="col" className="px-4 py-2.5 text-right text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                <th
+                  scope="col"
+                  className="px-4 py-2.5 text-right text-label font-medium uppercase tracking-[0.08em] text-muted-foreground"
+                >
                   Actions
                 </th>
               </tr>

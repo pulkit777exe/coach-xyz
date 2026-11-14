@@ -42,7 +42,10 @@ function compactDiagnostics(finding: Finding): string | null {
     const more = finding.evidence_frames.length > 3 ? ` +${finding.evidence_frames.length - 3}` : ''
     parts.push(`evidence frames ${shown}${more}`)
   }
-  if (typeof finding.measured_at_timestamp === 'number' && Number.isFinite(finding.measured_at_timestamp)) {
+  if (
+    typeof finding.measured_at_timestamp === 'number' &&
+    Number.isFinite(finding.measured_at_timestamp)
+  ) {
     parts.push(`measured ${finding.measured_at_timestamp.toFixed(1)}s`)
   }
   if (finding.model_versions && typeof finding.model_versions === 'object') {

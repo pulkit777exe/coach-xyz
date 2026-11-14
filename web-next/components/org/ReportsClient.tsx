@@ -133,7 +133,13 @@ export default function ReportsClient({
           toast.success('AI report generated')
           setAiPending(null)
           setAiOpen(false)
-          setAiForm({ student_id: 'all', report_type: 'progress', period_start: '', period_end: '', title: '' })
+          setAiForm({
+            student_id: 'all',
+            report_type: 'progress',
+            period_start: '',
+            period_end: '',
+            title: '',
+          })
         } else if (res.status === 'failed') {
           setAiPending(null)
           setAiError('AI report generation failed. Please try again.')
@@ -393,22 +399,40 @@ export default function ReportsClient({
               <caption className="sr-only">Generated reports</caption>
               <thead>
                 <tr className="border-b border-border">
-                  <th scope="col" className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em]">
+                  <th
+                    scope="col"
+                    className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em]"
+                  >
                     Report
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em]">
+                  <th
+                    scope="col"
+                    className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em]"
+                  >
                     Type
                   </th>
-                  <th scope="col" className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] md:table-cell">
+                  <th
+                    scope="col"
+                    className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] md:table-cell"
+                  >
                     Student
                   </th>
-                  <th scope="col" className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] lg:table-cell">
+                  <th
+                    scope="col"
+                    className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] lg:table-cell"
+                  >
                     Period
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em]">
+                  <th
+                    scope="col"
+                    className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em]"
+                  >
                     Generated
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-right text-label font-medium uppercase tracking-[0.08em]">
+                  <th
+                    scope="col"
+                    className="px-4 py-2.5 text-right text-label font-medium uppercase tracking-[0.08em]"
+                  >
                     Actions
                   </th>
                 </tr>

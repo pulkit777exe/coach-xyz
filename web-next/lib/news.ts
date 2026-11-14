@@ -239,7 +239,9 @@ function imageFrom(block: string, description: string): string | null {
     if (safe) return safe
   }
 
-  const img = /<img\b[^>]*\bsrc=["']([^"']+)["']/i.exec(block) ?? /<img\b[^>]*\bsrc=["']([^"']+)["']/i.exec(description)
+  const img =
+    /<img\b[^>]*\bsrc=["']([^"']+)["']/i.exec(block) ??
+    /<img\b[^>]*\bsrc=["']([^"']+)["']/i.exec(description)
   return safeHttpUrl(img ? decodeEntities(img[1]) : null)
 }
 
@@ -261,7 +263,13 @@ function publishedAt(block: string): string | null {
 }
 
 function articleId(link: string, title: string): string {
-  return link || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return (
+    link ||
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+  )
 }
 
 /**
@@ -389,7 +397,10 @@ export function normalizeNewsSport(value: string | string[] | null | undefined):
 }
 
 function dedupeKey(article: NewsArticle): string {
-  const title = article.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  const title = article.title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
   return `${article.link}|${title}`
 }
 

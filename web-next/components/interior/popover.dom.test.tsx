@@ -52,7 +52,11 @@ describe('Popover', () => {
     await act(async () => {
       trigger!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
-    expect((document.body.querySelector('[role="dialog"]') as HTMLElement | null)?.getAttribute('aria-hidden')).toBe('true')
+    expect(
+      (document.body.querySelector('[role="dialog"]') as HTMLElement | null)?.getAttribute(
+        'aria-hidden',
+      ),
+    ).toBe('true')
     expect(trigger?.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(trigger)
   })
@@ -79,7 +83,9 @@ describe('Popover', () => {
       trigger!.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }))
       trigger!.focus()
     })
-    await act(async () => { await Promise.resolve() })
+    await act(async () => {
+      await Promise.resolve()
+    })
 
     const tip = container.querySelector('[role="tooltip"]') as HTMLElement | null
     expect(tip).not.toBeNull()
@@ -92,6 +98,10 @@ describe('Popover', () => {
       trigger!.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))
       trigger!.blur()
     })
-    expect((container.querySelector('[role="tooltip"]') as HTMLElement | null)?.getAttribute('aria-hidden')).toBe('true')
+    expect(
+      (container.querySelector('[role="tooltip"]') as HTMLElement | null)?.getAttribute(
+        'aria-hidden',
+      ),
+    ).toBe('true')
   })
 })

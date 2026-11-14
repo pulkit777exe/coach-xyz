@@ -77,7 +77,9 @@ export function Popover({
       className={cn(
         'absolute left-1/2 z-50 w-56 -translate-x-1/2 rounded-[6px] border border-border bg-popover p-3 text-[13px] leading-relaxed text-muted-foreground shadow-lg',
         side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2',
-        open ? 'opacity-100' : 'pointer-events-none opacity-0 transition-opacity duration-150 ease-in',
+        open
+          ? 'opacity-100'
+          : 'pointer-events-none opacity-0 transition-opacity duration-150 ease-in',
       )}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {

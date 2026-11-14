@@ -30,64 +30,32 @@ export function StudentsBulkActions({
 
   return (
     <div className="border-border bg-card mb-4 flex flex-wrap items-center gap-2 rounded-[6px] border px-3 py-2">
-      <span className="text-meta tabular-nums text-muted-foreground">
-        {selectedCount} selected
-      </span>
+      <span className="text-meta tabular-nums text-muted-foreground">{selectedCount} selected</span>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {canManage && (
           <>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={bulkBusy}
-              onClick={onMarkActive}
-            >
+            <Button variant="outline" size="sm" disabled={bulkBusy} onClick={onMarkActive}>
               Mark active
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={bulkBusy}
-              onClick={onMarkInactive}
-            >
+            <Button variant="outline" size="sm" disabled={bulkBusy} onClick={onMarkInactive}>
               Mark inactive
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={bulkBusy}
-              onClick={onMarkTransferred}
-            >
+            <Button variant="outline" size="sm" disabled={bulkBusy} onClick={onMarkTransferred}>
               Mark transferred
             </Button>
           </>
         )}
         {canInvite && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={bulkBusy}
-            onClick={onInvite}
-          >
+          <Button variant="outline" size="sm" disabled={bulkBusy} onClick={onInvite}>
             <MailIcon /> Invite
           </Button>
         )}
         {canManage && (
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={bulkBusy}
-            onClick={onDelete}
-          >
+          <Button variant="destructive" size="sm" disabled={bulkBusy} onClick={onDelete}>
             <TrashIcon /> Delete
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={bulkBusy}
-          onClick={onClear}
-        >
+        <Button variant="ghost" size="sm" disabled={bulkBusy} onClick={onClear}>
           Clear
         </Button>
       </div>

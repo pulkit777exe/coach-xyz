@@ -171,9 +171,7 @@ describe('no first-party component spells a documented size as text-[Npx]', () =
       )
       const src = stripComments(readFileSync(join(tmp, 'Offender.tsx'), 'utf8'))
       const matched = [...src.matchAll(SIZE_CLASS)]
-      const found = matched
-        .map(pxOf)
-        .filter((px) => DOCUMENTED.includes(px))
+      const found = matched.map(pxOf).filter((px) => DOCUMENTED.includes(px))
       const sub = matched.map(pxOf).filter((px) => !DOCUMENTED.includes(px) && px < FLOOR)
       // 13 (documented px) and 14 via `0.875rem` (documented rem) must BOTH be caught —
       // the rem row is what fails if the conversion is dropped, which a px-only fixture

@@ -49,7 +49,9 @@ describe('Share page presentation honesty', () => {
         },
       },
     } as unknown as Awaited<ReturnType<typeof resolveShareToken>>)
-    const html = renderToStaticMarkup(await SharePage({ params: Promise.resolve({ token: 'tok' }) }))
+    const html = renderToStaticMarkup(
+      await SharePage({ params: Promise.resolve({ token: 'tok' }) }),
+    )
     expect(html).toContain('Needs review')
     expect(html).toContain('Quality notes: view_unverified; low coverage')
     expect(html).toContain('Confirmed Events')
@@ -71,17 +73,33 @@ describe('Share page presentation honesty', () => {
           total_events: 1,
           event_detection: { confirmed: 1, candidate: 1, uncertain: 0 },
           shot_events: [
-            { timestamp: 1, event_type: 'serve', event_state: 'candidate', form_score: null, feedback: 'Maybe' },
-            { timestamp: 2, event_type: 'rally', event_state: 'confirmed', form_score: 8, feedback: 'Good' },
+            {
+              timestamp: 1,
+              event_type: 'serve',
+              event_state: 'candidate',
+              form_score: null,
+              feedback: 'Maybe',
+            },
+            {
+              timestamp: 2,
+              event_type: 'rally',
+              event_state: 'confirmed',
+              form_score: 8,
+              feedback: 'Good',
+            },
           ],
         },
       },
     } as unknown as Awaited<ReturnType<typeof resolveShareToken>>)
-    const html = renderToStaticMarkup(await SharePage({ params: Promise.resolve({ token: 'tok' }) }))
+    const html = renderToStaticMarkup(
+      await SharePage({ params: Promise.resolve({ token: 'tok' }) }),
+    )
     expect(html).toContain('Confirmed Events')
     expect(html).toContain('1</span> unconfirmed candidate')
     expect(html).toContain('Unconfirmed candidate')
-    expect(html).toContain('Showing 2 of 2 timeline events. Unconfirmed candidates are not confirmed performance.')
+    expect(html).toContain(
+      'Showing 2 of 2 timeline events. Unconfirmed candidates are not confirmed performance.',
+    )
   })
 
   test('renders criteria registry research context when available', async () => {
@@ -101,13 +119,16 @@ describe('Share page presentation honesty', () => {
               measurement_type: 'angle',
               allowed_views: ['side'],
               required_landmarks: ['hip', 'knee', 'ankle'],
-              paper_definition: 'A long paper definition that should be truncated for compact display in the UI.',
+              paper_definition:
+                'A long paper definition that should be truncated for compact display in the UI.',
             },
           ],
         },
       },
     } as unknown as Awaited<ReturnType<typeof resolveShareToken>>)
-    const html = renderToStaticMarkup(await SharePage({ params: Promise.resolve({ token: 'tok' }) }))
+    const html = renderToStaticMarkup(
+      await SharePage({ params: Promise.resolve({ token: 'tok' }) }),
+    )
     expect(html).toContain('Criteria registry')
     expect(html).toContain('CR_01')
     expect(html).toContain('Knee flexion at contact')

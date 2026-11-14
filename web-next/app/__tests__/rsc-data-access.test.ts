@@ -61,7 +61,7 @@ const FETCHER_MODULES = [
   '@/lib/user',
   '@/lib/library',
   '@/lib/members',
-  '@/lib/teams',  // Performs requests too, and is legitimately imported by the UNAUTHENTICATED
+  '@/lib/teams', // Performs requests too, and is legitimately imported by the UNAUTHENTICATED
   // share page, which has no session to dedupe against (an exemption below). Watched
   // anyway: the exemption is per-IMPORT while the guard is per-MODULE, so keeping it
   // listed is what stops the share page becoming cover for a new violation elsewhere.
@@ -296,9 +296,7 @@ describe('the limits of this guard, stated rather than implied', () => {
     // original 43-skip gate — a claim in the ledger that no assertion backs.
     // `unstable_noStore` is deprecated in Next 16 and resolves to the same
     // dynamic-rendering opt-out, so both spellings count as opting out.
-    const dynamicPages = serverFiles.filter((f) =>
-      /connection\(\)|unstable_noStore/.test(f.source),
-    )
+    const dynamicPages = serverFiles.filter((f) => /connection\(\)|unstable_noStore/.test(f.source))
     expect(dynamicPages.length).toBeGreaterThan(0)
     // Recorded, not asserted: the count is informational so a drop is visible in
     // a diff rather than silent.

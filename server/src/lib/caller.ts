@@ -36,7 +36,11 @@ export type Caller = {
   /** Combined decision (permission + org + optional team/self). */
   decide: (
     permission: Permission,
-    resource?: { teamId?: string | null; ownerId?: string | null; inviteRole?: OrgMemberRole | null },
+    resource?: {
+      teamId?: string | null
+      ownerId?: string | null
+      inviteRole?: OrgMemberRole | null
+    },
   ) => AccessDecision
   /** Team-scope check (owners bypass). */
   canAccessTeam: (teamId: string) => boolean

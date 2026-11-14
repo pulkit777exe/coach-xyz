@@ -3,7 +3,19 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/9ui/ui/button'
-import { Monitor, Code, Terminal, Zap, Shield, ClipboardList, Users, Smartphone, Cpu, Globe, Link as LinkIcon } from 'lucide-react'
+import {
+  Monitor,
+  Code,
+  Terminal,
+  Zap,
+  Shield,
+  ClipboardList,
+  Users,
+  Smartphone,
+  Cpu,
+  Globe,
+  Link as LinkIcon,
+} from 'lucide-react'
 
 export default function MarketingLanding() {
   const [subscribeEmail, setSubscribeEmail] = useState('')
@@ -30,7 +42,9 @@ export default function MarketingLanding() {
             <span className="grid size-7 place-items-center rounded-md bg-primary text-[var(--marketing-brown)] text-caption font-bold">
               C
             </span>
-            <span className="text-body font-bold tracking-tight text-[var(--marketing-beige)]">CoachXYZ</span>
+            <span className="text-body font-bold tracking-tight text-[var(--marketing-beige)]">
+              CoachXYZ
+            </span>
           </Link>
           <div className="hidden items-center gap-6 text-body md:flex">
             {MARKETING_LINKS.map((l) => (
@@ -90,7 +104,8 @@ export default function MarketingLanding() {
             </p>
             <div className="mt-8 flex flex-wrap justify-center gap-3">
               <Button
-                nativeButton={false} render={<Link href="/dashboard" />}
+                nativeButton={false}
+                render={<Link href="/dashboard" />}
                 className="h-11 rounded-full bg-[var(--marketing-white)] px-7 text-body font-semibold text-[var(--marketing-dark)] shadow-lg dark:shadow-none"
               >
                 Start analyzing →
@@ -149,16 +164,19 @@ export default function MarketingLanding() {
                 className="rounded-xl border border-[var(--marketing-white)]/10 bg-[var(--marketing-dark-card)] p-6 backdrop-blur-xl"
               >
                 <div className="flex items-center gap-2 mb-4">
-                  <span className={`h-6 w-6 rounded-full flex items-center justify-center text-[10px] font-bold ${p.tagColor}`}>
+                  <span
+                    className={`h-6 w-6 rounded-full flex items-center justify-center text-[10px] font-bold ${p.tagColor}`}
+                  >
                     {p.tag[0]}
                   </span>
                 </div>
-                <h3 className="text-body font-semibold text-[var(--marketing-white)] mb-2">{p.title}</h3>
+                <h3 className="text-body font-semibold text-[var(--marketing-white)] mb-2">
+                  {p.title}
+                </h3>
                 <p className="text-caption text-[var(--marketing-white)]/50 mb-6">{p.desc}</p>
                 <Button
                   size="sm"
                   className="h-8 rounded-full bg-[var(--marketing-white)] px-4 text-[10px] font-bold text-[var(--marketing-dark)] tracking-wider"
-
                 >
                   <a href="/dashboard">{p.cta}</a>
                 </Button>
@@ -201,7 +219,6 @@ export default function MarketingLanding() {
               <Button
                 size="sm"
                 className="mt-6 h-9 rounded-full bg-[var(--marketing-white)] px-5 text-label font-bold text-[var(--marketing-dark)] tracking-wider"
-
               >
                 <a href="/features">Read the full docs</a>
               </Button>
@@ -214,8 +231,12 @@ export default function MarketingLanding() {
                       <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-[var(--marketing-dark)]">
                         <Monitor className="size-5" />
                       </div>
-                      <p className="text-body font-semibold text-[var(--marketing-white)]">Video Analysis</p>
-                      <p className="text-caption text-[var(--marketing-white)]/40">Upload → Detect → Analyze → Report</p>
+                      <p className="text-body font-semibold text-[var(--marketing-white)]">
+                        Video Analysis
+                      </p>
+                      <p className="text-caption text-[var(--marketing-white)]/40">
+                        Upload → Detect → Analyze → Report
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -292,8 +313,12 @@ export default function MarketingLanding() {
                 <div className="flex size-9 items-center justify-center rounded-full bg-[var(--marketing-white)]/5 mb-4">
                   <f.icon className="size-5 text-[var(--marketing-purple-light)]" />
                 </div>
-                <h3 className="text-body font-semibold text-[var(--marketing-white)] mb-2">{f.title}</h3>
-                <p className="text-caption text-[var(--marketing-white)]/50 leading-relaxed">{f.desc}</p>
+                <h3 className="text-body font-semibold text-[var(--marketing-white)] mb-2">
+                  {f.title}
+                </h3>
+                <p className="text-caption text-[var(--marketing-white)]/50 leading-relaxed">
+                  {f.desc}
+                </p>
               </div>
             ))}
           </div>
@@ -305,7 +330,6 @@ export default function MarketingLanding() {
           <Button
             size="sm"
             className="h-9 rounded-full bg-[var(--marketing-white)] px-6 text-label font-bold text-[var(--marketing-dark)] tracking-wider shadow-lg dark:shadow-none"
-
           >
             <a href="/docs">Read the full docs →</a>
           </Button>
@@ -318,12 +342,13 @@ export default function MarketingLanding() {
           <div className="grid gap-8 md:grid-cols-2 items-center">
             <div>
               <h2 className="text-[28px] font-bold tracking-tight text-[var(--marketing-white)] leading-tight mb-4">
-                Any model,<br />
+                Any model,
+                <br />
                 your infrastructure
               </h2>
               <p className="text-[var(--marketing-white)]/60">
-                CoachXYZ works with every major provider. Bring your own key, your own endpoint,
-                or your own weights and keep your workflow exactly the same.
+                CoachXYZ works with every major provider. Bring your own key, your own endpoint, or
+                your own weights and keep your workflow exactly the same.
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-6 md:gap-10">
@@ -350,7 +375,8 @@ export default function MarketingLanding() {
               training more efficient?
             </h3>
             <Button
-              nativeButton={false} render={<Link href="/signup" />}
+              nativeButton={false}
+              render={<Link href="/signup" />}
               className="mt-6 h-10 rounded-full bg-[var(--marketing-dark)] px-5 text-caption font-semibold text-[var(--marketing-white)] hover:bg-[var(--marketing-white)]"
             >
               Start for free
@@ -365,7 +391,8 @@ export default function MarketingLanding() {
             </p>
             <Button
               variant="outline"
-              nativeButton={false} render={<Link href="/contact" />}
+              nativeButton={false}
+              render={<Link href="/contact" />}
               className="h-9 rounded-full border-[var(--marketing-white)]/15 px-5 text-caption font-semibold text-[var(--marketing-white)] hover:bg-[var(--marketing-white)]/5"
             >
               Book a call
@@ -383,7 +410,9 @@ export default function MarketingLanding() {
                 <span className="grid size-6 place-items-center rounded-md bg-primary text-[var(--marketing-brown)] text-[10px] font-bold">
                   C
                 </span>
-                <span className="text-body font-bold tracking-tight text-[var(--marketing-beige)]">CoachXYZ</span>
+                <span className="text-body font-bold tracking-tight text-[var(--marketing-beige)]">
+                  CoachXYZ
+                </span>
               </div>
               <p className="text-caption text-[var(--marketing-white)]/40 max-w-[280px] leading-relaxed">
                 AI-powered sports video analysis for coaches who want faster feedback.
@@ -406,11 +435,21 @@ export default function MarketingLanding() {
                 Company
               </p>
               <div className="space-y-2 text-caption text-[var(--marketing-white)]/50">
-                <Link href="/about" className="hover:text-[var(--marketing-white)]">About</Link>
-                <Link href="/blog" className="hover:text-[var(--marketing-white)]">Blog</Link>
-                <Link href="/contact" className="hover:text-[var(--marketing-white)]">Contact</Link>
-                <Link href="/privacy" className="hover:text-[var(--marketing-white)]">Privacy</Link>
-                <Link href="/terms" className="hover:text-[var(--marketing-white)]">Terms</Link>
+                <Link href="/about" className="hover:text-[var(--marketing-white)]">
+                  About
+                </Link>
+                <Link href="/blog" className="hover:text-[var(--marketing-white)]">
+                  Blog
+                </Link>
+                <Link href="/contact" className="hover:text-[var(--marketing-white)]">
+                  Contact
+                </Link>
+                <Link href="/privacy" className="hover:text-[var(--marketing-white)]">
+                  Privacy
+                </Link>
+                <Link href="/terms" className="hover:text-[var(--marketing-white)]">
+                  Terms
+                </Link>
               </div>
             </div>
             <div>
@@ -430,7 +469,11 @@ export default function MarketingLanding() {
                   placeholder="you@academy.com"
                   className="h-9 flex-1 rounded-full border border-[var(--marketing-white)]/10 bg-[var(--marketing-dark-card)] px-3 text-label text-[var(--marketing-white)] placeholder:text-[var(--marketing-white)]/20 focus:outline-none focus:ring-1 focus:ring-[var(--marketing-purple-light)]"
                 />
-                <Button type="submit" size="sm" className="h-9 rounded-full bg-primary px-4 text-[10px] font-bold text-[var(--marketing-dark)] tracking-wider">
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="h-9 rounded-full bg-primary px-4 text-[10px] font-bold text-[var(--marketing-dark)] tracking-wider"
+                >
                   Subscribe
                 </Button>
               </form>
@@ -439,16 +482,30 @@ export default function MarketingLanding() {
           <div className="flex max-w-[1120px] items-center justify-between border-t border-[var(--marketing-white)]/5 pt-8 text-[10px] text-[var(--marketing-white)]/20">
             <span>© {new Date().getFullYear()} CoachXYZ</span>
             <div className="flex gap-4">
-              <a href="#" className="hover:text-[var(--marketing-white)]">Privacy</a>
+              <a href="#" className="hover:text-[var(--marketing-white)]">
+                Privacy
+              </a>
               <span className="text-[var(--marketing-white)]/20">•</span>
-              <a href="#" className="hover:text-[var(--marketing-white)]">Terms</a>
+              <a href="#" className="hover:text-[var(--marketing-white)]">
+                Terms
+              </a>
             </div>
             <div className="flex gap-3">
-              <a href="#" className="hover:text-[var(--marketing-white)]">Discord</a>
-              <a href="#" className="hover:text-[var(--marketing-white)]">X</a>
-              <a href="#" className="hover:text-[var(--marketing-white)]">LinkedIn</a>
-              <a href="#" className="hover:text-[var(--marketing-white)]">Reddit</a>
-              <a href="#" className="hover:text-[var(--marketing-white)]">GitHub</a>
+              <a href="#" className="hover:text-[var(--marketing-white)]">
+                Discord
+              </a>
+              <a href="#" className="hover:text-[var(--marketing-white)]">
+                X
+              </a>
+              <a href="#" className="hover:text-[var(--marketing-white)]">
+                LinkedIn
+              </a>
+              <a href="#" className="hover:text-[var(--marketing-white)]">
+                Reddit
+              </a>
+              <a href="#" className="hover:text-[var(--marketing-white)]">
+                GitHub
+              </a>
             </div>
           </div>
         </div>

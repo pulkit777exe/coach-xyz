@@ -157,9 +157,10 @@ const cellTitle = (title: string) =>
   document.body.querySelector(`button[title="${title}"]`) !== null
 
 const staleBanner = () =>
-  [...document.body.querySelectorAll('[role="status"]')].find((el) =>
-    (el.textContent ?? '').includes('so the marks below are from a different month') ||
-    (el.textContent ?? '').startsWith('Loading '),
+  [...document.body.querySelectorAll('[role="status"]')].find(
+    (el) =>
+      (el.textContent ?? '').includes('so the marks below are from a different month') ||
+      (el.textContent ?? '').startsWith('Loading '),
   ) ?? null
 
 const spinner = () => document.body.querySelector('[aria-label="Loading"]')

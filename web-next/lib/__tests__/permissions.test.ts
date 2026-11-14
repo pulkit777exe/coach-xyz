@@ -52,11 +52,7 @@ const CANONICAL: Record<OrgMemberRole, readonly Permission[]> = {
 
 // Route floors as mounted by the server (guards are server-side; these lists
 // pin the UI mirror).
-const CANONICAL_REPORT_SEND: readonly OrgMemberRole[] = [
-  'owner',
-  'head_coach',
-  'junior_coach',
-]
+const CANONICAL_REPORT_SEND: readonly OrgMemberRole[] = ['owner', 'head_coach', 'junior_coach']
 const CANONICAL_TEAM_DELETE: readonly OrgMemberRole[] = ['owner']
 const CANONICAL_MEMBER_INVITE: readonly OrgMemberRole[] = ['owner', 'head_coach']
 
@@ -108,7 +104,9 @@ describe('role → permission matrix (mirrors the server)', () => {
   })
 
   test('player is self-service: analysis.read + report.read + team.read only', () => {
-    expect([...CANONICAL.player].sort()).toEqual(['analysis.read', 'report.read', 'team.read'].sort())
+    expect([...CANONICAL.player].sort()).toEqual(
+      ['analysis.read', 'report.read', 'team.read'].sort(),
+    )
     expect(hasPermission('player', 'player.read')).toBe(false)
   })
 })
@@ -200,11 +198,7 @@ describe('dashboard quick actions (landing tiles stay honest)', () => {
 
 describe('auth-user cross-account floor (dashboard stats + analyses)', () => {
   test('mirrors the server list exactly', () => {
-    expect([...AUTH_USER_ALLOWED_MEMBER_ROLES]).toEqual([
-      'owner',
-      'head_coach',
-      'junior_coach',
-    ])
+    expect([...AUTH_USER_ALLOWED_MEMBER_ROLES]).toEqual(['owner', 'head_coach', 'junior_coach'])
   })
 
   test('every floor member holds analysis.read; players never do', () => {

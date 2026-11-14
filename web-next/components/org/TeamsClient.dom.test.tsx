@@ -71,7 +71,8 @@ const text = () => document.body.textContent ?? ''
 /** `listTeamMembers(auth0Id, teamId)` takes the id as a bare second argument. */
 const byIdArg = (args: unknown[]) => String(args[1] ?? '')
 /** The rest (`orgMatches`, `getFindingsTrends`) take an options object. */
-const byTeamOption = (args: unknown[]) => String((args[1] as { teamId?: string } | undefined)?.teamId ?? '')
+const byTeamOption = (args: unknown[]) =>
+  String((args[1] as { teamId?: string } | undefined)?.teamId ?? '')
 
 const deferred =
   (sink: Call[], pick: (args: unknown[]) => string) =>
@@ -224,9 +225,11 @@ describe('TeamsClient — a write follow-up must not answer for another team', (
     )
 
     // Panel settles for team A (the initially selected team).
-    await settlePanelFor('team-a', [coach('m1', 'team-a', 'a-member')], [
-      matchRow('ma1', 'A base opponent'),
-    ])
+    await settlePanelFor(
+      'team-a',
+      [coach('m1', 'team-a', 'a-member')],
+      [matchRow('ma1', 'A base opponent')],
+    )
     expect(text()).toContain('A base opponent')
 
     await setInput('input[aria-label="Opponent"]', 'Rivals')
@@ -239,9 +242,11 @@ describe('TeamsClient — a write follow-up must not answer for another team', (
     // Switch teams WHILE that follow-up is still pending. The rail is not disabled
     // during `busy`, which is exactly why the guard has to exist.
     await click(buttonByLabel('B Squad'))
-    await settlePanelFor('team-b', [coach('m2', 'team-b', 'b-member')], [
-      matchRow('mb1', 'Correct For B'),
-    ])
+    await settlePanelFor(
+      'team-b',
+      [coach('m2', 'team-b', 'b-member')],
+      [matchRow('mb1', 'Correct For B')],
+    )
     expect(text()).toContain('Correct For B')
 
     // Now the abandoned team-A follow-up arrives — after team B has settled.
@@ -308,17 +313,21 @@ describe('TeamsClient — a write follow-up must not answer for another team', (
         canDeleteTeam={false}
       />,
     )
-    await settlePanelFor('team-a', [coach('m1', 'team-a', 'a-member')], [
-      matchRow('ma1', 'A base opponent'),
-    ])
+    await settlePanelFor(
+      'team-a',
+      [coach('m1', 'team-a', 'a-member')],
+      [matchRow('ma1', 'A base opponent')],
+    )
   }
 
   /** Switch to team B and settle it, while a team-A follow-up is still in flight. */
   const leaveForTeamB = async () => {
     await click(buttonByLabel('B Squad'))
-    await settlePanelFor('team-b', [coach('m2', 'team-b', 'b-member')], [
-      matchRow('mb1', 'Correct For B'),
-    ])
+    await settlePanelFor(
+      'team-b',
+      [coach('m2', 'team-b', 'b-member')],
+      [matchRow('mb1', 'Correct For B')],
+    )
     expect(text()).toContain('b-member')
     expect(text()).toContain('Correct For B')
   }

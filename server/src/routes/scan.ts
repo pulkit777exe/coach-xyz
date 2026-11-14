@@ -133,9 +133,10 @@ export default new Elysia()
           const form = await request.formData()
           value = form.get('video')
           appendSessionToken =
-            typeof form.get('session_token') === 'string' ? (form.get('session_token') as string) : null
-          angleLabel =
-            typeof form.get('angle') === 'string' ? (form.get('angle') as string) : null
+            typeof form.get('session_token') === 'string'
+              ? (form.get('session_token') as string)
+              : null
+          angleLabel = typeof form.get('angle') === 'string' ? (form.get('angle') as string) : null
         } catch {
           // Stream already consumed or non-multipart
         }
@@ -208,14 +209,14 @@ export default new Elysia()
     const mimeType = body.mime_type ?? body.mimeType
     const sizeBytes = body.size_bytes ?? body.sizeBytes
     if (typeof filename !== 'string' || !filename.trim()) {
-        return badRequest(set, 'filename is required.')
-      }
+      return badRequest(set, 'filename is required.')
+    }
     if (typeof mimeType !== 'string' || !mimeType.startsWith('video/')) {
-        return badRequest(set, 'Please upload a video file.')
-      }
+      return badRequest(set, 'Please upload a video file.')
+    }
     if (typeof sizeBytes !== 'number' || !Number.isFinite(sizeBytes) || sizeBytes <= 0) {
-        return badRequest(set, 'size_bytes must be a positive number.')
-      }
+      return badRequest(set, 'size_bytes must be a positive number.')
+    }
     if (sizeBytes > MAX_FILE_SIZE_BYTES) {
       set.status = 413
       return buildError('FILE_TOO_LARGE', 'File must be under 500MB.', false)
@@ -278,8 +279,8 @@ export default new Elysia()
       typeof storageKey !== 'string' ||
       !/^raw\/[A-Za-z0-9_@.|-]+\/[a-z0-9_-]+\/[a-f0-9]{32}\.mp4$/.test(storageKey)
     ) {
-        return badRequest(set, 'storage_key must be an upload-intent key.')
-      }
+      return badRequest(set, 'storage_key must be an upload-intent key.')
+    }
     const sessionToken = typeof body.session_token === 'string' ? body.session_token : null
     const angle = typeof body.angle === 'string' ? body.angle : null
 

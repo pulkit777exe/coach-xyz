@@ -128,9 +128,7 @@ describe('ClipsSection — signed out is a third state, not "empty"', () => {
 
   test('control: a signed-in account with saved clips still lists them', async () => {
     // The count is not merely allowed, it is correct — and the list renders under it.
-    listClips.value = [
-      { id: 'c1', label: 'Release', start_ms: 12_500, end_ms: 15_000 },
-    ]
+    listClips.value = [{ id: 'c1', label: 'Release', start_ms: 12_500, end_ms: 15_000 }]
     const text = await render('auth0|org')
     expect(text).toContain('Clips (1)')
     expect(text).toContain('Release')

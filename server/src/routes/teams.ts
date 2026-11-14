@@ -37,14 +37,12 @@ export default new Elysia()
   .use(serviceGuard)
   .use(
     new Elysia()
-      .use(
-        orgRoleGuard(ORG_MEMBER_ROLES),
-      )
+      .use(orgRoleGuard(ORG_MEMBER_ROLES))
       .get('/api/org/:auth0Id/teams', async ({ params, request, set }) => {
         const { auth0Id } = params
         if (!auth0Id) {
-        return badRequest(set, 'Missing auth0Id parameter')
-      }
+          return badRequest(set, 'Missing auth0Id parameter')
+        }
         const caller = await resolveCaller(auth0Id, request)
         if (!caller.can('team.read')) return forbidOrg(set)
         const all = await listTeams(auth0Id)
@@ -69,11 +67,11 @@ export default new Elysia()
           sport?: unknown
         }
         if (typeof name !== 'string' || !name.trim()) {
-        return badRequest(set, 'name is required')
-      }
-      if (sport !== undefined && sport !== null && typeof sport !== 'string') {
-        return badRequest(set, 'sport must be a string')
-      }
+          return badRequest(set, 'name is required')
+        }
+        if (sport !== undefined && sport !== null && typeof sport !== 'string') {
+          return badRequest(set, 'sport must be a string')
+        }
         const team = await createTeam(auth0Id, {
           name,
           sport: typeof sport === 'string' ? sport : null,
@@ -90,19 +88,12 @@ export default new Elysia()
   )
   .use(
     new Elysia()
-      .use(
-        orgRoleGuard([
-          'owner',
-          'head_coach',
-          'junior_coach',
-          'player',
-        ]),
-      )
+      .use(orgRoleGuard(['owner', 'head_coach', 'junior_coach', 'player']))
       .get('/api/org/:auth0Id/teams/:teamId', async ({ params, request, set }) => {
         const { auth0Id, teamId } = params
         if (!auth0Id || !teamId || !UUID_RE.test(teamId)) {
-        return badRequest(set, 'Invalid team id')
-      }
+          return badRequest(set, 'Invalid team id')
+        }
         const g = await guard(auth0Id, request, set, 'team.read', teamId)
         if (!('caller' in g)) return g
         const team = await getTeam(auth0Id, teamId)
@@ -117,14 +108,14 @@ export default new Elysia()
         const { auth0Id, teamId } = params
         const audit = auditOrg(request, auth0Id)
         if (!auth0Id || !teamId || !UUID_RE.test(teamId)) {
-        return badRequest(set, 'Invalid team id')
-      }
+          return badRequest(set, 'Invalid team id')
+        }
         const g = await guard(auth0Id, request, set, 'team.manage', teamId)
         if (!('caller' in g)) return g
         const { name } = (body ?? {}) as { name?: unknown }
         if (typeof name !== 'string' || !name.trim()) {
-        return badRequest(set, 'name is required')
-      }
+          return badRequest(set, 'name is required')
+        }
         const team = await renameTeam(auth0Id, teamId, name)
         if (!team) {
           set.status = 404
@@ -140,8 +131,8 @@ export default new Elysia()
         const { auth0Id, teamId } = params
         const audit = auditOrg(request, auth0Id)
         if (!auth0Id || !teamId || !UUID_RE.test(teamId)) {
-        return badRequest(set, 'Invalid team id')
-      }
+          return badRequest(set, 'Invalid team id')
+        }
         // Deletion is an owner action; head coaches manage (not destroy) teams.
         const g = await guard(auth0Id, request, set, 'team.delete', teamId)
         if (!('caller' in g)) return g
@@ -157,8 +148,8 @@ export default new Elysia()
       .get('/api/org/:auth0Id/teams/:teamId/members', async ({ params, request, set }) => {
         const { auth0Id, teamId } = params
         if (!auth0Id || !teamId || !UUID_RE.test(teamId)) {
-        return badRequest(set, 'Invalid team id')
-      }
+          return badRequest(set, 'Invalid team id')
+        }
         const g = await guard(auth0Id, request, set, 'team.read', teamId)
         if (!('caller' in g)) return g
         if (!(await getTeam(auth0Id, teamId))) {
@@ -172,8 +163,8 @@ export default new Elysia()
         const { auth0Id, teamId } = params
         const audit = auditOrg(request, auth0Id)
         if (!auth0Id || !teamId || !UUID_RE.test(teamId)) {
-        return badRequest(set, 'Invalid team id')
-      }
+          return badRequest(set, 'Invalid team id')
+        }
         const g = await guard(auth0Id, request, set, 'team.manage_members', teamId)
         if (!('caller' in g)) return g
         if (!(await getTeam(auth0Id, teamId))) {
@@ -189,10 +180,10 @@ export default new Elysia()
           (typeof member_auth0_id !== 'string' || !member_auth0_id.trim()) &&
           (typeof student_id !== 'string' || !UUID_RE.test(student_id))
         ) {
-        return badRequest(set, 'member_auth0_id or a valid student_id is required')
+          return badRequest(set, 'member_auth0_id or a valid student_id is required')
         }
         if (role !== undefined && role !== 'coach' && role !== 'player') {
-        return badRequest(set, 'role must be coach or player')
+          return badRequest(set, 'role must be coach or player')
         }
         const member = await addTeamMember(teamId, {
           memberAuth0Id: typeof member_auth0_id === 'string' ? member_auth0_id : null,
@@ -200,7 +191,7 @@ export default new Elysia()
           role: role === 'coach' ? 'coach' : 'player',
         })
         if (!member) {
-        return badRequest(set, 'Could not add team member')
+          return badRequest(set, 'Could not add team member')
         }
         audit('team.member_added', 'team', teamId, {
           membership: member.id,
@@ -220,8 +211,8 @@ export default new Elysia()
             !membershipId ||
             !UUID_RE.test(membershipId)
           ) {
-        return badRequest(set, 'Invalid team or membership id')
-        }
+            return badRequest(set, 'Invalid team or membership id')
+          }
           const g = await guard(auth0Id, request, set, 'team.manage_members', teamId)
           if (!('caller' in g)) return g
           const removed = await removeTeamMember(teamId, membershipId)

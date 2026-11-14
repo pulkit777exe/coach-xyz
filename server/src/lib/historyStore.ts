@@ -103,8 +103,7 @@ export const ensureInitialized = async (): Promise<void> => {
 }
 
 export const initializeHistoryStore = async (): Promise<void> => {
-  await withHistoryStore(async () => {
-  })
+  await withHistoryStore(async () => {})
 }
 
 export const historyStoreEnabled = isEnabled

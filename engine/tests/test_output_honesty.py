@@ -141,7 +141,6 @@ def test_legacy_summary_keeps_confidence_fields_without_duplicates():
 
 
 def test_reason_and_end_cards_keep_text_within_frame():
-    from PIL import Image, ImageDraw
 
     pack = sports.load("basketball")
     out = _build(Judgement(source="rules", sport="basketball", verdicts={}))
@@ -167,12 +166,9 @@ def test_hud_sprite_stays_single_line_when_compacted():
     assert sprite.shape[0] < 60
     assert alpha.shape[:2] == sprite.shape[:2]
 
-import tempfile
 
 from core import judge, video
 from core.judge import Review, Verdict
-from core.motion import Candidate
-from core.sports import Pack
 
 
 class _Model:
@@ -270,7 +266,8 @@ def test_matchup_primary_metrics_not_overwritten_when_not_tracked():
 
 
 def test_long_clip_window_omission_keeps_unseen_candidates_unreviewed(video, monkeypatch, tmp_path):
-    from core import config, judge, pipeline, sports, video as core_video
+    from core import config, judge, pipeline, sports
+    from core import video as core_video
     from core.track import Lock
 
     # Real proxy/reel path: force a tiny window budget so only a subset of spaced
@@ -365,7 +362,8 @@ def test_long_clip_window_omission_keeps_unseen_candidates_unreviewed(video, mon
 def test_identity_switch_failure_includes_reacquisition_context():
     import numpy as np
 
-    from core import people, track as track_mod
+    from core import people
+    from core import track as track_mod
 
     class _Det:
         pass
@@ -474,7 +472,6 @@ def test_partial_review_state_is_honest_in_result_payload():
 
 def test_banner_and_cards_prioritize_honesty_on_dense_extreme_frames():
     import numpy as np
-    from PIL import Image
 
     pack = sports.load("basketball")
     # dense banner content including uncertain/unreviewed state and confidence
@@ -528,7 +525,8 @@ def test_long_media_multicandidate_review_and_render_honesty(tmp_path, monkeypat
     import cv2
     import numpy as np
 
-    from core import config, judge, sports, video as core_video
+    from core import config, judge, sports
+    from core import video as core_video
     from core.judge import Review, Verdict
     from core.video import FFmpegWriter
 
@@ -912,7 +910,9 @@ def test_composite_reason_distinguishes_no_applicable_measurable_criteria():
 def test_track_identity_events_contract_and_episode_updates(tmp_path):
     import cv2
     import numpy as np
-    from core import people, track as track_mod
+
+    from core import people
+    from core import track as track_mod
 
     # Contract: Track always carries identity_events list (even when empty).
     path = str(tmp_path / "ok.mp4")
@@ -977,7 +977,9 @@ def test_track_identity_events_contract_and_episode_updates(tmp_path):
 def test_identity_loss_episode_emits_f02_for_sustained_low_similarity(tmp_path):
     import cv2
     import numpy as np
-    from core import people, track as track_mod
+
+    from core import people
+    from core import track as track_mod
 
     # Initial frames keep athlete at A (track established), then athlete disappears
     # from that region and only a dissimilar person appears far away -> lost episode

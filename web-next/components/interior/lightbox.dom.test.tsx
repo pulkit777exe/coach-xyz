@@ -48,7 +48,9 @@ describe('Lightbox', () => {
     const titleId = dialog?.getAttribute('aria-labelledby')
     expect(document.getElementById(titleId!)?.textContent).toContain('Frame at release')
 
-    const closeBtn = document.body.querySelector('button[aria-label="Close preview"]') as HTMLButtonElement | null
+    const closeBtn = document.body.querySelector(
+      'button[aria-label="Close preview"]',
+    ) as HTMLButtonElement | null
     expect(closeBtn).not.toBeNull()
     expect(document.activeElement).toBe(closeBtn)
 
@@ -63,7 +65,9 @@ describe('Lightbox', () => {
     expect(onClose).toHaveBeenCalledTimes(2)
 
     await act(async () => {
-      root.render(<Lightbox open={false} onClose={onClose} src="/frame.jpg" alt="Frame at release" />)
+      root.render(
+        <Lightbox open={false} onClose={onClose} src="/frame.jpg" alt="Frame at release" />,
+      )
     })
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
     expect(document.activeElement).toBe(trigger)

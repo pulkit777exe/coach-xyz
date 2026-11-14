@@ -43,8 +43,6 @@ export function scrubSentryEvent(event: ErrorEvent): ErrorEvent {
 }
 
 /** beforeBreadcrumb hook: scrub navigation/fetch URLs at capture time. */
-export function scrubSentryBreadcrumb(
-  crumb: Breadcrumb,
-): Breadcrumb | null {
+export function scrubSentryBreadcrumb(crumb: Breadcrumb): Breadcrumb | null {
   return scrubBreadcrumb(crumb)
 }

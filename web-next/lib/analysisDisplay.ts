@@ -34,7 +34,9 @@ function readEventDetection(blob: unknown): EventDetectionLike | null {
 
 export function getSummaryBlob(analysis: SummaryCarrier): Record<string, unknown> | null {
   const blob = analysis?.summary_json
-  return blob && typeof blob === 'object' && !Array.isArray(blob) ? (blob as Record<string, unknown>) : null
+  return blob && typeof blob === 'object' && !Array.isArray(blob)
+    ? (blob as Record<string, unknown>)
+    : null
 }
 
 /** Confirmed/candidate/uncertain counts with fallbacks to total_events/shot_events. */
@@ -123,5 +125,7 @@ export function uncertainCountLabel(count: number): string {
 
 export function historyConfirmedEventsLabel(analysis: SummaryCarrier): string | null {
   const counts = getEventDetectionCounts(analysis)
-  return counts.confirmed === null ? null : `${counts.confirmed} confirmed event${counts.confirmed === 1 ? '' : 's'}`
+  return counts.confirmed === null
+    ? null
+    : `${counts.confirmed} confirmed event${counts.confirmed === 1 ? '' : 's'}`
 }

@@ -196,7 +196,10 @@ export default new Elysia()
         }
         const { role } = (body ?? {}) as { role?: unknown }
         if (typeof role !== 'string' || !ROLE_SET.has(role) || role === 'owner') {
-          return badRequest(set, 'role must be one of ' + [...ROLE_SET].filter((r) => r !== 'owner').join(', '))
+          return badRequest(
+            set,
+            'role must be one of ' + [...ROLE_SET].filter((r) => r !== 'owner').join(', '),
+          )
         }
         const target = await getOrgMember(auth0Id, id)
         if (!target) {
@@ -237,7 +240,10 @@ export default new Elysia()
         const known: ReadonlySet<string> = new Set(GRANTS)
         const unknown = grants.filter((g) => !known.has(g as string))
         if (unknown.length > 0) {
-          return badRequest(set, `Unknown grant(s): ${unknown.join(', ')}. Allowed: ${GRANTS.join(', ')}`)
+          return badRequest(
+            set,
+            `Unknown grant(s): ${unknown.join(', ')}. Allowed: ${GRANTS.join(', ')}`,
+          )
         }
         const target = await getOrgMember(auth0Id, id)
         if (!target) {

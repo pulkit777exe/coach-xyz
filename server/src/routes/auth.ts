@@ -372,7 +372,7 @@ export default new Elysia()
       return buildError('NOT_FOUND', 'Analysis not found', false)
     }
     if (analysis.complete) {
-      return badRequest(set, "Analysis is already complete")
+      return badRequest(set, 'Analysis is already complete')
     }
     await failEngineJobForServerJob(jobId, 'Analysis cancelled.')
     await persistAnalysisStatus({

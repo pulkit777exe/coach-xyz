@@ -66,7 +66,9 @@ type MemberRow = Omit<OrgMember, 'role' | 'grants'> & {
 const hydrateMember = (row: MemberRow): OrgMember => ({
   ...row,
   role: canonicalizeOrgRole(row.role) ?? 'player',
-  grants: Array.isArray(row.grants) ? row.grants.filter((g): g is string => typeof g === 'string') : [],
+  grants: Array.isArray(row.grants)
+    ? row.grants.filter((g): g is string => typeof g === 'string')
+    : [],
 })
 
 export const ensureOrgOwner = async (auth0Id: string): Promise<void> => {
@@ -220,7 +222,6 @@ export const inviteOrgMember = async (
   const email = input.email.trim().toLowerCase()
   if (!email) return null
   return withHistoryStore(async (db) => {
-
     const account = await db<{ auth0_id: string }[]>`
       select auth0_id from users where lower(email) = ${email} limit 1;
     `

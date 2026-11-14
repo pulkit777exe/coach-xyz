@@ -7,7 +7,10 @@ export default new Elysia().post('/api/analyze-video', async ({ request, set, bo
   // Admission (rate → validate → quota → tier → persist → enqueue → usage)
   // lives in lib/admission; this route maps outcomes to HTTP.
   try {
-    const outcome = await admitAnalysis({ request, body: body as Parameters<typeof admitAnalysis>[0]['body'] })
+    const outcome = await admitAnalysis({
+      request,
+      body: body as Parameters<typeof admitAnalysis>[0]['body'],
+    })
     if (!outcome.ok) {
       set.status = outcome.status
       return outcome.body

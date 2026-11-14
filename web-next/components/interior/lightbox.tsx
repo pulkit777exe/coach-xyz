@@ -41,12 +41,11 @@ export function Lightbox({ open, onClose, src, alt }: LightboxProps) {
   const isVideo = /\.(mp4|webm|ogg|mov)(\?|$)/i.test(src) || src.includes('/download')
 
   return (
-    <div ref={rootRef} className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-6">
-      <div
-        aria-hidden="true"
-        onClick={onClose}
-        className="absolute inset-0 cursor-zoom-out"
-      />
+    <div
+      ref={rootRef}
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-6"
+    >
+      <div aria-hidden="true" onClick={onClose} className="absolute inset-0 cursor-zoom-out" />
       <div
         ref={panelRef}
         role="dialog"

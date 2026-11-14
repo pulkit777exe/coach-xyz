@@ -94,10 +94,7 @@ export const claimDueJobs = async <T = Record<string, unknown>>(
   return claimed ?? []
 }
 
-export const completeJob = async (
-  kind: DurableJobKind,
-  key: string,
-): Promise<void> => {
+export const completeJob = async (kind: DurableJobKind, key: string): Promise<void> => {
   await withHistoryStore(async (db) => {
     await db`
       update server_jobs

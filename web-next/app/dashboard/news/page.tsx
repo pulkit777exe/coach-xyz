@@ -228,9 +228,9 @@ export default async function NewsPage({
       )}
 
       <footer className="mt-8 border-t border-border pt-4 text-label leading-[1.55] text-muted-foreground">
-        Headlines, summaries and images belong to the publishers and open on their sites. Coach&apos;s
-        angle is generated locally from the headline only — it is a training prompt, not a summary
-        of the article.
+        Headlines, summaries and images belong to the publishers and open on their sites.
+        Coach&apos;s angle is generated locally from the headline only — it is a training prompt,
+        not a summary of the article.
       </footer>
     </div>
   )

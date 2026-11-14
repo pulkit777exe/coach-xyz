@@ -134,7 +134,8 @@ const pgShareClient: KeyValueLike = {
   async del(key) {
     const token = stripPrefix(key)
     const rows = await withHistoryStore(
-      (db) => db<{ token: string }[]>`delete from share_tokens where token = ${token} returning token;`,
+      (db) =>
+        db<{ token: string }[]>`delete from share_tokens where token = ${token} returning token;`,
     )
     return rows?.length ?? 0
   },

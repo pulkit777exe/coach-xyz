@@ -1,7 +1,4 @@
-import {
-  withHistoryStoreOrThrow as withHistoryStore,
-  ensureInitialized,
-} from './historyStore'
+import { withHistoryStoreOrThrow as withHistoryStore, ensureInitialized } from './historyStore'
 import { SERVICE_HEADERS } from './serviceGuard'
 import { readRequestMeta } from './requestMeta'
 import { logEvent } from './log'
@@ -96,8 +93,8 @@ export const audit = async (entry: {
     })
   } catch (error) {
     logEvent('error', 'audit_write_failed', {
-        action: entry.action,
-        error: error instanceof Error ? error.message : 'unknown',
+      action: entry.action,
+      error: error instanceof Error ? error.message : 'unknown',
     })
   }
 }

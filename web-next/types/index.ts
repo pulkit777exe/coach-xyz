@@ -224,21 +224,13 @@ export type Matchup = {
 
 export type EvidenceSource = 'pose' | 'object_tracking' | 'vlm' | 'rule' | 'human_reference'
 export type EvidenceState =
-  | 'valid'
-  | 'low_confidence'
-  | 'invalid_view'
-  | 'occluded'
-  | 'unavailable'
-  | 'not_applicable'
+  'valid' | 'low_confidence' | 'invalid_view' | 'occluded' | 'unavailable' | 'not_applicable'
 export type EvidenceType = 'measured' | 'conditional' | 'judged' | 'excluded'
 export type ValidationStatus =
-  | 'proposed'
-  | 'coach_reviewed'
-  | 'measurement_tested'
-  | 'coach_validated'
-  | 'production_approved'
+  'proposed' | 'coach_reviewed' | 'measurement_tested' | 'coach_validated' | 'production_approved'
 export type EventState = 'confirmed' | 'uncertain' | 'rejected' | 'candidate'
-export type AnalysisJobStatus = 'queued' | 'running' | 'completed' | 'degraded' | 'failed' | 'cancelled'
+export type AnalysisJobStatus =
+  'queued' | 'running' | 'completed' | 'degraded' | 'failed' | 'cancelled'
 export type ScoringStatus = 'experimental_unvalidated' | 'not_available' | 'excluded_from_research'
 
 /** Experimental composite. Never present this as a validated performance score. */

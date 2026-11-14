@@ -45,8 +45,7 @@ export const auditOrg = (request: Request, orgAuth0Id: string) => {
 }
 
 export type AuthorizeResult =
-  | { ok: true; caller: Caller }
-  | { ok: false; status: 403; body: ReturnType<typeof buildError> }
+  { ok: true; caller: Caller } | { ok: false; status: 403; body: ReturnType<typeof buildError> }
 
 /**
  * Resolve the caller and ask the single access resolver for a decision.
@@ -57,7 +56,11 @@ export const authorizeOrg = async (
   request: Request,
   orgAuth0Id: string,
   permission: Permission,
-  resource: { teamId?: string | null; ownerId?: string | null; inviteRole?: OrgMemberRole | null } = {},
+  resource: {
+    teamId?: string | null
+    ownerId?: string | null
+    inviteRole?: OrgMemberRole | null
+  } = {},
 ): Promise<AuthorizeResult> => {
   const caller = await resolveCaller(orgAuth0Id, request)
   const decision = caller.decide(permission, resource)

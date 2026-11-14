@@ -91,7 +91,10 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
     ? Boolean(summary.needs_review || toRecord(summary.quality)?.needs_review)
     : false
   const qualityIssues = summary ? strArray(toRecord(summary.quality)?.issues) : []
-  const failures = summary && Array.isArray(summary.failures) ? (summary.failures as Array<Record<string, unknown>>) : []
+  const failures =
+    summary && Array.isArray(summary.failures)
+      ? (summary.failures as Array<Record<string, unknown>>)
+      : []
   const failureDetails = failures.map(describeFailure).filter(Boolean)
   const confidenceKind = summary ? str(summary.confidence_kind) : null
   const poseConfidence = summary ? num(summary.pose_confidence) : null
@@ -113,7 +116,9 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         num(composite.scored_events) !== null && num(composite.considered_events) !== null
           ? `${num(composite.scored_events)} scored / ${num(composite.considered_events)} considered`
           : null,
-        num(composite.coverage) !== null ? `coverage ${formatCoveragePercent(num(composite.coverage))}` : null,
+        num(composite.coverage) !== null
+          ? `coverage ${formatCoveragePercent(num(composite.coverage))}`
+          : null,
         num(composite.minimum_coverage) !== null
           ? `minimum ${formatCoveragePercent(num(composite.minimum_coverage))}`
           : null,
@@ -128,7 +133,9 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
   const eventDetectionSummary = eventDetection
     ? [
         str(eventDetection.method) ? `method ${str(eventDetection.method)}` : null,
-        str(eventDetection.validation_status) ? `validation ${str(eventDetection.validation_status)}` : null,
+        str(eventDetection.validation_status)
+          ? `validation ${str(eventDetection.validation_status)}`
+          : null,
         num(eventDetection.rejected) !== null ? `rejected ${num(eventDetection.rejected)}` : null,
         str(eventDetection.note) ? str(eventDetection.note) : null,
       ]
@@ -139,43 +146,60 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
   const confirmedEvents = eventCounts.confirmed
   const candidateEvents = eventCounts.candidate
   const uncertainEvents = eventCounts.uncertain
-  const sessionMetrics = summary && Array.isArray(summary.session_metrics)
-    ? (summary.session_metrics as Array<Record<string, unknown>>).filter(
-        (m) => typeof m.value === 'number' && Number.isFinite(m.value),
-      )
-    : []
+  const sessionMetrics =
+    summary && Array.isArray(summary.session_metrics)
+      ? (summary.session_metrics as Array<Record<string, unknown>>).filter(
+          (m) => typeof m.value === 'number' && Number.isFinite(m.value),
+        )
+      : []
   const proStats =
     summary?.stats && typeof summary.stats === 'object' && !Array.isArray(summary.stats)
       ? (summary.stats as ProfessionalStats)
       : null
   const angle = summary ? str(summary.angle) : null
   const angleSource = summary ? str(summary.angle_source) : null
-  const recommendedAngles = summary && Array.isArray(summary.recommended_angles)
-    ? (summary.recommended_angles as Array<Record<string, unknown>>)
-        .map((a) => {
-          const label = str(a.label) ?? str(a.id)
-          const description = str(a.description)
-          if (!label && !description) return null
-          return description ? `${label ?? 'Angle'} — ${description}` : (label as string)
-        })
-        .filter((x): x is string => Boolean(x))
-    : []
+  const recommendedAngles =
+    summary && Array.isArray(summary.recommended_angles)
+      ? (summary.recommended_angles as Array<Record<string, unknown>>)
+          .map((a) => {
+            const label = str(a.label) ?? str(a.id)
+            const description = str(a.description)
+            if (!label && !description) return null
+            return description ? `${label ?? 'Angle'} — ${description}` : (label as string)
+          })
+          .filter((x): x is string => Boolean(x))
+      : []
   const provenance = summary ? toRecord(summary.provenance) : null
   const provenanceParts = [
-    data.analysis.model ? `model ${data.analysis.model}` : str(provenance?.model) ? `model ${str(provenance?.model)}` : null,
+    data.analysis.model
+      ? `model ${data.analysis.model}`
+      : str(provenance?.model)
+        ? `model ${str(provenance?.model)}`
+        : null,
     str(provenance?.engine) ? `engine ${str(provenance?.engine)}` : null,
     str(provenance?.analysis_prompt) ? `prompt ${str(provenance?.analysis_prompt)}` : null,
-    str(provenance?.analyzed_at) ? `analyzed ${formatDateLong(str(provenance?.analyzed_at) as string)}` : null,
-    str(provenance?.sport) ? `sport ${str(provenance?.sport)}` : summary && str(summary.sport) ? `sport ${str(summary.sport)}` : null,
+    str(provenance?.analyzed_at)
+      ? `analyzed ${formatDateLong(str(provenance?.analyzed_at) as string)}`
+      : null,
+    str(provenance?.sport)
+      ? `sport ${str(provenance?.sport)}`
+      : summary && str(summary.sport)
+        ? `sport ${str(summary.sport)}`
+        : null,
     num(provenance?.sport_pack_version) !== null
       ? `pack v${num(provenance?.sport_pack_version)}`
-      : summary && (typeof summary.sport_pack_version === 'string' || typeof summary.sport_pack_version === 'number')
+      : summary &&
+          (typeof summary.sport_pack_version === 'string' ||
+            typeof summary.sport_pack_version === 'number')
         ? `pack ${String(summary.sport_pack_version)}`
         : null,
   ].filter(Boolean)
-  const criteriaRegistry = summary && Array.isArray(summary.criteria_registry)
-    ? (summary.criteria_registry as Array<Record<string, unknown>>).filter((e) => toRecord(e) !== null)
-    : []
+  const criteriaRegistry =
+    summary && Array.isArray(summary.criteria_registry)
+      ? (summary.criteria_registry as Array<Record<string, unknown>>).filter(
+          (e) => toRecord(e) !== null,
+        )
+      : []
   const truncateText = (value: string, max = 180) =>
     value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value
   const listSummary = (items: string[], empty = '—') => {
@@ -208,7 +232,12 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta tabular-nums">
           <span>{formatDateLong(data.analysis.requested_at)}</span>
           {data.analysis.model && <span>{data.analysis.model}</span>}
-          {angle ? <span>Angle: {angle}{angleSource ? ` (${angleSource})` : ''}</span> : null}
+          {angle ? (
+            <span>
+              Angle: {angle}
+              {angleSource ? ` (${angleSource})` : ''}
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -222,8 +251,16 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                 value: formatFormScore(summaryNumber(summary, 'form_score')),
                 note: compositeContext || null,
               },
-              { label: 'Confidence', value: formatConfidencePercent(summaryNumber(summary, 'confidence')), note: confidenceDetail },
-              { label: 'Confirmed Events', value: confirmedEvents === null ? '—' : String(confirmedEvents), note: null },
+              {
+                label: 'Confidence',
+                value: formatConfidencePercent(summaryNumber(summary, 'confidence')),
+                note: confidenceDetail,
+              },
+              {
+                label: 'Confirmed Events',
+                value: confirmedEvents === null ? '—' : String(confirmedEvents),
+                note: null,
+              },
               {
                 label: 'Video',
                 value: data.analysis.video_ready ? 'Available' : 'Not available',
@@ -237,13 +274,15 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                 <p className="text-foreground mt-2 text-[28px] font-semibold leading-none tabular-nums">
                   {card.value}
                 </p>
-                {card.note ? <p className="mt-1 text-label text-muted-foreground">{card.note}</p> : null}
+                {card.note ? (
+                  <p className="mt-1 text-label text-muted-foreground">{card.note}</p>
+                ) : null}
               </div>
             ))}
           </div>
-          {(candidateEvents > 0 || uncertainEvents > 0 || eventDetectionSummary) ? (
+          {candidateEvents > 0 || uncertainEvents > 0 || eventDetectionSummary ? (
             <div className="text-muted-foreground mt-3 space-y-1 text-meta">
-              {(candidateEvents > 0 || uncertainEvents > 0) ? (
+              {candidateEvents > 0 || uncertainEvents > 0 ? (
                 <p>
                   {candidateEvents > 0 ? (
                     <>
@@ -256,8 +295,8 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                     <>
                       <span className="tabular-nums">{uncertainEvents}</span> uncertain
                     </>
-                  ) : null}
-                  {' '}not included in confirmed performance counts.
+                  ) : null}{' '}
+                  not included in confirmed performance counts.
                 </p>
               ) : null}
               {eventDetectionSummary ? <p>Event detection: {eventDetectionSummary}</p> : null}
@@ -266,7 +305,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         </div>
       ) : null}
 
-      {(narrative || tactical || scopeNote) ? (
+      {narrative || tactical || scopeNote ? (
         <div className="border-border bg-card mb-8 rounded-[6px] border">
           <div className="border-b border-border px-5 py-3.5">
             <p className="text-lead font-semibold text-foreground">Session summary</p>
@@ -274,14 +313,20 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
           <div className="space-y-3 p-5 text-body leading-[1.7] text-foreground">
             {narrative ? <p>{narrative}</p> : null}
             {tactical && tactical !== narrative ? <p>{tactical}</p> : null}
-            {scopeNote ? <p className="text-meta text-muted-foreground">Scope: {scopeNote}</p> : null}
+            {scopeNote ? (
+              <p className="text-meta text-muted-foreground">Scope: {scopeNote}</p>
+            ) : null}
             {qualityIssues.length > 0 ? (
-              <p className="text-meta text-muted-foreground">Quality notes: {qualityIssues.join('; ')}</p>
+              <p className="text-meta text-muted-foreground">
+                Quality notes: {qualityIssues.join('; ')}
+              </p>
             ) : null}
             {failureDetails.length > 0 ? (
               <div className="space-y-1">
                 {failureDetails.map((note, i) => (
-                  <p key={i} className="text-meta text-muted-foreground">{note}</p>
+                  <p key={i} className="text-meta text-muted-foreground">
+                    {note}
+                  </p>
                 ))}
               </div>
             ) : null}
@@ -296,7 +341,9 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
           </div>
           <ul className="space-y-2 p-5">
             {recommendedAngles.map((item, i) => (
-              <li key={i} className="text-body text-foreground">{item}</li>
+              <li key={i} className="text-body text-foreground">
+                {item}
+              </li>
             ))}
           </ul>
         </div>
@@ -359,7 +406,8 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
           <div className="border-b border-border px-5 py-3.5">
             <p className="text-lead font-semibold text-foreground">Key moments</p>
             <p className="text-muted-foreground mt-1 text-meta">
-              Showing {Math.min(shownMoments, shotEvents.length)} of {shotEvents.length} timeline events. Unconfirmed candidates are not confirmed performance.
+              Showing {Math.min(shownMoments, shotEvents.length)} of {shotEvents.length} timeline
+              events. Unconfirmed candidates are not confirmed performance.
             </p>
           </div>
           <ul className="p-5 pt-4">
@@ -414,7 +462,8 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                       {str(event.key_observation)}
                     </p>
                   )}
-                  {toRecord(event.matchup)?.primary && toRecord(toRecord(event.matchup)?.primary)?.tracked === false ? (
+                  {toRecord(event.matchup)?.primary &&
+                  toRecord(toRecord(event.matchup)?.primary)?.tracked === false ? (
                     <p className="text-muted-foreground mt-1 text-meta">
                       Primary athlete not reliably tracked for this matchup; values may be limited.
                     </p>
@@ -426,14 +475,18 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         </div>
       ) : summary ? (
         <div className="border-border bg-card mb-8 rounded-[6px] border p-5">
-          <p className="text-muted-foreground text-body">No key moments were detected in this clip.</p>
+          <p className="text-muted-foreground text-body">
+            No key moments were detected in this clip.
+          </p>
         </div>
       ) : null}
 
-      {(sessionMetrics.length > 0 || proStats || keyInsights.length > 0 || tactical) ? (
+      {sessionMetrics.length > 0 || proStats || keyInsights.length > 0 || tactical ? (
         <section className="border-border bg-card mb-8 rounded-[6px] border p-6 space-y-6">
           <div className="-mx-6 -mt-6 border-b border-border px-6 py-3.5">
-            <p className="text-lead font-semibold text-foreground">Measured performance & professional stats</p>
+            <p className="text-lead font-semibold text-foreground">
+              Measured performance & professional stats
+            </p>
           </div>
           {sessionMetrics.length > 0 ? (
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
@@ -442,7 +495,10 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                 const unit = str(metric.unit) ?? ''
                 const best = num(metric.best)
                 return (
-                  <div key={String(metric.key)} className="rounded-[6px] border border-border bg-background px-4 py-3">
+                  <div
+                    key={String(metric.key)}
+                    className="rounded-[6px] border border-border bg-background px-4 py-3"
+                  >
                     <p className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
                       {String(metric.label ?? metric.key)}
                     </p>
@@ -450,7 +506,9 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                       {formatMetric(value, unit)}
                     </p>
                     {best !== null ? (
-                      <p className="mt-1 text-meta text-muted-foreground">best {formatMetric(best, unit)}</p>
+                      <p className="mt-1 text-meta text-muted-foreground">
+                        best {formatMetric(best, unit)}
+                      </p>
                     ) : null}
                   </div>
                 )
@@ -468,13 +526,19 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         </section>
       ) : null}
 
-      {summary && (qualityIssues.length > 0 || failureDetails.length > 0) && !(narrative || tactical || scopeNote) ? (
+      {summary &&
+      (qualityIssues.length > 0 || failureDetails.length > 0) &&
+      !(narrative || tactical || scopeNote) ? (
         <div className="border-border bg-card mb-8 rounded-[6px] border p-5 space-y-1">
           {qualityIssues.length > 0 ? (
-            <p className="text-meta text-muted-foreground">Quality notes: {qualityIssues.join('; ')}</p>
+            <p className="text-meta text-muted-foreground">
+              Quality notes: {qualityIssues.join('; ')}
+            </p>
           ) : null}
           {failureDetails.map((note, i) => (
-            <p key={i} className="text-meta text-muted-foreground">{note}</p>
+            <p key={i} className="text-meta text-muted-foreground">
+              {note}
+            </p>
           ))}
         </div>
       ) : null}
@@ -484,7 +548,8 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
           <div className="border-b border-border px-5 py-3.5">
             <p className="text-lead font-semibold text-foreground">Criteria registry</p>
             <p className="mt-1 text-meta text-muted-foreground">
-              Research context: implementation and validation status for assessed criteria. Registry entries describe support, not validated performance.
+              Research context: implementation and validation status for assessed criteria. Registry
+              entries describe support, not validated performance.
             </p>
           </div>
           <div className="space-y-3 p-5">
@@ -514,43 +579,68 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                 .filter(Boolean)
                 .join(' · ')
               return (
-                <details key={criterionId ?? `${label}-${i}`} className="rounded-[6px] border border-border bg-background p-4">
+                <details
+                  key={criterionId ?? `${label}-${i}`}
+                  className="rounded-[6px] border border-border bg-background p-4"
+                >
                   <summary className="cursor-pointer list-none">
                     <p className="text-body font-medium text-foreground">{label}</p>
-                    {summaryLine ? <p className="mt-1 text-meta text-muted-foreground break-words">{summaryLine}</p> : null}
+                    {summaryLine ? (
+                      <p className="mt-1 text-meta text-muted-foreground break-words">
+                        {summaryLine}
+                      </p>
+                    ) : null}
                   </summary>
                   <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 text-meta sm:grid-cols-2">
                     {measurementType ? (
                       <div>
-                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">Measurement</dt>
+                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                          Measurement
+                        </dt>
                         <dd className="text-foreground mt-0.5 break-words">{measurementType}</dd>
                       </div>
                     ) : null}
                     {calibration ? (
                       <div>
-                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">Calibration</dt>
+                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                          Calibration
+                        </dt>
                         <dd className="text-foreground mt-0.5 break-words">{calibration}</dd>
                       </div>
                     ) : null}
                     {allowedViews.length > 0 ? (
                       <div>
-                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">Allowed views</dt>
-                        <dd className="text-foreground mt-0.5 break-words">{listSummary(allowedViews)}</dd>
+                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                          Allowed views
+                        </dt>
+                        <dd className="text-foreground mt-0.5 break-words">
+                          {listSummary(allowedViews)}
+                        </dd>
                       </div>
                     ) : null}
                     {phaseScope.length > 0 ? (
                       <div>
-                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">Phase scope</dt>
-                        <dd className="text-foreground mt-0.5 break-words">{listSummary(phaseScope)}</dd>
+                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                          Phase scope
+                        </dt>
+                        <dd className="text-foreground mt-0.5 break-words">
+                          {listSummary(phaseScope)}
+                        </dd>
                       </div>
                     ) : null}
-                    {(requiredLandmarks.length > 0 || requiredObjects.length > 0) ? (
+                    {requiredLandmarks.length > 0 || requiredObjects.length > 0 ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">Requirements</dt>
+                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                          Requirements
+                        </dt>
                         <dd className="text-foreground mt-0.5 break-words">
                           {[
-                            requiredLandmarks.length > 0 ? countOrList(requiredLandmarks, 'landmarks') : null,
-                            requiredObjects.length > 0 ? countOrList(requiredObjects, 'objects') : null,
+                            requiredLandmarks.length > 0
+                              ? countOrList(requiredLandmarks, 'landmarks')
+                              : null,
+                            requiredObjects.length > 0
+                              ? countOrList(requiredObjects, 'objects')
+                              : null,
                           ]
                             .filter(Boolean)
                             .join(' · ')}
@@ -559,20 +649,30 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                     ) : null}
                     {qualityGate ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">Quality gate</dt>
+                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                          Quality gate
+                        </dt>
                         <dd className="text-foreground mt-0.5 break-words">{qualityGate}</dd>
                       </div>
                     ) : null}
                     {paperDefinition ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">Paper definition</dt>
-                        <dd className="text-foreground mt-0.5 break-words leading-[1.6]">{truncateText(paperDefinition)}</dd>
+                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                          Paper definition
+                        </dt>
+                        <dd className="text-foreground mt-0.5 break-words leading-[1.6]">
+                          {truncateText(paperDefinition)}
+                        </dd>
                       </div>
                     ) : null}
                     {implementationNote ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">Implementation note</dt>
-                        <dd className="text-foreground mt-0.5 break-words leading-[1.6]">{truncateText(implementationNote)}</dd>
+                        <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                          Implementation note
+                        </dt>
+                        <dd className="text-foreground mt-0.5 break-words leading-[1.6]">
+                          {truncateText(implementationNote)}
+                        </dd>
                       </div>
                     ) : null}
                   </dl>
@@ -585,8 +685,12 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
 
       {provenanceParts.length > 0 ? (
         <div className="border-border bg-card mb-8 rounded-[6px] border p-5">
-          <p className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">Provenance</p>
-          <p className="mt-2 text-meta text-foreground leading-[1.6]">{provenanceParts.join(' · ')}</p>
+          <p className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+            Provenance
+          </p>
+          <p className="mt-2 text-meta text-foreground leading-[1.6]">
+            {provenanceParts.join(' · ')}
+          </p>
         </div>
       ) : null}
 
@@ -630,7 +734,8 @@ function formatMetric(value: number, unit: string): string {
 function describeFailure(f: Record<string, unknown>): string {
   const code = str(f.code)
   const stage = str(f.stage)
-  const retryable = typeof f.retryable === 'boolean' ? (f.retryable ? 'retryable' : 'not retryable') : null
+  const retryable =
+    typeof f.retryable === 'boolean' ? (f.retryable ? 'retryable' : 'not retryable') : null
   const detail = toRecord(f.detail)
   const unseen = Array.isArray(detail?.unseen_candidates) ? detail.unseen_candidates.length : null
   let message = str(f.message) ?? ''
@@ -640,12 +745,18 @@ function describeFailure(f: Record<string, unknown>): string {
   if (!message && unseen) message = `${unseen} unseen candidate${unseen === 1 ? '' : 's'}`
   const detailBits = detail
     ? Object.entries(detail)
-        .filter(([k, v]) => k !== 'unseen_candidates' && (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'))
+        .filter(
+          ([k, v]) =>
+            k !== 'unseen_candidates' &&
+            (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'),
+        )
         .slice(0, 3)
         .map(([k, v]) => `${k}=${String(v)}`)
     : []
   const prefix = [code, stage].filter(Boolean).join(' · ')
-  const suffix = [retryable, detailBits.length ? detailBits.join(', ') : null].filter(Boolean).join(' · ')
+  const suffix = [retryable, detailBits.length ? detailBits.join(', ') : null]
+    .filter(Boolean)
+    .join(' · ')
   const core = message || prefix || 'Analysis issue'
   const parts = [prefix && message ? `${prefix}: ${message}` : core]
   if (suffix && !(prefix && message)) parts.push(suffix)

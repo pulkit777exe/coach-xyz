@@ -1,19 +1,27 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from core import exports, failures, jobs, judge, motion, pipeline, render, result, sports, storage, track, video
-from core.judge import Judgement, Review, Verdict
+from core import (
+    exports,
+    failures,
+    judge,
+    motion,
+    pipeline,
+    render,
+    result,
+    sports,
+    track,
+    video,
+)
+from core.judge import Judgement, Review
 from core.motion import Candidate
-from core.track import Lock, Track
+from core.track import Track
 from core.video import Media
-
-from . import fakes
 
 
 def _track(n=20, *, valid_all=True, conf=0.9, width=640, height=360, rate=10.0):
@@ -67,13 +75,15 @@ class _MemStore:
         shutil.rmtree(self._path(prefix), ignore_errors=True)
 
     def local_copy(self, key):
-        import contextlib, tempfile, shutil
+        import contextlib
+        import shutil
+        import tempfile
         @contextlib.contextmanager
         def cm():
             p = self._path(key)
             if self.fail_get or not p.is_file():
                 raise FileNotFoundError(key)
-            tmp = tempfile.NamedTemporaryFile(suffix=Path(key).suffix, delete=False)
+            tmp = tempfile.NamedTemporaryFile(suffix=Path(key).suffix, delete=False)  # noqa: SIM115
             tmp.close()
             shutil.copy(p, tmp.name)
             try:
@@ -120,7 +130,7 @@ def test_corrupt_matchup_cache_is_ignored(tmp_path):
 def test_track_load_corruption_does_not_poison_contract(tmp_path):
     p = tmp_path / "t.npz"
     p.write_bytes(b"garbage")
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         Track.load(str(p))
 
 
@@ -153,7 +163,7 @@ def test_result_tolerates_malformed_partial_verdicts_and_missing_fields():
             angle_source="declared",
             failures_list=list(judgement.failures),
         )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         pytest.fail(f"result.build crashed on malformed verdicts: {e!r}")
     assert out["job_id"] == "job-r"
     assert "event_detection" in out and "summary" in out and "events" in out
@@ -186,7 +196,7 @@ def test_result_exports_tolerate_missing_optional_fields():
             "session": exports.session_csv(out),
             "metrics": exports.metrics_csv(out),
         }
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         pytest.fail(f"exports crashed on partial/missing fields: {e!r}")
     assert all(isinstance(v, str) and v for v in csvs.values())
 

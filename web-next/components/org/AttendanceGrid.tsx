@@ -27,7 +27,12 @@ import EmailAttendanceDialog from './EmailAttendanceDialog'
 
 import type { AttendanceStatus, Student } from '@/lib/org/types'
 import { ATTENDANCE_STATUSES, ATTENDANCE_STATUS_LABELS } from '@/lib/org/types'
-import { orgAttendance, orgUpsertAttendance, orgBatchAttendance, orgDeleteAttendance } from '@/lib/org/attendance'
+import {
+  orgAttendance,
+  orgUpsertAttendance,
+  orgBatchAttendance,
+  orgDeleteAttendance,
+} from '@/lib/org/attendance'
 import { toISODate } from '@/lib/date'
 import type { CoachAIError } from '@/lib/data/errors'
 
@@ -497,7 +502,10 @@ export default function AttendanceGrid({
           <caption className="sr-only">Attendance grid for {monthLabel}</caption>
           <thead>
             <tr className="border-b border-border">
-              <th scope="col" className="sticky left-0 z-10 bg-background/95 px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+              <th
+                scope="col"
+                className="sticky left-0 z-10 bg-background/95 px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground"
+              >
                 Student
               </th>
               {days.map((d) => {

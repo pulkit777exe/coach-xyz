@@ -46,13 +46,19 @@ describe('event detection counts and labels', () => {
   })
 
   it('falls back to total_events then shot_events for confirmed count', () => {
-    expect(getEventDetectionCounts({ summary_json: { total_events: 4, event_detection: { candidate: 1 } } })).toEqual({
+    expect(
+      getEventDetectionCounts({
+        summary_json: { total_events: 4, event_detection: { candidate: 1 } },
+      }),
+    ).toEqual({
       confirmed: 4,
       candidate: 1,
       uncertain: 0,
     })
     expect(
-      getEventDetectionCounts({ summary_json: { shot_events: [{}, {}], event_detection: { candidate: 0 } } }),
+      getEventDetectionCounts({
+        summary_json: { shot_events: [{}, {}], event_detection: { candidate: 0 } },
+      }),
     ).toEqual({ confirmed: 2, candidate: 0, uncertain: 0 })
   })
 
@@ -73,8 +79,14 @@ describe('event detection counts and labels', () => {
   })
 
   it('builds history confirmed-event labels when available', () => {
-    expect(historyConfirmedEventsLabel({ summary_json: { event_detection: { confirmed: 1 } } })).toBe('1 confirmed event')
-    expect(historyConfirmedEventsLabel({ summary_json: { event_detection: { confirmed: 2, candidate: 1 } } })).toBe('2 confirmed events')
+    expect(
+      historyConfirmedEventsLabel({ summary_json: { event_detection: { confirmed: 1 } } }),
+    ).toBe('1 confirmed event')
+    expect(
+      historyConfirmedEventsLabel({
+        summary_json: { event_detection: { confirmed: 2, candidate: 1 } },
+      }),
+    ).toBe('2 confirmed events')
     expect(historyConfirmedEventsLabel({ summary_json: {} })).toBeNull()
   })
 })

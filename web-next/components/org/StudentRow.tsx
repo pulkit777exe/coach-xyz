@@ -44,9 +44,7 @@ export function StudentRow({
   const team = teams.find((t) => t.id === student.team_id)
 
   return (
-    <tr
-      className="border-b border-border transition-colors duration-150 last:border-b-0 hover:bg-accent/50 [content-visibility:auto] [contain-intrinsic-size:auto_56px]"
-    >
+    <tr className="border-b border-border transition-colors duration-150 last:border-b-0 hover:bg-accent/50 [content-visibility:auto] [contain-intrinsic-size:auto_56px]">
       <td className="px-4 py-2.5">
         <Checkbox
           checked={selected}

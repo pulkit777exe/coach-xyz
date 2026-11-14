@@ -163,7 +163,10 @@ describe('AnalysisLinkControl — the branches no static render could reach', ()
   })
 
   test('an empty roster renders nothing, and is distinguishable from a failure', async () => {
-    const Component = await loadLinkControl(async () => ({ students: [] }), async () => ({}))
+    const Component = await loadLinkControl(
+      async () => ({ students: [] }),
+      async () => ({}),
+    )
     await render(<Component {...PROPS} />)
     await settle()
     expect(container.innerHTML).toBe('')
@@ -171,7 +174,10 @@ describe('AnalysisLinkControl — the branches no static render could reach', ()
   })
 
   test('an already-linked analysis shows the student, not the unlinked label', async () => {
-    const Component = await loadLinkControl(async () => ({ students: STUDENTS }), async () => ({}))
+    const Component = await loadLinkControl(
+      async () => ({ students: STUDENTS }),
+      async () => ({}),
+    )
     await render(<Component {...PROPS} initialStudentId="s-1" />)
     await settle()
     expect(text()).toContain('Ada Lovelace')
@@ -179,7 +185,10 @@ describe('AnalysisLinkControl — the branches no static render could reach', ()
   })
 
   test('the open dropdown lists every student and disables the linked one', async () => {
-    const Component = await loadLinkControl(async () => ({ students: STUDENTS }), async () => ({}))
+    const Component = await loadLinkControl(
+      async () => ({ students: STUDENTS }),
+      async () => ({}),
+    )
     await render(<Component {...PROPS} initialStudentId="s-1" />)
     await settle()
     await click('Ada Lovelace')
@@ -201,10 +210,13 @@ describe('AnalysisLinkControl — the branches no static render could reach', ()
 
   test('choosing a student persists the link, relabels the trigger and closes the panel', async () => {
     const written: (string | null)[] = []
-    const Component = await loadLinkControl(async () => ({ students: STUDENTS }), async (id) => {
-      written.push(id)
-      return {}
-    })
+    const Component = await loadLinkControl(
+      async () => ({ students: STUDENTS }),
+      async (id) => {
+        written.push(id)
+        return {}
+      },
+    )
     await render(<Component {...PROPS} initialStudentId="s-1" />)
     await settle()
     await click('Ada Lovelace')
@@ -222,10 +234,13 @@ describe('AnalysisLinkControl — the branches no static render could reach', ()
 
   test('unlinking sends an explicit null, not an absent key', async () => {
     const written: (string | null)[] = []
-    const Component = await loadLinkControl(async () => ({ students: STUDENTS }), async (id) => {
-      written.push(id)
-      return {}
-    })
+    const Component = await loadLinkControl(
+      async () => ({ students: STUDENTS }),
+      async (id) => {
+        written.push(id)
+        return {}
+      },
+    )
     await render(<Component {...PROPS} initialStudentId="s-1" />)
     await settle()
     await click('Ada Lovelace')
@@ -240,7 +255,10 @@ describe('AnalysisLinkControl — the branches no static render could reach', ()
   })
 
   test('a click outside closes the panel and restores focus to the trigger', async () => {
-    const Component = await loadLinkControl(async () => ({ students: STUDENTS }), async () => ({}))
+    const Component = await loadLinkControl(
+      async () => ({ students: STUDENTS }),
+      async () => ({}),
+    )
     await render(<Component {...PROPS} />)
     await settle()
     await click('Link to Student')
@@ -256,7 +274,10 @@ describe('AnalysisLinkControl — the branches no static render could reach', ()
   })
 
   test('Escape closes the panel and restores focus to the trigger', async () => {
-    const Component = await loadLinkControl(async () => ({ students: STUDENTS }), async () => ({}))
+    const Component = await loadLinkControl(
+      async () => ({ students: STUDENTS }),
+      async () => ({}),
+    )
     await render(<Component {...PROPS} />)
     await settle()
     await click('Link to Student')
@@ -270,7 +291,10 @@ describe('AnalysisLinkControl — the branches no static render could reach', ()
   })
 
   test('opening moves focus into the panel', async () => {
-    const Component = await loadLinkControl(async () => ({ students: STUDENTS }), async () => ({}))
+    const Component = await loadLinkControl(
+      async () => ({ students: STUDENTS }),
+      async () => ({}),
+    )
     await render(<Component {...PROPS} />)
     await settle()
     await click('Link to Student')

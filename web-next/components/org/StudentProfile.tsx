@@ -4,14 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import {
-  PlusIcon,
-  PencilIcon,
-  TrashIcon,
-  LinkIcon,
-  UnlinkIcon,
-  FileTextIcon,
-} from 'lucide-react'
+import { PlusIcon, PencilIcon, TrashIcon, LinkIcon, UnlinkIcon, FileTextIcon } from 'lucide-react'
 import { Button } from '@/components/9ui/ui/button'
 import { Input } from '@/components/9ui/ui/input'
 import { Label } from '@/components/9ui/ui/label'
@@ -46,12 +39,24 @@ import PlansSection from './PlansSection'
 import WellnessSection from './WellnessSection'
 import StudentProfileHeader from './StudentProfileHeader'
 
-import type { Student, PerformanceSeriesPoint, AttendanceSummary, ReportRecord, MetricTrend, ComparisonStudent } from '@/lib/org/types'
+import type {
+  Student,
+  PerformanceSeriesPoint,
+  AttendanceSummary,
+  ReportRecord,
+  MetricTrend,
+  ComparisonStudent,
+} from '@/lib/org/types'
 import type { DashboardAnalysis } from '@/lib/library'
 import type { CoachAIError } from '@/lib/data/errors'
 import { orgStudentPerformance, orgAddPerformanceMetric } from '@/lib/org/student'
 import { orgDeletePerformanceMetric, orgUpdatePerformanceMetric } from '@/lib/org/performance'
-import { orgDeleteStudent, orgStudents, orgStudentTrends, orgCompareStudents } from '@/lib/org/students'
+import {
+  orgDeleteStudent,
+  orgStudents,
+  orgStudentTrends,
+  orgCompareStudents,
+} from '@/lib/org/students'
 import { orgDeleteReport } from '@/lib/org/reports'
 import { linkAnalysisToStudent } from '@/lib/org/email'
 import { orgAttendanceSummary } from '@/lib/org/attendance'
@@ -800,16 +805,28 @@ export default function StudentProfile({
               <caption className="sr-only">Analyses linked to this student</caption>
               <thead>
                 <tr className="border-b border-border">
-                  <th scope="col" className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  <th
+                    scope="col"
+                    className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground"
+                  >
                     Analysis
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  <th
+                    scope="col"
+                    className="px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground"
+                  >
                     Date
                   </th>
-                  <th scope="col" className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground md:table-cell">
+                  <th
+                    scope="col"
+                    className="hidden px-4 py-2.5 text-left text-label font-medium uppercase tracking-[0.08em] text-muted-foreground md:table-cell"
+                  >
                     Exp. form
                   </th>
-                  <th scope="col" className="px-4 py-2.5 text-right text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  <th
+                    scope="col"
+                    className="px-4 py-2.5 text-right text-label font-medium uppercase tracking-[0.08em] text-muted-foreground"
+                  >
                     Action
                   </th>
                 </tr>

@@ -10,9 +10,7 @@ import {
   removeOrgMember,
 } from '../src/lib/orgMembers'
 import { verifyOrgRole } from '../src/lib/serviceGuard'
-import {
-  upsertUser,
-} from '../src/lib/users'
+import { upsertUser } from '../src/lib/users'
 
 const hasDb = Boolean(process.env.DATABASE_URL)
 const TOKEN = 'test-service-token'
@@ -33,17 +31,8 @@ afterEach(() => {
 // web-next/lib/members.ts (pinned there by the web-side contract). The
 // users.role enum (coach/player) is a separate vocabulary; do not merge them.
 const CANONICAL = {
-  orgMemberRoles: [
-    'owner',
-    'head_coach',
-    'junior_coach',
-    'player',
-  ],
-  inviteRoles: [
-    'head_coach',
-    'junior_coach',
-    'player',
-  ],
+  orgMemberRoles: ['owner', 'head_coach', 'junior_coach', 'player'],
+  inviteRoles: ['head_coach', 'junior_coach', 'player'],
 } as const
 
 describe('org-member role vocabulary contract', () => {
@@ -76,7 +65,11 @@ describe('verifyOrgRole decision table', () => {
     role,
   })
 
-  const members = () => [member(OWNER, 'owner'), member(ADMIN, 'head_coach'), member(COACH, 'junior_coach')]
+  const members = () => [
+    member(OWNER, 'owner'),
+    member(ADMIN, 'head_coach'),
+    member(COACH, 'junior_coach'),
+  ]
 
   test('allows when the guard is disabled (no SERVICE_TOKEN), even for a stranger', () => {
     setToken(undefined)

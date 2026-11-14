@@ -134,8 +134,8 @@ export default function PlansSection({ auth0Id, studentId, canWrite }: PlansSect
             // the reader to go write one, when the real answer is that the list could not
             // be read. Distinct copy, because the reader's next action differs.
             <p className="text-meta text-muted-foreground">
-              Training plans failed to load. This is a loading problem, not an empty list —
-              reload the page.
+              Training plans failed to load. This is a loading problem, not an empty list — reload
+              the page.
             </p>
           ) : plans.length === 0 ? (
             <p className="text-meta text-muted-foreground">No training plans yet.</p>

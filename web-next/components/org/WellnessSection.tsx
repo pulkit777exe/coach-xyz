@@ -179,8 +179,8 @@ export default function WellnessSection({ auth0Id, studentId, canWrite }: Wellne
                 // is that the history could not be read. Distinct copy, because the
                 // reader's next action differs — reload the page, not "record more".
                 <p className="text-meta text-muted-foreground">
-                  Check-ins failed to load. This is a loading problem, not an empty history —
-                  reload the page.
+                  Check-ins failed to load. This is a loading problem, not an empty history — reload
+                  the page.
                 </p>
               ) : (
                 <>

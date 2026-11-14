@@ -5,7 +5,6 @@ once per video second for the HUD) and alpha-blended into a region of each
 frame, so the per-frame cost stays a skeleton and a couple of blits.
 """
 
-import textwrap
 from pathlib import Path
 
 import cv2
@@ -56,7 +55,7 @@ def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
         if p.is_file():
             try:
                 return ImageFont.truetype(str(p), size)
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
     try:
         return ImageFont.load_default(size=size)
@@ -69,12 +68,12 @@ def _text_len(font: ImageFont.ImageFont, text: str) -> float:
     if hasattr(font, "getlength"):
         try:
             return float(font.getlength(text))
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     try:
         bbox = font.getbbox(text)
         return float(bbox[2] - bbox[0])
-    except Exception:
+    except Exception:  # noqa: BLE001
         return float(len(text) * max(8, int(getattr(font, "size", 12) or 12)) * 0.55)
 
 
@@ -334,7 +333,7 @@ def _banner(
     score_val = e.get("score")
     try:
         score_f = float(score_val) if score_val is not None else None
-    except Exception:
+    except Exception:  # noqa: BLE001
         score_f = None
     if score_f is not None and not np.isfinite(score_f):
         score_f = None
@@ -360,7 +359,7 @@ def _banner(
     if conf is not None:
         try:
             conf_f = float(conf)
-        except Exception:
+        except Exception:  # noqa: BLE001
             conf_f = None
         if conf_f is not None and np.isfinite(conf_f):
             c_label = "Confidence"
@@ -400,19 +399,19 @@ def _banner(
         try:
             if not np.isfinite(float(m.get("value"))):
                 continue
-        except Exception:
+        except Exception:  # noqa: BLE001, S112
             continue
         shown.append(m)
     shown = shown[: (0 if detail_budget == 0 else 1 if dense else 2)]
     for m in shown:
         try:
             value = _fmt(float(m["value"]), m.get("unit"))
-        except Exception:
+        except Exception:  # noqa: BLE001, S112
             continue
         m_score = m.get("score")
         try:
             m_score_f = float(m_score) if m_score is not None else None
-        except Exception:
+        except Exception:  # noqa: BLE001
             m_score_f = None
         note = "" if m_score_f is None or not np.isfinite(m_score_f) else f" ({m_score_f:.0%})"
         prefix = f"{roles.get('primary')}: " if roles.get("primary") else ""
@@ -431,7 +430,7 @@ def _banner(
             try:
                 if not np.isfinite(float(m.get("value"))):
                     continue
-            except Exception:
+            except Exception:  # noqa: BLE001, S112
                 continue
             opp_metrics.append(m)
         opp_metrics = opp_metrics[:1]
@@ -461,7 +460,7 @@ def _banner(
                             (225, 225, 230),
                         )
                     )
-            except Exception:
+            except Exception:  # noqa: BLE001, S110
                 pass
 
     feedback = str(e.get("feedback") or "").strip()
@@ -539,7 +538,7 @@ def _end_card(last: np.ndarray, result: dict, pack: Pack, k: float) -> np.ndarra
     try:
         if avg is not None and np.isfinite(float(avg)):
             average = f"   {float(avg)}/10 average"
-    except Exception:
+    except Exception:  # noqa: BLE001
         average = ""
     rows = [
         ("Session summary", 38, True, (255, 255, 255)),
@@ -557,9 +556,7 @@ def _end_card(last: np.ndarray, result: dict, pack: Pack, k: float) -> np.ndarra
                 label = "Pose confidence"
                 if conf_kind == "event":
                     label = "Event confidence"
-                elif conf_kind == "tracking":
-                    label = "Tracking confidence"
-                elif s.get("events", 0) == 0 or s.get("average_score") is None:
+                elif conf_kind == "tracking" or s.get("events", 0) == 0 or s.get("average_score") is None:
                     label = "Tracking confidence"
                 rows.append((f"{label} {conf_f:.0%}", 17, False, MUTED))
                 if pose is not None and conf_kind == "event":
@@ -567,16 +564,16 @@ def _end_card(last: np.ndarray, result: dict, pack: Pack, k: float) -> np.ndarra
                         pose_f = float(pose)
                         if np.isfinite(pose_f) and abs(pose_f - conf_f) > 0.01:
                             rows.append((f"Pose confidence {pose_f:.0%}", 16, False, MUTED))
-                    except Exception:
+                    except Exception:  # noqa: BLE001, S110
                         pass
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     if s.get("success_rate") is not None:
         try:
             sr = float(s.get("success_rate"))
             if np.isfinite(sr):
                 rows.append((f"Success rate {sr:.0f}%", 17, False, MUTED))
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     issues = quality.get("issues")
     issues = issues if isinstance(issues, list) else []
@@ -620,13 +617,13 @@ def _end_card(last: np.ndarray, result: dict, pack: Pack, k: float) -> np.ndarra
                     b = float(m.get("best"))
                     if np.isfinite(b):
                         best = f"   best {_fmt(b, unit)}"
-                except Exception:
+                except Exception:  # noqa: BLE001
                     best = ""
             label = m.get("label") or m.get("key") or "Metric"
             rows.append(
                 (f"-  {label}: {_fmt(val, unit)}{best}", 18, False, (225, 225, 230))
             )
-        except Exception:
+        except Exception:  # noqa: BLE001, S112
             continue
     if s.get("focus_areas"):
         rows.append(("Focus", 19, True, (255, 205, 60)))
@@ -716,7 +713,7 @@ def _reason_card(frame: np.ndarray, result: dict, pack: Pack, k: float, reason: 
                 elif conf_kind == "pose":
                     label = "Pose confidence"
                 rows.append((f"{label} {conf_f:.0%}", 16, False, MUTED))
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     issues = quality.get("issues")
     issues = issues if isinstance(issues, list) else []

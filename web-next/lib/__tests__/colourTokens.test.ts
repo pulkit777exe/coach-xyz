@@ -347,7 +347,9 @@ describe('rule 2 — every first-party dark: colour pair is classified and legit
     const pairs = darkPairsIn('components/HeaderClient.tsx', src, COLOR_NAMES, DECLARED_VARS)
     expect(pairs.filter((p) => commentLines.includes(p.line))).toEqual([])
     expect(
-      pairs.filter((p) => codeLines.includes(p.line)).map((p) => `${p.line}:${p.literal}:${p.kind}`),
+      pairs
+        .filter((p) => codeLines.includes(p.line))
+        .map((p) => `${p.line}:${p.literal}:${p.kind}`),
     ).toEqual(codeLines.map((line) => `${line}:dark:shadow-none:S`))
 
     // Control: WITHOUT masking the very same matcher DOES see the comment lines — so
@@ -367,11 +369,15 @@ describe('rule 2 — every first-party dark: colour pair is classified and legit
     let out = ''
     let failure = ''
     try {
-      out = execFileSync(process.execPath, [join(ROOT, 'scripts', 'measureDarkVariantDeltas.mjs')], {
-        cwd: ROOT,
-        encoding: 'utf8',
-        timeout: 30_000,
-      })
+      out = execFileSync(
+        process.execPath,
+        [join(ROOT, 'scripts', 'measureDarkVariantDeltas.mjs')],
+        {
+          cwd: ROOT,
+          encoding: 'utf8',
+          timeout: 30_000,
+        },
+      )
     } catch (e) {
       const err = e as { stderr?: string }
       failure = err.stderr ?? (e instanceof Error ? e.message : String(e))
@@ -529,9 +535,7 @@ describe('the scan itself: traversal, vendored partition, exclusions', () => {
         'app/page.tsx:1 bg-red-500',
         'components/Widget.tsx:3 text-blue-700',
       ])
-      expect(siteKeys(r.rule3.vendored)).toEqual([
-        'components/9ui/ui/Button.tsx:3 bg-green-500',
-      ])
+      expect(siteKeys(r.rule3.vendored)).toEqual(['components/9ui/ui/Button.tsx:3 bg-green-500'])
 
       // The report formats this scan without throwing (it is the same formatter the
       // freshness test compares against the saved file).

@@ -4,7 +4,8 @@ import DashboardAnalyseClient from '@/components/dashboard/DashboardAnalyseClien
 
 export const metadata = {
   title: 'New Analysis | CoachXYZ',
-  description: 'Upload a video, detect players, score form with Gemini AI, then chat about the results.',
+  description:
+    'Upload a video, detect players, score form with Gemini AI, then chat about the results.',
 }
 
 /**

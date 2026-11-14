@@ -61,14 +61,17 @@ if (!tableBlock) {
   fail('could not locate the GRANDFATHERED table in the guard')
   process.exit(1)
 }
-const entries = [...tableBlock[1].matchAll(/'([^']+)'/g)].map((m) => m[1]).map((entry) => {
-  const p = /^([^:]+?)(?: ×(\d+))?:(.+)$/.exec(entry)
-  if (!p) {
-    fail(`unparseable grandfathered entry: ${entry}`)
-    return null
-  }
-  return { entry, file: p[1], count: p[2] ? Number(p[2]) : 1, literal: p[3] }
-}).filter(Boolean)
+const entries = [...tableBlock[1].matchAll(/'([^']+)'/g)]
+  .map((m) => m[1])
+  .map((entry) => {
+    const p = /^([^:]+?)(?: ×(\d+))?:(.+)$/.exec(entry)
+    if (!p) {
+      fail(`unparseable grandfathered entry: ${entry}`)
+      return null
+    }
+    return { entry, file: p[1], count: p[2] ? Number(p[2]) : 1, literal: p[3] }
+  })
+  .filter(Boolean)
 if (entries.length === 0) fail('the GRANDFATHERED table parsed to zero entries')
 
 // ── 2. Theme tokens from globals.css ─────────────────────────────────────────────
@@ -120,7 +123,10 @@ const parseColor = (raw) => {
   }
   const fn = /^rgba?\(([^)]+)\)$/i.exec(raw.trim())
   if (fn) {
-    const parts = fn[1].split('/')[0].split(/[\s,]+/).filter(Boolean)
+    const parts = fn[1]
+      .split('/')[0]
+      .split(/[\s,]+/)
+      .filter(Boolean)
     const [r, g, b] = parts.slice(0, 3).map(Number)
     const a = parts[3] !== undefined ? Number(parts[3]) : 1
     if (![r, g, b, a].every(Number.isFinite)) return null
@@ -147,7 +153,9 @@ const classColor = (tokens, cls) => {
   // Tailwind's `white`/`black` are built-ins, not CSS custom properties — there is no
   // `--white` in globals.css, and resolving one as a token is how a correct parser
   // reports "could not parse" on every `dark:bg-white/N` site it exists to measure.
-  const literal = { white: { r: 255, g: 255, b: 255, a: 1 }, black: { r: 0, g: 0, b: 0, a: 1 } }[m[1]]
+  const literal = { white: { r: 255, g: 255, b: 255, a: 1 }, black: { r: 0, g: 0, b: 0, a: 1 } }[
+    m[1]
+  ]
   if (literal) return { ...literal, a: literal.a * mod }
   const token = m[1].startsWith('--') ? m[1] : `--${m[1]}`
   const base = colorOfToken(tokens, token)
@@ -200,7 +208,8 @@ for (const e of entries) {
 const VENDORED = ['components/9ui/', 'components/interior/']
 const DARK_CLASS =
   /dark:((?:[a-z-]+:)*(?:[a-z]+)-(?:\[[^\]]*\]|[a-z0-9/\[\]._-]+))(?![a-z0-9/\[\]._-])/g
-const COLOUR_PREFIX = /^(bg|text|border|ring|from|via|to|divide|outline|decoration|fill|stroke|shadow)-/
+const COLOUR_PREFIX =
+  /^(bg|text|border|ring|from|via|to|divide|outline|decoration|fill|stroke|shadow)-/
 const tsxFiles = (dir) => {
   const out = []
   for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
@@ -224,7 +233,8 @@ for (const rel of [...tsxFiles('app'), ...tsxFiles('components')]) {
 const measured = sites.map((s) => s.literal)
 const unmeasured = [...new Set(census)].filter((c) => !measured.includes(c))
 const absent = [...new Set(measured)].filter((m) => !census.includes(m))
-if (unmeasured.length) fail(`first-party dark: literal sites NOT in the table: ${unmeasured.join(', ')}`)
+if (unmeasured.length)
+  fail(`first-party dark: literal sites NOT in the table: ${unmeasured.join(', ')}`)
 if (absent.length) fail(`tabled sites no longer present anywhere: ${absent.join(', ')}`)
 
 // ── 5. Measure ───────────────────────────────────────────────────────────────────
@@ -298,9 +308,7 @@ for (const r of rows) {
 console.log('─'.repeat(94))
 const rounded = rows.map((r) => (r.dark ? Math.round(r.dark.max) : NaN))
 console.log(`sites measured: ${rows.length}   rounded Δ (dark): ${rounded.join(', ')}`)
-console.log(
-  'light Δ is 0 by construction — a `dark:` variant cannot render in the light theme.',
-)
+console.log('light Δ is 0 by construction — a `dark:` variant cannot render in the light theme.')
 
 if (failures) {
   console.error(`\n${failures} check(s) failed`)

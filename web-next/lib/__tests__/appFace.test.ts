@@ -65,7 +65,15 @@ describe('appFace — which app face a viewer belongs on', () => {
   test('a student-born account holding a staff membership lands on the dashboard', () => {
     expect(appFace(DEFECT)).toBe('dashboard')
     // Any non-player membership counts: analyst and medical are org staff too.
-    for (const role of ['owner', 'admin', 'head_coach', 'assistant_coach', 'coach', 'analyst', 'medical']) {
+    for (const role of [
+      'owner',
+      'admin',
+      'head_coach',
+      'assistant_coach',
+      'coach',
+      'analyst',
+      'medical',
+    ]) {
       expect(
         appFace({ accountRole: 'player', orgs: [row(CLUB, role), row(OWN, 'owner')], ownSub: OWN }),
         `role: ${role}`,
@@ -143,7 +151,8 @@ describe('appFace — which app face a viewer belongs on', () => {
       for (const orgs of orgSets) {
         for (const ownSub of subs) {
           const face = appFace({ accountRole, orgs, ownSub })
-          if (face === 'player') expect(accountRole, JSON.stringify({ accountRole, orgs, ownSub })).toBe('player')
+          if (face === 'player')
+            expect(accountRole, JSON.stringify({ accountRole, orgs, ownSub })).toBe('player')
         }
       }
     }

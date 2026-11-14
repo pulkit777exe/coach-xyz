@@ -31,7 +31,12 @@ function UploadProgressView({
   const messages =
     state === 'uploading'
       ? ['Uploading video…', 'Preparing upload…', 'Almost there…']
-      : ['Finding players…', 'Detecting movement patterns…', 'Analyzing form…', 'Identifying key moments…']
+      : [
+          'Finding players…',
+          'Detecting movement patterns…',
+          'Analyzing form…',
+          'Identifying key moments…',
+        ]
 
   const [index, setIndex] = useState(0)
   useEffect(() => {
@@ -89,22 +94,13 @@ function AnalysisCompleteView({
             Upload another
           </Button>
         </div>
-        <ResultsSummary
-          status={status}
-          jobId={jobId}
-          onReset={onReset}
-          onStartChat={onStartChat}
-        />
+        <ResultsSummary status={status} jobId={jobId} onReset={onReset} onStartChat={onStartChat} />
       </div>
     </div>
   )
 }
 
-export default function DashboardAnalyzeClient({
-  auth0Id,
-}: {
-  auth0Id: string | null
-}) {
+export default function DashboardAnalyzeClient({ auth0Id }: { auth0Id: string | null }) {
   const {
     pipelineState,
     scanResult,
@@ -124,8 +120,7 @@ export default function DashboardAnalyzeClient({
     handleBackToResults,
   } = usePipeline(auth0Id)
 
-  const activeScan =
-    angleScans.find((s) => (s.angle ?? 'primary') === activeAngle) ?? scanResult
+  const activeScan = angleScans.find((s) => (s.angle ?? 'primary') === activeAngle) ?? scanResult
   const angleLabels = angleScans.map((s) => s.angle ?? 'primary')
 
   switch (pipelineState) {
@@ -134,12 +129,7 @@ export default function DashboardAnalyzeClient({
 
     case 'uploading':
     case 'scanning':
-      return (
-        <UploadProgressView
-          state={pipelineState}
-          percent={uploadProgress?.percent ?? 0}
-        />
-      )
+      return <UploadProgressView state={pipelineState} percent={uploadProgress?.percent ?? 0} />
 
     case 'selecting':
       if (!activeScan) {

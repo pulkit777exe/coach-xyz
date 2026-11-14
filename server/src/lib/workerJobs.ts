@@ -10,11 +10,7 @@ import { getEngineJobStatus, markEngineJobFailed, analyzeVideo } from './engine'
 import { getJob } from './jobs'
 import { persistAnalysisStatus } from './analyses'
 import { pruneRetention } from './analysisPolicy'
-import {
-  generateAiReport,
-  persistAiReportRecord,
-  updateAiReportJob,
-} from './aiReportData'
+import { generateAiReport, persistAiReportRecord, updateAiReportJob } from './aiReportData'
 
 /**
  * Thrown by processors for errors that will never succeed on retry.
@@ -196,10 +192,10 @@ export async function runAnalysisProcessor(
     }
   } catch (persistErr) {
     logEvent('error', 'worker_completion_persist_error', {
-        engine_job_id,
-        error: persistErr instanceof Error ? persistErr.message : 'unknown',
-        timestamp: new Date().toISOString(),
-      })
+      engine_job_id,
+      error: persistErr instanceof Error ? persistErr.message : 'unknown',
+      timestamp: new Date().toISOString(),
+    })
   }
 
   return { ok: true }

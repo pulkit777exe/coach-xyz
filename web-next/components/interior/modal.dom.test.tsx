@@ -39,7 +39,9 @@ describe('Modal', () => {
     expect(titleId).toBeTruthy()
     expect(document.getElementById(titleId!)?.textContent).toBe('Share Analysis')
 
-    const closeBtn = document.body.querySelector('button[aria-label="Close dialog"]') as HTMLButtonElement | null
+    const closeBtn = document.body.querySelector(
+      'button[aria-label="Close dialog"]',
+    ) as HTMLButtonElement | null
     expect(closeBtn).not.toBeNull()
     expect(document.activeElement).toBe(closeBtn)
 

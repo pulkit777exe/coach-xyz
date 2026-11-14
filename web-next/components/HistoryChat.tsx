@@ -33,13 +33,7 @@ export default function HistoryChat({
         ? (initialAnalysis.summary_json as Record<string, unknown>)
         : null
 
-  return (
-    <HistoryChatPanel
-      auth0Id={auth0Id}
-      jobId={actualJobId}
-      summary={actualSummary}
-    />
-  )
+  return <HistoryChatPanel auth0Id={auth0Id} jobId={actualJobId} summary={actualSummary} />
 }
 
 function HistoryChatPanel({
@@ -98,7 +92,8 @@ function HistoryChatPanel({
                 {(summary.sport as string) || 'Sport'} Analysis
               </p>
               <p className="text-meta text-muted-foreground tabular-nums">
-                Experimental score: {typeof summary.form_score === 'number' ? summary.form_score : '—'}
+                Experimental score:{' '}
+                {typeof summary.form_score === 'number' ? summary.form_score : '—'}
                 /10
                 {typeof summary.overall_rating === 'string' && summary.overall_rating
                   ? ` · ${summary.overall_rating}`

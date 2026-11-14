@@ -80,8 +80,7 @@ export default async function AuthHeader() {
     // After the fallback, so the fabricated owner-of-self row is visible to the
     // decision — `appFace` excludes an own-sub row from "staff membership",
     // which is what keeps a fresh account on the face its account row says.
-    playerFace =
-      appFace({ accountRole, orgs, ownSub: session.user.sub }) === 'player'
+    playerFace = appFace({ accountRole, orgs, ownSub: session.user.sub }) === 'player'
   }
 
   return (

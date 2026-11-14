@@ -256,7 +256,12 @@ export default function SidebarSearch({
             {searching && <Spinner className="shrink-0 text-muted-foreground" />}
             <kbd className={KBD_CHIP_CLASS}>Esc</kbd>
           </div>
-          <ul id={listId} role="listbox" aria-label="Search results" className="max-h-72 overflow-y-auto p-1">
+          <ul
+            id={listId}
+            role="listbox"
+            aria-label="Search results"
+            className="max-h-72 overflow-y-auto p-1"
+          >
             {results.length === 0 ? (
               <li
                 role="status"
@@ -317,7 +322,10 @@ export default function SidebarSearch({
                 at all the branch above already says the search failed, and this would
                 print the same sentence twice. */}
             {playersFailed && results.length > 0 ? (
-              <li role="status" className="px-2 py-3 text-center text-caption leading-4 text-muted-foreground">
+              <li
+                role="status"
+                className="px-2 py-3 text-center text-caption leading-4 text-muted-foreground"
+              >
                 Player search failed to load — page matches only.
               </li>
             ) : null}

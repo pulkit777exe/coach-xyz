@@ -54,7 +54,16 @@ describe('ResultsSummary presentation honesty', () => {
         session_metrics: [],
         needs_review: true,
         quality: { needs_review: true, issues: ['view_unverified'] },
-        event_detection: { confirmed: 0, candidate: 2, uncertain: 1, rejected: 0, candidate_count: 3, method: 'x', validation_status: 'x', note: '' },
+        event_detection: {
+          confirmed: 0,
+          candidate: 2,
+          uncertain: 1,
+          rejected: 0,
+          candidate_count: 3,
+          method: 'x',
+          validation_status: 'x',
+          note: '',
+        },
       },
     } as unknown as Parameters<typeof Summary>[0]['status']
     await act(async () => {
@@ -84,10 +93,31 @@ describe('ResultsSummary presentation honesty', () => {
         strengths: ['s'],
         top_tips: ['t'],
         findings: [],
-        event_detection: { confirmed: 1, candidate: 1, uncertain: 0, rejected: 0, candidate_count: 2, method: 'x', validation_status: 'x', note: '' },
+        event_detection: {
+          confirmed: 1,
+          candidate: 1,
+          uncertain: 0,
+          rejected: 0,
+          candidate_count: 2,
+          method: 'x',
+          validation_status: 'x',
+          note: '',
+        },
         shot_events: [
-          { timestamp: 1, event_type: 'drive', event_state: 'candidate', form_score: null, feedback: 'maybe' },
-          { timestamp: 2, event_type: 'drive', event_state: 'confirmed', form_score: 8, feedback: 'good' },
+          {
+            timestamp: 1,
+            event_type: 'drive',
+            event_state: 'candidate',
+            form_score: null,
+            feedback: 'maybe',
+          },
+          {
+            timestamp: 2,
+            event_type: 'drive',
+            event_state: 'confirmed',
+            form_score: 8,
+            feedback: 'good',
+          },
         ],
       },
     } as unknown as Parameters<typeof Summary>[0]['status']

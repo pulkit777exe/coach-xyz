@@ -43,7 +43,9 @@ describe('GlobalSearch', () => {
     const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement | null
     expect(dialog).not.toBeNull()
     expect(dialog?.getAttribute('aria-label')).toBe('Search')
-    const input = document.body.querySelector('input[aria-label="Search students, reports, analyses"]') as HTMLInputElement | null
+    const input = document.body.querySelector(
+      'input[aria-label="Search students, reports, analyses"]',
+    ) as HTMLInputElement | null
     expect(input).not.toBeNull()
     expect(document.body.textContent).toContain('Quick links')
     expect(document.body.textContent).toContain('Dashboard')
@@ -53,7 +55,9 @@ describe('GlobalSearch', () => {
     })
 
     // Base UI dialog closes via escape; allow state flush
-    await act(async () => { await Promise.resolve() })
+    await act(async () => {
+      await Promise.resolve()
+    })
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
   })
 })
