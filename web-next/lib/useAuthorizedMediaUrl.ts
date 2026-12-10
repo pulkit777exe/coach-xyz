@@ -17,9 +17,13 @@ export function useAuthorizedMediaUrl(jobId: string): string {
   }
   useEffect(() => {
     let cancelled = false
-    void getAuthorizedDownloadUrl(jobId).then((next) => {
-      if (!cancelled) setUrl(next)
-    })
+    void getAuthorizedDownloadUrl(jobId)
+      .then((next) => {
+        if (!cancelled) setUrl(next)
+      })
+      .catch(() => {
+        // Fall back to the base download URL already in state.
+      })
     return () => {
       cancelled = true
     }

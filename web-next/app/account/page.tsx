@@ -163,7 +163,13 @@ export default async function AccountPage() {
 
         <OrganizationsCard orgs={orgs} />
 
-        <div className="mt-6 flex gap-3">
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link
+            href="/dashboard/settings"
+            className="inline-flex h-9 items-center rounded-[6px] border border-border bg-card px-4 text-body font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]"
+          >
+            Workspace settings
+          </Link>
           <Link
             href="/"
             className="inline-flex h-9 items-center rounded-[6px] border border-border bg-card px-4 text-body font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]"

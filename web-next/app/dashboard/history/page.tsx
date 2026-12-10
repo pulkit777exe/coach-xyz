@@ -1,7 +1,6 @@
 import type { Metadata } from 'next'
-import { getSession } from '@/lib/session'
-import { getDashboardAnalyses, getOrgContext } from '@/lib/serverData'
-import { redirect } from 'next/navigation'
+import { loadPage } from '../_shell'
+import { getDashboardAnalyses } from '@/lib/serverData'
 import Link from 'next/link'
 import AccessDenied from '@/components/AccessDenied'
 import PageHeader from '@/components/org/PageHeader'
@@ -9,7 +8,6 @@ import EmptyState from '@/components/org/EmptyState'
 import StatusPill from '@/components/org/StatusPill'
 import { Button } from '@/components/9ui/ui/button'
 import { HISTORY_NAV_ROLES } from '@/lib/nav'
-import { unstable_noStore as noStore } from 'next/cache'
 import { formatDateMed } from '@/lib/date'
 import { summaryNumber } from '@/lib/analysis'
 import { formatFormScore, historyConfirmedEventsLabel } from '@/lib/analysisDisplay'
@@ -22,26 +20,32 @@ export const metadata: Metadata = {
 export default async function HistoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string }>
+  searchParams: Promise<{ page?: string; q?: string; status?: string }>
 }) {
-  noStore()
-  const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
-  if (!session) {
-    redirect('/auth/login')
-  }
-  const { role } = orgCtx
+  const { auth0Id, role } = await loadPage('org')
   if (!HISTORY_NAV_ROLES.includes(role)) {
     return <AccessDenied page="History" allowedRoles={HISTORY_NAV_ROLES} />
   }
-  // Scope the account-data route to the resolved org identity. An invited
-  // coach's session sub is their own account, while the org context may point
-  // at the owner/org id that owns the analysis rows.
-  const auth0Id = orgCtx.auth0Id
   const params = await searchParams
   const rawPage = Number(params.page)
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1
+  const q = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : ''
+  const status =
+    params.status === 'complete' || params.status === 'failed' || params.status === 'active'
+      ? params.status
+      : undefined
   const perPage = 20
   const offset = (page - 1) * perPage
+
+  const filterParams = new URLSearchParams()
+  if (q) filterParams.set('q', q)
+  if (status) filterParams.set('status', status)
+  const filterQuery = filterParams.toString()
+  const withFilters = (nextPage: number) => {
+    const next = new URLSearchParams(filterQuery)
+    next.set('page', String(nextPage))
+    return `/dashboard/history?${next.toString()}`
+  }
 
   // Fetch one extra to detect whether a next page exists without a separate count query
   let analyses: Awaited<ReturnType<typeof getDashboardAnalyses>>['analyses'] = []
@@ -49,7 +53,10 @@ export default async function HistoryPage({
   let error = null
 
   try {
-    const res = await getDashboardAnalyses(auth0Id, perPage + 1, offset)
+    const res = await getDashboardAnalyses(auth0Id, perPage + 1, offset, {
+      q: q || undefined,
+      status,
+    })
     hasNextPage = res.analyses.length > perPage
     analyses = res.analyses.slice(0, perPage)
   } catch (err) {
@@ -65,6 +72,49 @@ export default async function HistoryPage({
         description="Browse all your past video analyses."
       />
 
+      <form
+        className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+        method="get"
+        action="/dashboard/history"
+      >
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-meta text-muted-foreground">
+          <span>Search</span>
+          <input
+            name="q"
+            defaultValue={q}
+            placeholder="Search by name, file, or job ID"
+            className="h-9 rounded-[6px] border border-border bg-background px-3 text-body text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-meta text-muted-foreground sm:w-40">
+          <span>Status</span>
+          <select
+            name="status"
+            defaultValue={status ?? ''}
+            className="h-9 rounded-[6px] border border-border bg-background px-3 text-body text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          >
+            <option value="">All</option>
+            <option value="complete">Done</option>
+            <option value="active">Running</option>
+            <option value="failed">Failed</option>
+          </select>
+        </label>
+        <div className="flex gap-2">
+          <Button type="submit" variant="outline">
+            Filter
+          </Button>
+          {q || status ? (
+            <Button
+              variant="ghost"
+              nativeButton={false}
+              render={<Link href="/dashboard/history" />}
+            >
+              Clear
+            </Button>
+          ) : null}
+        </div>
+      </form>
+
       {/* Mutually exclusive on purpose. These two used to render together: on a failed
           read `analyses` is still `[]`, so a coach saw a red banner AND a "No analyses
           found — Upload a video" card with a live Start button. The state that invites a
@@ -77,12 +127,26 @@ export default async function HistoryPage({
       ) : analyses.length === 0 ? (
         <div className="rounded-[6px] border border-border bg-card">
           <EmptyState
-            title="No analyses found"
-            description="Upload a video to run your first analysis."
+            title={q || status ? 'No matching analyses' : 'No analyses found'}
+            description={
+              q || status
+                ? 'Try adjusting your search or filters.'
+                : 'Upload a video to run your first analysis.'
+            }
             action={
-              <Button nativeButton={false} render={<Link href="/" />}>
-                Start Your First Analysis
-              </Button>
+              q || status ? (
+                <Button
+                  variant="outline"
+                  nativeButton={false}
+                  render={<Link href="/dashboard/history" />}
+                >
+                  Clear filters
+                </Button>
+              ) : (
+                <Button nativeButton={false} render={<Link href="/dashboard/new-analysis" />}>
+                  Start Your First Analysis
+                </Button>
+              )
             }
           />
         </div>
@@ -143,7 +207,7 @@ export default async function HistoryPage({
                 <Button
                   variant="outline"
                   nativeButton={false}
-                  render={<Link href={`/dashboard/history?page=${page - 1}`} />}
+                  render={<Link href={withFilters(page - 1)} />}
                 >
                   Previous
                 </Button>
@@ -152,7 +216,7 @@ export default async function HistoryPage({
                 <Button
                   variant="outline"
                   nativeButton={false}
-                  render={<Link href={`/dashboard/history?page=${page + 1}`} />}
+                  render={<Link href={withFilters(page + 1)} />}
                 >
                   Next
                 </Button>

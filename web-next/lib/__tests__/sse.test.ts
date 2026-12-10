@@ -72,4 +72,29 @@ describe('parseEventStream', () => {
     // The finally block released the lock on the errored stream.
     expect(res.body!.locked).toBe(false)
   })
+
+  it('throws TimeoutError when idleMs elapses without a chunk', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start() {
+        // never enqueue/close
+      },
+    })
+    const res = new Response(stream)
+    const it = parseEventStream(res, { idleMs: 20 })
+    await expect(it.next()).rejects.toMatchObject({ name: 'TimeoutError' })
+  })
+
+  it('throws AbortError when signal is aborted', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start() {
+        // never enqueue/close
+      },
+    })
+    const res = new Response(stream)
+    const ac = new AbortController()
+    const it = parseEventStream(res, { signal: ac.signal, idleMs: 1000 })
+    const pending = it.next()
+    ac.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  })
 })

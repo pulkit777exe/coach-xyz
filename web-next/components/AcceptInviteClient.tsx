@@ -11,11 +11,10 @@ import { setOrgCookie } from '@/lib/orgCookie'
 export default function AcceptInviteClient() {
   const searchParams = useSearchParams()
   const token = searchParams.get('token') ?? ''
-  const [state, setState] = useState<'idle' | 'working' | 'done' | 'error'>(
-    token ? 'working' : 'idle',
-  )
+  const [state, setState] = useState<'idle' | 'working' | 'done' | 'error'>('idle')
   const [message, setMessage] = useState<string | null>(null)
   const [role, setRole] = useState<string | null>(null)
+  const [needsAuth, setNeedsAuth] = useState(false)
 
   useEffect(() => {
     if (!token || state !== 'working') return
@@ -30,7 +29,10 @@ export default function AcceptInviteClient() {
       })
       .catch((e) => {
         if (cancelled) return
-        setMessage(e instanceof Error ? e.message : 'This invitation is invalid or expired.')
+        const status = (e as { status?: number } | null)?.status
+        const msg = e instanceof Error ? e.message : 'This invitation is invalid or expired.'
+        setNeedsAuth(status === 401 || /unauthorized|sign in|log in/i.test(msg))
+        setMessage(msg)
         setState('error')
       })
     return () => {
@@ -55,6 +57,22 @@ export default function AcceptInviteClient() {
               Missing invitation token. Ask your coach for a fresh link.
             </p>
           )}
+          {token && state === 'idle' && (
+            <div className="space-y-3">
+              <p className="text-body text-muted-foreground">
+                You&apos;ve been invited to join an organization. This invite link can be used once.
+              </p>
+              <Button
+                onClick={() => {
+                  setMessage(null)
+                  setNeedsAuth(false)
+                  setState('working')
+                }}
+              >
+                Accept invitation
+              </Button>
+            </div>
+          )}
           {state === 'working' && (
             <p className="text-body text-muted-foreground">Accepting invitation…</p>
           )}
@@ -65,7 +83,33 @@ export default function AcceptInviteClient() {
             </Button>
           )}
           {state === 'error' && token && (
-            <Button onClick={() => setState('working')}>Try again</Button>
+            <div className="flex flex-wrap gap-2">
+              {needsAuth ? (
+                <Button
+                  nativeButton={false}
+                  render={
+                    <Link
+                      href={`/auth/login?returnTo=${encodeURIComponent(`/invite?token=${token}`)}`}
+                    />
+                  }
+                >
+                  Log in to accept
+                </Button>
+              ) : (
+                <Button
+                  onClick={() => {
+                    setMessage(null)
+                    setNeedsAuth(false)
+                    setState('working')
+                  }}
+                >
+                  Try again
+                </Button>
+              )}
+              <Button variant="outline" nativeButton={false} render={<Link href="/" />}>
+                Go home
+              </Button>
+            </div>
           )}
         </CardContent>
       </Card>

@@ -58,6 +58,7 @@ export default function ReportsClient({
   students,
   canWrite,
   canSend,
+  initialLoadFailed = false,
 }: {
   auth0Id: string
   initialReports: ReportRecord[]
@@ -66,8 +67,11 @@ export default function ReportsClient({
   canWrite: boolean
   /** Emailing + AI generation — pinned to the server's email/aiReports floor. */
   canSend: boolean
+  /** True when the server-side initial fetch failed. */
+  initialLoadFailed?: boolean
 }) {
   const [reports, setReports] = useState<ReportRecord[]>(initialReports)
+  const loadFailed = initialLoadFailed
   const [generateOpen, setGenerateOpen] = useState(false)
   const [viewing, setViewing] = useState<ReportRecord | null>(null)
   const [editing, setEditing] = useState<ReportRecord | null>(null)
@@ -305,18 +309,35 @@ export default function ReportsClient({
       {/* List */}
       {reports.length === 0 ? (
         <div className="border-border bg-card rounded-[6px] border">
-          <EmptyState
-            icon={<FileTextIcon className="size-5" aria-hidden="true" />}
-            title="No reports yet"
-            description="Generate progress, attendance, or performance reports for your students."
-            action={
-              canWrite ? (
-                <Button size="sm" onClick={() => setGenerateOpen(true)}>
-                  <PlusIcon /> Generate report
-                </Button>
-              ) : undefined
-            }
-          />
+          {loadFailed ? (
+            <div className="px-6 py-10 text-center">
+              <p className="text-body font-medium text-foreground">Couldn&apos;t load reports</p>
+              <p className="mt-1 text-meta text-muted-foreground">
+                Check your connection and try again.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-4"
+                onClick={() => window.location.reload()}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <EmptyState
+              icon={<FileTextIcon className="size-5" aria-hidden="true" />}
+              title="No reports yet"
+              description="Generate progress, attendance, or performance reports for your students."
+              action={
+                canWrite ? (
+                  <Button size="sm" onClick={() => setGenerateOpen(true)}>
+                    <PlusIcon /> Generate report
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
         </div>
       ) : (
         <>

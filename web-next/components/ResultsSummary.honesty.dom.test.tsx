@@ -71,7 +71,7 @@ describe('ResultsSummary presentation honesty', () => {
     })
     const text = container.textContent || ''
     expect(text).toContain('Needs review')
-    expect(text).toContain('Quality notes: view_unverified')
+    expect(text).toContain('Some measurements require a labeled camera angle.')
     expect(text).toContain('Not enough measured evidence to highlight strengths yet.')
     expect(text).toContain('No specific focus areas were produced for this clip.')
     expect(text).toContain('0 confirmed events')

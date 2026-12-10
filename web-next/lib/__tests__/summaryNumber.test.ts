@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { analysisScore, summaryNumber } from '@/lib/analysis'
+import { analysisScore, getShotEvents, readSummaryRecord, summaryNumber } from '@/lib/analysis'
 
 // ── A presence check passes for a value that is `null` ─────────────────────────────────
 //
@@ -65,6 +65,25 @@ describe('summaryNumber — an absent field is absent, not zero', () => {
       expect(analysisScore(carrier)).toBe(summaryNumber(carrier.summary_json, 'form_score'))
     }
   })
+
+  test('string JSON summary blobs are normalized (legacy/stored payloads)', () => {
+    const blob = JSON.stringify({ form_score: 7.5, total_events: 3 })
+    expect(readSummaryRecord(blob)).toEqual({ form_score: 7.5, total_events: 3 })
+    expect(summaryNumber(blob, 'form_score')).toBe(7.5)
+    expect(analysisScore({ summary_json: blob })).toBe(7.5)
+    expect(getShotEvents({ summary_json: JSON.stringify({ shot_events: [{ t: 1 }] }) })).toEqual([
+      { t: 1 },
+    ])
+  })
+
+  test('invalid/empty JSON strings normalize to absent, not throws', () => {
+    for (const bad of ['', '   ', '{not json', '[]', '"hello"', 'null', '1']) {
+      expect(readSummaryRecord(bad)).toBeNull()
+      expect(summaryNumber(bad, 'form_score')).toBeNull()
+      expect(analysisScore({ summary_json: bad })).toBeNull()
+      expect(getShotEvents({ summary_json: bad })).toEqual([])
+    }
+  })
 })
 
 describe('the two call sites that fabricated a value now read through the helper', () => {
@@ -75,7 +94,7 @@ describe('the two call sites that fabricated a value now read through the helper
     // Source-level because the defect is the COMPARISON, which renders as markup: `null >= 5`
     // is false and lands in the red branch. A render test would show red-vs-muted only if the
     // harness could drive a summary with `form_score: null` through a canvas-adjacent layout.
-    expect(resultsSummary).toContain('summaryNumber(summary,')
+    expect(resultsSummary).toContain('readAnalysisSummary(')
     expect(resultsSummary).toContain('formScore === null')
     // The raw field must not reach the colour ladder any more.
     expect(resultsSummary).not.toMatch(/summary\.form_score\s*>=/)

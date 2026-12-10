@@ -314,6 +314,8 @@ export type AnalysisFailure = {
 }
 
 export type AnalysisSummary = {
+  /** Engine result contract version this summary was built from. */
+  schema_version?: number
   sport: string
   action_id?: string | null
   sport_pack_version?: string | number | null

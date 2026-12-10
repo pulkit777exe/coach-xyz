@@ -47,6 +47,8 @@ export default async function AnalysisDetailPage({ params }: { params: Promise<{
       initialData={data}
       canShareTokens={capabilities.canShareTokens}
       canLinkToStudent={capabilities.canLinkToStudent}
+      canManageAnalysis={capabilities.canManageAnalysis}
+      canDeleteAnalysis={capabilities.canDeleteAnalysis}
     />
   )
 }

@@ -93,7 +93,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Account',
     items: [
-      { href: '/account', label: 'Account', icon: User, exact: true },
+      { href: '/account', label: 'Profile', icon: User, exact: true },
       { href: '/dashboard/settings', label: 'Settings', icon: Settings, exact: true },
     ],
   },

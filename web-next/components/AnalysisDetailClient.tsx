@@ -1,15 +1,20 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { Slide } from 'loading-dev'
+import { toast } from 'sonner'
 import AnalysisTitle from '@/components/AnalysisTitle'
 import TimestampPill from '@/components/TimestampPill'
 import AnalysisProgress from '@/components/AnalysisProgress'
 import ErrorScreen from '@/components/ErrorScreen'
+import AnalysisClip, { type AnalysisClipHandle } from '@/components/analysis/AnalysisClip'
+import AnalysisQuality from '@/components/analysis/AnalysisQuality'
+import DrillCards from '@/components/analysis/DrillCards'
 import ProStatsPanel from '@/components/analysis/ProStatsPanel'
+import MovementMap from '@/components/analysis/MovementMap'
 import FindingsTimeline from '@/components/FindingsTimeline'
 
 const ResultsSummary = dynamic(() => import('@/components/ResultsSummary'), {
@@ -21,31 +26,24 @@ const ResultsSummary = dynamic(() => import('@/components/ResultsSummary'), {
   ),
 })
 import HistoryChat from '@/components/HistoryChat'
-import { VideoPlayer } from '@/components/VideoPlayer'
-import { getJobStatus, getAuthorizedDownloadUrl, getDownloadUrl } from '@/lib/scan'
-import type { CoachAIError } from '@/lib/data/errors'
-import { createShareToken } from '@/lib/aiReports'
-import { getShotEvents, summaryNumber } from '@/lib/analysis'
+import { readSummaryRecord } from '@/lib/analysis'
+import { readAnalysisSummary } from '@/lib/analysisSummary'
+import { formatFailureNoteSummary, formatProvenanceDetail } from '@/lib/analysisSummaryCompat'
 import {
   eventStateBadgeLabel,
-  formatAverageScore,
   formatConfidencePercent,
   formatFormScore,
+  formatMetric,
   formatRatePercent,
-  getEventDetectionCounts,
 } from '@/lib/analysisDisplay'
-import { startAnalysisStatus } from '@/lib/analysisEvents'
-import type { JobPollingController } from '@/lib/jobPolling'
-import type {
-  JobStatus,
-  AnalysisSummary,
-  Matchup,
-  PerformanceMetric,
-  ProfessionalStats,
-  Finding,
-  CriteriaRegistryEntry,
-} from '@/types'
-import { cancelAnalysis, deleteAnalysis, type DashboardAnalysis } from '@/lib/library'
+import { useAnalysisDetailState } from '@/lib/useAnalysisDetailState'
+import type { Matchup, PerformanceMetric } from '@/types'
+import {
+  cancelAnalysis,
+  deleteAnalysis,
+  reanalyzeAnalysis,
+  type DashboardAnalysis,
+} from '@/lib/library'
 import AnalysisLinkControl from '@/components/org/AnalysisLinkControl'
 import StatusPill from '@/components/org/StatusPill'
 import { Button } from '@/components/9ui/ui/button'
@@ -55,9 +53,6 @@ import { Modal } from '@/components/interior/modal'
 import { Drawer } from '@/components/interior/drawer'
 import { LoadingButton } from '@/components/interior/loading-button'
 import { formatDateTime } from '@/lib/date'
-
-const FALLBACK_POLL_ATTEMPTS = 4
-const STUCK_WARNING_MS = 5 * 60 * 1000
 
 /** Card heading: 16px/600 over a hairline rule that bleeds to the card edges. */
 function CardHeading({ children }: { children: React.ReactNode }) {
@@ -73,13 +68,6 @@ function CardHeading({ children }: { children: React.ReactNode }) {
 const CHIP_CLASS =
   'inline-flex items-center rounded-[6px] border border-border px-3 py-1.5 text-meta font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer'
 
-function formatMetric(value: number, unit: string): string {
-  const rounded = Math.abs(value) >= 10 ? value.toFixed(0) : value.toFixed(1)
-  return `${rounded}${unit}`
-}
-
-/* formatting helpers live in @/lib/analysisDisplay */
-
 function eventMetrics(event: Record<string, unknown>): PerformanceMetric[] {
   return Array.isArray(event.metrics) ? (event.metrics as PerformanceMetric[]) : []
 }
@@ -89,10 +77,6 @@ function eventMatchup(event: Record<string, unknown>): Matchup | null {
   return raw && typeof raw === 'object' ? (raw as Matchup) : null
 }
 
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return !!v && typeof v === 'object' && !Array.isArray(v)
-}
-
 interface AnalysisDetailClientProps {
   auth0Id: string
   jobId: string
@@ -100,6 +84,8 @@ interface AnalysisDetailClientProps {
   initialLoadFailed?: boolean
   canShareTokens?: boolean
   canLinkToStudent?: boolean
+  canManageAnalysis?: boolean
+  canDeleteAnalysis?: boolean
 }
 
 export default function AnalysisDetailClient({
@@ -109,111 +95,56 @@ export default function AnalysisDetailClient({
   initialLoadFailed = false,
   canShareTokens = true,
   canLinkToStudent = true,
+  canManageAnalysis = true,
+  canDeleteAnalysis = true,
 }: AnalysisDetailClientProps) {
   const router = useRouter()
-  const [status, setStatus] = useState<JobStatus | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [expiredMessage, setExpiredMessage] = useState<string | null>(null)
-  const [pollError, setPollError] = useState<string | null>(null)
-  const [stuckWarning, setStuckWarning] = useState(false)
-  const pollControllerRef = useRef<JobPollingController | null>(null)
-
+  const clipRef = useRef<AnalysisClipHandle>(null)
   const [showShareModal, setShowShareModal] = useState(false)
   const [showMetadataDrawer, setShowMetadataDrawer] = useState(false)
-  const [shareUrl, setShareUrl] = useState<string | null>(null)
-  const [shareLoading, setShareLoading] = useState(false)
-  const [shareError, setShareError] = useState<string | null>(null)
-  const [shareExpires, setShareExpires] = useState<string | null>(null)
-  const shareLoadIdRef = useRef(0)
-  const [downloadUrl, setDownloadUrl] = useState(() => getDownloadUrl(jobId))
-  const [downloadUrlJob, setDownloadUrlJob] = useState(jobId)
+  const [reanalyzePending, setReanalyzePending] = useState(false)
+  const [reanalyzeConfirm, setReanalyzeConfirm] = useState(false)
 
-  if (downloadUrlJob !== jobId) {
-    setDownloadUrlJob(jobId)
-    setDownloadUrl(getDownloadUrl(jobId))
+  const {
+    status,
+    loading,
+    expiredMessage,
+    pollError,
+    stuckWarning,
+    dismissStuckWarning,
+    refreshStatus,
+    downloadUrl,
+    shareUrl,
+    shareLoading,
+    shareError,
+    shareExpires,
+    beginShare,
+    retryShare,
+  } = useAnalysisDetailState({
+    auth0Id,
+    jobId,
+    initialData,
+    shareOpen: showShareModal,
+  })
+
+  const handleReanalyze = async () => {
+    if (reanalyzePending) return
+    if (!reanalyzeConfirm) {
+      setReanalyzeConfirm(true)
+      return
+    }
+    setReanalyzePending(true)
+    try {
+      const res = await reanalyzeAnalysis(auth0Id, jobId)
+      toast.success('Deep-dive reanalysis queued.')
+      setReanalyzeConfirm(false)
+      router.push(`/dashboard/analysis/${encodeURIComponent(res.job_id)}`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to start reanalysis.')
+    } finally {
+      setReanalyzePending(false)
+    }
   }
-  useEffect(() => {
-    let cancelled = false
-    void getAuthorizedDownloadUrl(jobId).then((url) => {
-      if (!cancelled) setDownloadUrl(url)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [jobId])
-
-  useEffect(() => {
-    let cancelled = false
-
-    const controller = startAnalysisStatus({
-      jobId,
-      fetchStatus: getJobStatus,
-      isComplete: (s) => s.complete,
-      timeoutMs: 12 * 60 * 1000,
-      warnAfterMs: STUCK_WARNING_MS,
-      onStatus: (s) => {
-        if (cancelled) return
-        setStatus(s)
-        setLoading(false)
-        setPollError(null)
-      },
-      onComplete: (s) => {
-        if (cancelled) return
-        setStatus(s)
-        setLoading(false)
-        if (s.error_code === 'JOB_NOT_FOUND' && !initialData) {
-          setExpiredMessage(s.error ?? 'Analysis not found or expired.')
-        }
-      },
-      onTransient: (failure) => {
-        if (cancelled) return
-        setLoading(false)
-        setPollError(
-          `Connection issue. Retrying... (${failure.attempts}/${FALLBACK_POLL_ATTEMPTS})`,
-        )
-      },
-      onError: (failure) => {
-        if (cancelled) return
-        setLoading(false)
-        if (!failure.hadSucceeded) {
-          if (!initialData) {
-            setExpiredMessage('Analysis not found or expired.')
-          }
-        } else {
-          setPollError('Unable to update status. Please refresh the page.')
-        }
-      },
-      onWarn: () => {
-        if (cancelled) return
-        setStuckWarning(true)
-      },
-    })
-    pollControllerRef.current = controller
-
-    return () => {
-      cancelled = true
-      controller.stop()
-    }
-  }, [jobId, initialData])
-
-  useEffect(() => {
-    if (!showShareModal || !initialData) return
-    const loadId = ++shareLoadIdRef.current
-    createShareToken(auth0Id, initialData.server_job_id)
-      .then((res) => {
-        if (loadId !== shareLoadIdRef.current) return
-        const origin = typeof window !== 'undefined' ? window.location.origin : ''
-        setShareUrl(`${origin}${res.url}`)
-        setShareExpires(res.expires_at)
-      })
-      .catch((err) => {
-        if (loadId !== shareLoadIdRef.current) return
-        setShareError((err as CoachAIError).message ?? 'Failed to create share link')
-      })
-      .finally(() => {
-        if (loadId === shareLoadIdRef.current) setShareLoading(false)
-      })
-  }, [showShareModal, auth0Id, initialData])
 
   if (loading) {
     return (
@@ -281,10 +212,7 @@ export default function AnalysisDetailClient({
           </p>
           <button
             type="button"
-            onClick={() => {
-              setStuckWarning(false)
-              pollControllerRef.current?.refresh()
-            }}
+            onClick={dismissStuckWarning}
             className="rounded-[6px] border border-border px-3 py-1.5 text-meta font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
           >
             Refresh Status
@@ -357,132 +285,43 @@ export default function AnalysisDetailClient({
   const ec: string | null = data.error_code
   const em: string | null = data.error_message
 
-  const summaryRaw = data.summary_json
-  const summary = isRecord(summaryRaw)
-    ? summaryRaw
-    : typeof summaryRaw === 'string'
-      ? (() => {
-          try {
-            const parsed = JSON.parse(summaryRaw)
-            return isRecord(parsed) ? parsed : null
-          } catch {
-            return null
-          }
-        })()
-      : null
-
-  const shotEvents = getShotEvents({ summary_json: summary })
-  const findings = Array.isArray(summary?.findings) ? (summary?.findings as Finding[]) : []
-  const focusAreas = Array.isArray(summary?.top_tips)
-    ? (summary.top_tips as unknown[]).filter(
-        (t): t is string => typeof t === 'string' && t.length > 0,
-      )
-    : []
-  const strengths = Array.isArray(summary?.strengths)
-    ? (summary.strengths as unknown[]).filter(
-        (s): s is string => typeof s === 'string' && s.length > 0,
-      )
-    : []
-  const drill = typeof summary?.priority_drill === 'string' ? summary.priority_drill : null
-  const narrative = typeof summary?.summary === 'string' ? summary.summary.trim() : ''
-  const sessionMetrics = Array.isArray(summary?.session_metrics)
-    ? (summary.session_metrics as Array<Record<string, unknown>>).filter(
-        (metric) => typeof metric.value === 'number',
-      )
-    : []
-  const proStats =
-    summary?.stats && typeof summary.stats === 'object' && !Array.isArray(summary.stats)
-      ? (summary.stats as ProfessionalStats)
-      : null
-  const tacticalSummary =
-    typeof summary?.tactical_summary === 'string' ? summary.tactical_summary : null
-  const keyInsights = Array.isArray(summary?.key_insights)
-    ? summary.key_insights.filter((insight): insight is string => typeof insight === 'string')
-    : []
-  const eventCounts = getEventDetectionCounts({ summary_json: summary })
+  const summary = readSummaryRecord(data.summary_json)
+  const view = readAnalysisSummary(summary)
+  const shotEvents = view.shotEvents
+  const findings = view.findings
+  const focusAreas = view.focusAreas
+  const strengths = view.strengths
+  const narrative = view.narrative
+  const sessionMetrics = view.sessionMetrics
+  const proStats = view.proStats
+  const tacticalSummary = view.tacticalSummary
+  const keyInsights = view.keyInsights
+  const eventCounts = view.eventCounts
   const confirmedEvents = eventCounts.confirmed
   const candidateEvents = eventCounts.candidate
   const uncertainEvents = eventCounts.uncertain
-  const needsReview = Boolean(
-    summary?.needs_review || (isRecord(summary?.quality) && summary?.quality.needs_review),
-  )
-  const qualityIssues =
-    isRecord(summary?.quality) && Array.isArray(summary.quality.issues)
-      ? (summary.quality.issues as unknown[]).filter((i): i is string => typeof i === 'string')
-      : []
-  const failures = Array.isArray(summary?.failures)
-    ? (summary.failures as Array<Record<string, unknown>>)
-    : []
-  const failureNotes = failures
-    .map((f) => {
-      const detail = isRecord(f.detail) ? f.detail : null
-      const unseen = Array.isArray(detail?.unseen_candidates)
-        ? detail.unseen_candidates.length
-        : null
-      const code = typeof f.code === 'string' ? f.code : null
-      const stage = typeof f.stage === 'string' ? f.stage : null
-      const retryable =
-        typeof f.retryable === 'boolean' ? (f.retryable ? 'retryable' : 'not retryable') : null
-      let message = typeof f.message === 'string' && f.message ? f.message : ''
-      if (code === 'F07_MISSED_CANDIDATE' && unseen) {
-        message = `${unseen} candidate moment${unseen === 1 ? '' : 's'} not shown for model review${message ? ` — ${message}` : ''}`
-      }
-      const core = message || code || ''
-      const prefix = [code, stage].filter(Boolean).join(' · ')
-      return [prefix && core && prefix !== core ? `${prefix}: ${message || core}` : core, retryable]
-        .filter(Boolean)
-        .join(' · ')
-    })
-    .filter(Boolean)
-  const criteriaRegistry = Array.isArray(summary?.criteria_registry)
-    ? (summary.criteria_registry as CriteriaRegistryEntry[]).filter((e) => isRecord(e))
-    : []
-  const formScore = summaryNumber(summary, 'form_score')
-  const averageScore = summaryNumber(summary, 'average_score')
-  const confidence = summaryNumber(summary, 'confidence')
-  const confidenceKind =
-    typeof summary?.confidence_kind === 'string' ? summary.confidence_kind : null
-  const poseConfidence = summaryNumber(summary, 'pose_confidence')
-  const successRate = summaryNumber(summary, 'success_rate')
-  const composite = isRecord(summary?.composite)
-    ? (summary.composite as Record<string, unknown>)
-    : null
-  const compositeScored =
-    typeof composite?.scored_events === 'number' ? composite.scored_events : null
-  const compositeConsidered =
-    typeof composite?.considered_events === 'number' ? composite.considered_events : null
-  const compositeReason = typeof composite?.reason === 'string' ? composite.reason : null
-  const compositeStatus = typeof composite?.status === 'string' ? composite.status : null
-  const compositeMethod = typeof composite?.method === 'string' ? composite.method : null
-  const confidenceLabel =
-    confidenceKind === 'tracking' || confidenceKind === 'pose'
-      ? 'Tracking confidence'
-      : 'Event confidence'
-  const confidenceDetail =
-    typeof confidence === 'number'
-      ? `${confidenceLabel} ${formatConfidencePercent(confidence)}${
-          typeof poseConfidence === 'number' &&
-          confidenceKind !== 'tracking' &&
-          confidenceKind !== 'pose' &&
-          Math.abs(poseConfidence - confidence) > 0.01
-            ? ` · pose ${formatConfidencePercent(poseConfidence)}`
-            : ''
-        }`
-      : null
-  const angle = typeof summary?.angle === 'string' ? summary.angle : null
-  const angleSource = typeof summary?.angle_source === 'string' ? summary.angle_source : null
-  const scopeNote = typeof summary?.scope_note === 'string' ? summary.scope_note : null
-  const recommendedAngles = Array.isArray(summary?.recommended_angles)
-    ? (summary.recommended_angles as Array<Record<string, unknown>>)
-        .map((a) => {
-          const label =
-            typeof a.label === 'string' ? a.label : typeof a.id === 'string' ? a.id : null
-          const description = typeof a.description === 'string' ? a.description : null
-          if (!label && !description) return null
-          return description ? `${label ?? 'Angle'} — ${description}` : (label as string)
-        })
-        .filter((x): x is string => Boolean(x))
-    : []
+  const needsReview = view.needsReview
+  const qualityIssues = view.qualityIssues
+  const failureNotes = view.failures.map(formatFailureNoteSummary).filter(Boolean)
+  const criteriaRegistry = view.criteriaRegistry
+  const formScore = view.formScore
+  const confidence = view.confidence
+  const confidenceDetail = view.confidenceDetail
+  const successRate = view.successRate
+  const compositeScored = view.composite?.scoredEvents ?? null
+  const compositeConsidered = view.composite?.consideredEvents ?? null
+  const compositeReason = view.composite?.reason ?? null
+  const compositeStatus = view.composite?.status ?? null
+  const compositeMethod = view.composite?.method ?? null
+  const angle = view.angle
+  const angleSource = view.angleSource
+  const scopeNote = view.scopeNote
+  const recommendedAngles = view.recommendedAngles
+  const movementMap = view.movementMap
+  const onSeek = data.video_ready
+    ? (seconds: number) => clipRef.current?.seekTo(seconds)
+    : undefined
+  const chatHref = `/dashboard/analysis/${encodeURIComponent(jobId)}/chat`
 
   const truncateText = (value: string, max = 180) =>
     value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value
@@ -495,39 +334,23 @@ export default function AnalysisDetailClient({
     if (!items || items.length === 0) return `0 ${noun}`
     return `${items.length} ${noun}: ${listSummary(items)}`
   }
-  const eventDetection = isRecord(summary?.event_detection)
-    ? (summary.event_detection as Record<string, unknown>)
-    : null
-  const eventDetectionSummary = eventDetection
+  const eventDetectionSummary = view.eventDetection
     ? [
-        typeof eventDetection.method === 'string' ? `method ${eventDetection.method}` : null,
-        typeof eventDetection.validation_status === 'string'
-          ? `validation ${eventDetection.validation_status}`
+        view.eventDetection.method ? `method ${view.eventDetection.method}` : null,
+        view.eventDetection.validationStatus
+          ? `validation ${view.eventDetection.validationStatus}`
           : null,
-        typeof eventDetection.rejected === 'number' ? `rejected ${eventDetection.rejected}` : null,
-        typeof eventDetection.note === 'string' ? eventDetection.note : null,
+        view.eventDetection.rejected !== null ? `rejected ${view.eventDetection.rejected}` : null,
+        view.eventDetection.note ? view.eventDetection.note : null,
       ]
         .filter(Boolean)
         .join(' · ')
     : ''
-  const provenance = isRecord(summary?.provenance)
-    ? (summary.provenance as Record<string, unknown>)
-    : null
-  const provenanceSummary = [
-    typeof provenance?.engine === 'string' ? `engine ${provenance.engine}` : null,
-    typeof provenance?.analysis_prompt === 'string' ? `prompt ${provenance.analysis_prompt}` : null,
-    typeof provenance?.analyzed_at === 'string' ? `analyzed ${provenance.analyzed_at}` : null,
-    typeof provenance?.sport === 'string' ? `sport ${provenance.sport}` : null,
-    typeof provenance?.sport_pack_version === 'number'
-      ? `pack v${provenance.sport_pack_version}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const provenanceSummary = formatProvenanceDetail(view.provenance)
   const hasProStats = Boolean(proStats || tacticalSummary || keyInsights.length > 0)
 
   return (
-    <div className="mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
+    <div className="mx-auto max-w-[1200px] px-4 sm:px-6 py-6 lg:px-8">
       <nav aria-label="Breadcrumb" className="my-6 pt-4">
         <ol className="flex items-center gap-1.5 text-meta text-muted-foreground">
           <li>
@@ -554,6 +377,7 @@ export default function AnalysisDetailClient({
             jobId={jobId}
             displayName={data.display_name}
             fileName={data.file_name}
+            canRename={canManageAnalysis}
           />
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-muted-foreground">
             <span className="tabular-nums">{formatDateTime(data.requested_at)}</span>
@@ -566,8 +390,8 @@ export default function AnalysisDetailClient({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusPill tone={data.complete ? 'green' : ec ? 'red' : 'blue'}>
-            {data.complete ? 'Complete' : ec ? 'Failed' : 'In Progress'}
+          <StatusPill tone={ec ? 'red' : data.complete ? 'green' : 'blue'}>
+            {ec ? 'Failed' : data.complete ? 'Complete' : 'In progress'}
           </StatusPill>
           {needsReview ? (
             <span className="rounded-[4px] border border-warning/40 bg-warning/10 px-2 py-0.5 text-meta font-medium text-warning">
@@ -578,11 +402,15 @@ export default function AnalysisDetailClient({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 mb-8">
-        {!data.complete && !ec ? (
+        {!data.complete && !ec && canManageAnalysis ? (
           <HoldToConfirm
             onConfirm={async () => {
-              await cancelAnalysis(auth0Id, data.server_job_id)
-              router.refresh()
+              try {
+                await cancelAnalysis(auth0Id, data.server_job_id)
+                router.refresh()
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed to cancel analysis.')
+              }
             }}
             confirmLabel="Analysis cancelled"
             aria-label={`Cancel analysis ${data.display_name || data.file_name || 'in progress'}`}
@@ -593,11 +421,39 @@ export default function AnalysisDetailClient({
         ) : null}
         {data.complete && data.video_ready ? (
           <LoadingButton
-            onAction={() => {
-              window.location.href = downloadUrl
+            onAction={async () => {
+              try {
+                const res = await fetch(downloadUrl, { method: 'GET' })
+                if (!res.ok) {
+                  let message = 'Download failed. Please try again.'
+                  try {
+                    const body = (await res.json()) as { message?: string; error?: string }
+                    message = body.message || body.error || message
+                  } catch {
+                    // ignore parse failure
+                  }
+                  await res.body?.cancel().catch(() => undefined)
+                  toast.error(message)
+                  throw new Error(message)
+                }
+                await res.body?.cancel().catch(() => undefined)
+              } catch (err) {
+                if (err instanceof Error && err.message) {
+                  throw err
+                }
+                toast.error('Download failed. Please try again.')
+                throw new Error('Download failed')
+              }
+              const a = document.createElement('a')
+              a.href = downloadUrl
+              a.target = '_blank'
+              a.rel = 'noopener noreferrer'
+              document.body.appendChild(a)
+              a.click()
+              a.remove()
             }}
-            pendingLabel="Downloading..."
-            successLabel="Started!"
+            pendingLabel="Checking..."
+            successLabel="Download started"
             className="!rounded-[6px] !border !border-border !bg-transparent !px-3 !py-1.5 !text-meta !font-medium !text-muted-foreground hover:!bg-accent hover:!text-foreground"
           >
             Download Video
@@ -606,6 +462,78 @@ export default function AnalysisDetailClient({
         <Button variant="outline" size="sm" onClick={() => setShowMetadataDrawer(true)}>
           View Metadata
         </Button>
+        <Link
+          href={`/dashboard/compare?a=${encodeURIComponent(data.server_job_id)}`}
+          className="inline-flex items-center rounded-[6px] border border-border bg-transparent px-3 py-1.5 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          Compare
+        </Link>
+        {data.reanalyzed_from_job_id ? (
+          <Link
+            href={`/dashboard/compare?a=${encodeURIComponent(data.reanalyzed_from_job_id)}&b=${encodeURIComponent(data.server_job_id)}`}
+            className="inline-flex items-center rounded-[6px] border border-border bg-transparent px-3 py-1.5 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            Compare with source
+          </Link>
+        ) : null}
+        <Link
+          href="/dashboard/new-analysis"
+          className="inline-flex items-center rounded-[6px] border border-border bg-transparent px-3 py-1.5 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          New analysis
+        </Link>
+        {canManageAnalysis && status?.complete ? (
+          data.video_key ? (
+            reanalyzeConfirm ? (
+              <div className="flex items-center gap-2 rounded-[6px] border border-warning/40 bg-warning/10 px-2 py-1">
+                <span className="text-meta text-foreground">
+                  {data.model
+                    ? `Re-run uses quota & compute; reuses ${data.model}.`
+                    : 'Re-run uses quota & compute.'}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleReanalyze()}
+                  disabled={reanalyzePending}
+                >
+                  {reanalyzePending ? 'Queuing…' : 'Confirm'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setReanalyzeConfirm(false)}
+                  disabled={reanalyzePending}
+                >
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void handleReanalyze()}
+                disabled={reanalyzePending}
+              >
+                Deep-dive reanalysis
+              </Button>
+            )
+          ) : (
+            <div className="flex flex-col items-start gap-1">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled
+                title="Source video unavailable for this analysis."
+              >
+                Deep-dive reanalysis
+              </Button>
+              <span className="text-meta text-muted-foreground">
+                Source video unavailable for this legacy analysis.
+              </span>
+            </div>
+          )
+        ) : null}
         <CopyButton
           value={data.engine_job_id}
           label="Copy Job ID"
@@ -616,10 +544,7 @@ export default function AnalysisDetailClient({
             variant="outline"
             size="sm"
             onClick={() => {
-              setShareUrl(null)
-              setShareError(null)
-              setShareExpires(null)
-              setShareLoading(true)
+              beginShare()
               setShowShareModal(true)
             }}
           >
@@ -633,17 +558,23 @@ export default function AnalysisDetailClient({
             initialStudentId={data.student_id}
           />
         ) : null}
-        <HoldToConfirm
-          onConfirm={async () => {
-            await deleteAnalysis(auth0Id, data.server_job_id)
-            router.push('/dashboard/history')
-          }}
-          confirmLabel="Analysis deleted"
-          aria-label={`Delete analysis ${data.display_name || data.file_name || 'this analysis'}`}
-          className="inline-flex items-center rounded-[6px] border border-destructive/30 px-3 py-1.5 text-meta font-medium text-destructive transition-colors hover:bg-destructive/10 [&_*]:!text-foreground"
-        >
-          Delete
-        </HoldToConfirm>
+        {canDeleteAnalysis ? (
+          <HoldToConfirm
+            onConfirm={async () => {
+              try {
+                await deleteAnalysis(auth0Id, data.server_job_id)
+                router.push('/dashboard/history')
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Failed to delete analysis.')
+              }
+            }}
+            confirmLabel="Analysis deleted"
+            aria-label={`Delete analysis ${data.display_name || data.file_name || 'this analysis'}`}
+            className="inline-flex items-center rounded-[6px] border border-destructive/30 px-3 py-1.5 text-meta font-medium text-destructive transition-colors hover:bg-destructive/10 [&_*]:!text-foreground"
+          >
+            Delete
+          </HoldToConfirm>
+        ) : null}
 
         <Modal
           open={showShareModal}
@@ -663,34 +594,7 @@ export default function AnalysisDetailClient({
             ) : shareError ? (
               <div className="space-y-2">
                 <p className="text-meta text-destructive">{shareError}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setShareUrl(null)
-                    setShareError(null)
-                    setShareExpires(null)
-                    setShareLoading(true)
-                    shareLoadIdRef.current += 1
-                    const loadId = shareLoadIdRef.current
-                    createShareToken(auth0Id, data.server_job_id)
-                      .then((res) => {
-                        if (loadId !== shareLoadIdRef.current) return
-                        const origin = typeof window !== 'undefined' ? window.location.origin : ''
-                        setShareUrl(`${origin}${res.url}`)
-                        setShareExpires(res.expires_at)
-                      })
-                      .catch((err) => {
-                        if (loadId !== shareLoadIdRef.current) return
-                        setShareError(
-                          (err as CoachAIError).message ?? 'Failed to create share link',
-                        )
-                      })
-                      .finally(() => {
-                        if (loadId === shareLoadIdRef.current) setShareLoading(false)
-                      })
-                  }}
-                >
+                <Button variant="outline" size="sm" onClick={retryShare}>
                   Try again
                 </Button>
               </div>
@@ -727,7 +631,7 @@ export default function AnalysisDetailClient({
       {pollError && !status?.complete ? (
         <div className="rounded-[6px] border border-warning/30 bg-warning/10 p-4 mb-6 flex flex-wrap items-center justify-between gap-3">
           <p className="text-body text-foreground">{pollError}</p>
-          <Button variant="outline" size="sm" onClick={() => pollControllerRef.current?.refresh()}>
+          <Button variant="outline" size="sm" onClick={refreshStatus}>
             Retry now
           </Button>
         </div>
@@ -742,20 +646,28 @@ export default function AnalysisDetailClient({
         </div>
       ) : null}
 
+      {data.analysis_kind === 'reanalyze' || data.reanalyzed_from_job_id ? (
+        <div className="mb-6 rounded-[6px] border border-border bg-card p-4 text-meta text-muted-foreground">
+          <span className="font-medium text-foreground">Deep-dive reanalysis</span>
+          {data.reanalyzed_from_job_id ? (
+            <>
+              {' · source '}
+              <Link
+                href={`/dashboard/analysis/${encodeURIComponent(data.reanalyzed_from_job_id)}`}
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                {data.reanalyzed_from_job_id.slice(0, 8)}
+              </Link>
+            </>
+          ) : null}
+          {' · uses additional compute/quota; compare against source before trusting changes.'}
+        </div>
+      ) : null}
+
       {summary ? (
         <div className="space-y-8">
           <section className="rounded-[6px] border border-border bg-card p-6">
-            <CardHeading>Summary & quality</CardHeading>
-            <div className="flex flex-wrap items-center gap-2 mb-3">
-              <span className="rounded-[4px] border border-warning/40 bg-warning/10 px-2 py-0.5 text-meta font-medium text-warning">
-                Experimental score
-              </span>
-              {needsReview ? (
-                <span className="rounded-[4px] border border-warning/40 bg-warning/10 px-2 py-0.5 text-meta font-medium text-warning">
-                  Needs review
-                </span>
-              ) : null}
-            </div>
+            <CardHeading>Clip overview</CardHeading>
             {narrative ? (
               <p className="text-body leading-[1.7] text-foreground">{narrative}</p>
             ) : (
@@ -763,66 +675,14 @@ export default function AnalysisDetailClient({
                 No session summary was produced for this analysis.
               </p>
             )}
-            {scopeNote ? (
-              <p className="mt-3 text-meta text-muted-foreground">Scope: {scopeNote}</p>
-            ) : null}
-            {angle ? (
-              <p className="mt-2 text-meta text-muted-foreground">
-                Angle: {angle}
-                {angleSource ? ` (${angleSource})` : ''}
-              </p>
-            ) : null}
-            {recommendedAngles.length > 0 ? (
-              <p className="mt-2 text-meta text-muted-foreground">
-                Recommended angles: {recommendedAngles.join(' · ')}
-              </p>
-            ) : null}
-            {qualityIssues.length > 0 ? (
-              <p className="mt-3 text-meta text-muted-foreground">
-                Quality notes: {qualityIssues.join('; ')}
-              </p>
-            ) : null}
-            {failureNotes.length > 0 ? (
-              <div className="mt-2 space-y-1">
-                {failureNotes.slice(0, 4).map((note, i) => (
-                  <p key={i} className="text-meta text-muted-foreground">
-                    {note}
-                  </p>
-                ))}
-              </div>
-            ) : null}
-            {eventDetectionSummary ? (
-              <p className="mt-2 text-meta text-muted-foreground">
-                Event detection: {eventDetectionSummary}
-              </p>
-            ) : null}
-            {criteriaRegistry.length > 0 ? (
-              <p className="mt-2 text-meta text-muted-foreground">
-                Criteria registry: <span className="tabular-nums">{criteriaRegistry.length}</span>{' '}
-                entr{criteriaRegistry.length === 1 ? 'y' : 'ies'} (research context, not validated
-                performance).
-              </p>
-            ) : null}
-            {compositeReason || compositeStatus || compositeMethod ? (
-              <p className="mt-2 text-meta text-muted-foreground">
-                Composite:{' '}
-                {[
-                  compositeStatus ? `status ${compositeStatus}` : null,
-                  compositeMethod ? `method ${compositeMethod}` : null,
-                  compositeReason ? `reason ${compositeReason}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            ) : null}
-            <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[
                 {
                   label: 'Experimental Score',
                   value: formatFormScore(formScore),
                   note:
                     compositeScored !== null && compositeConsidered !== null
-                      ? `(${compositeScored} scored / ${compositeConsidered} considered)`
+                      ? `${compositeScored} of ${compositeConsidered} actions scored`
                       : null,
                 },
                 {
@@ -831,13 +691,8 @@ export default function AnalysisDetailClient({
                   note: confidenceDetail,
                 },
                 {
-                  label: 'Confirmed Events',
+                  label: 'Confirmed actions',
                   value: confirmedEvents === null ? '—' : String(confirmedEvents),
-                  note: null,
-                },
-                {
-                  label: 'Experimental Average',
-                  value: formatAverageScore(averageScore),
                   note: null,
                 },
                 { label: 'Success Rate', value: formatRatePercent(successRate), note: null },
@@ -858,211 +713,90 @@ export default function AnalysisDetailClient({
                 </div>
               ))}
             </div>
-            <p className="mt-3 text-meta text-muted-foreground">
-              <span className="tabular-nums">{confirmedEvents ?? '—'}</span> confirmed events
-              {candidateEvents > 0 ? (
-                <>
-                  {' '}
-                  · <span className="tabular-nums">{candidateEvents}</span> unconfirmed candidate
-                  {candidateEvents === 1 ? '' : 's'}
-                </>
-              ) : null}
-              {uncertainEvents > 0 ? (
-                <>
-                  {' '}
-                  · <span className="tabular-nums">{uncertainEvents}</span> uncertain
-                </>
-              ) : null}
-              . Unconfirmed candidates and uncertain detections are not confirmed performance.
-            </p>
+            {candidateEvents > 0 || uncertainEvents > 0 ? (
+              <p className="mt-3 text-meta text-muted-foreground">
+                {[
+                  candidateEvents > 0
+                    ? `${candidateEvents} unconfirmed candidate${candidateEvents === 1 ? '' : 's'}`
+                    : null,
+                  uncertainEvents > 0 ? `${uncertainEvents} uncertain` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            ) : null}
           </section>
 
-          <section className="rounded-[6px] border border-border bg-card p-6">
-            <CardHeading>Video</CardHeading>
+          <AnalysisQuality view={view} />
+
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             {data.video_ready ? (
-              <div className="max-w-4xl mx-auto">
-                <VideoPlayer jobId={jobId} summary={summary as unknown as AnalysisSummary} />
-              </div>
+              <AnalysisClip ref={clipRef} jobId={jobId} shotEvents={shotEvents} />
             ) : (
-              <p className="text-body text-muted-foreground">
-                Annotated video is not available for this analysis.
-              </p>
+              <section className="rounded-[6px] border border-border bg-card p-6">
+                <CardHeading>Video</CardHeading>
+                <p className="text-body text-muted-foreground">
+                  Annotated video is not available for this analysis.
+                </p>
+              </section>
             )}
-          </section>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+              <div className="rounded-[6px] border border-border bg-card p-6">
+                <CardHeading>Strengths</CardHeading>
+                {strengths.length > 0 ? (
+                  <ul className="space-y-2">
+                    {strengths.map((s, i) => (
+                      <li key={i} className="text-body text-foreground flex items-start gap-2">
+                        <span className="text-success shrink-0">✓</span>
+                        {s}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-body text-muted-foreground">
+                    No strengths were identified for this analysis.
+                  </p>
+                )}
+              </div>
+              <div className="rounded-[6px] border border-border bg-card p-6">
+                <CardHeading>What to practice</CardHeading>
+                {focusAreas.length > 0 ? (
+                  <ul className="space-y-2 mb-4">
+                    {focusAreas.map((tip, i) => (
+                      <li key={i} className="text-body text-foreground flex items-start gap-2">
+                        <span className="text-muted-foreground shrink-0 tabular-nums">
+                          {i + 1}.
+                        </span>
+                        {tip}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-body text-muted-foreground mb-4">
+                    No specific focus areas were produced.
+                  </p>
+                )}
+                {view.drillCards.length > 0 ? (
+                  <DrillCards cards={view.drillCards} chatHref={chatHref} />
+                ) : (
+                  <p className="text-meta text-muted-foreground">
+                    No drill recommendation available.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
 
           <section className="rounded-[6px] border border-border bg-card p-6">
             <CardHeading>Evidence & findings</CardHeading>
             {findings.length > 0 ? (
-              <FindingsTimeline findings={findings} />
+              <FindingsTimeline findings={findings} onSeek={onSeek} />
             ) : (
               <p className="text-body text-muted-foreground">
                 No evidence findings were produced for this analysis.
               </p>
             )}
           </section>
-
-          {criteriaRegistry.length > 0 ? (
-            <section className="rounded-[6px] border border-border bg-card p-6">
-              <CardHeading>Criteria registry</CardHeading>
-              <p className="text-meta text-muted-foreground mb-4">
-                Research context: implementation and validation status for assessed criteria.
-                Registry entries describe support, not validated performance.
-              </p>
-              <div className="space-y-3">
-                {criteriaRegistry.map((entry, i) => {
-                  const criterionId =
-                    typeof entry.criterion_id === 'string' ? entry.criterion_id : null
-                  const label =
-                    typeof entry.label === 'string' ? entry.label : (criterionId ?? 'Criterion')
-                  const engineKey =
-                    typeof entry.engine_key === 'string'
-                      ? entry.engine_key
-                      : entry.engine_key === null
-                        ? null
-                        : null
-                  const evidenceType =
-                    typeof entry.evidence_type === 'string' ? entry.evidence_type : null
-                  const validationStatus =
-                    typeof entry.validation_status === 'string' ? entry.validation_status : null
-                  const measurementType =
-                    typeof entry.measurement_type === 'string' ? entry.measurement_type : null
-                  const calibration =
-                    typeof entry.calibration === 'string' ? entry.calibration : null
-                  const implementation =
-                    typeof entry.implementation === 'string' ? entry.implementation : null
-                  const qualityGate =
-                    typeof entry.quality_gate === 'string' ? entry.quality_gate : null
-                  const paperDefinition =
-                    typeof entry.paper_definition === 'string' ? entry.paper_definition : null
-                  const implementationNote =
-                    typeof entry.implementation_note === 'string' ? entry.implementation_note : null
-                  const allowedViews = Array.isArray(entry.allowed_views)
-                    ? entry.allowed_views.filter((v): v is string => typeof v === 'string')
-                    : []
-                  const phaseScope = Array.isArray(entry.phase_scope)
-                    ? entry.phase_scope.filter((v): v is string => typeof v === 'string')
-                    : []
-                  const requiredLandmarks = Array.isArray(entry.required_landmarks)
-                    ? entry.required_landmarks.filter((v): v is string => typeof v === 'string')
-                    : []
-                  const requiredObjects = Array.isArray(entry.required_objects)
-                    ? entry.required_objects.filter((v): v is string => typeof v === 'string')
-                    : []
-                  const summaryLine = [
-                    criterionId ? `ID ${criterionId}` : null,
-                    engineKey ? `engine ${engineKey}` : null,
-                    evidenceType ? `evidence ${evidenceType}` : null,
-                    validationStatus ? `validation ${validationStatus}` : null,
-                    implementation ? `implementation ${implementation}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                  return (
-                    <details
-                      key={criterionId ?? `${label}-${i}`}
-                      className="rounded-[6px] border border-border bg-background p-4"
-                    >
-                      <summary className="cursor-pointer list-none">
-                        <p className="text-body font-medium text-foreground">{label}</p>
-                        {summaryLine ? (
-                          <p className="mt-1 text-meta text-muted-foreground break-words">
-                            {summaryLine}
-                          </p>
-                        ) : null}
-                      </summary>
-                      <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 text-meta sm:grid-cols-2">
-                        {measurementType ? (
-                          <div>
-                            <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                              Measurement
-                            </dt>
-                            <dd className="text-foreground mt-0.5 break-words">
-                              {measurementType}
-                            </dd>
-                          </div>
-                        ) : null}
-                        {calibration ? (
-                          <div>
-                            <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                              Calibration
-                            </dt>
-                            <dd className="text-foreground mt-0.5 break-words">{calibration}</dd>
-                          </div>
-                        ) : null}
-                        {allowedViews.length > 0 ? (
-                          <div>
-                            <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                              Allowed views
-                            </dt>
-                            <dd className="text-foreground mt-0.5 break-words">
-                              {listSummary(allowedViews)}
-                            </dd>
-                          </div>
-                        ) : null}
-                        {phaseScope.length > 0 ? (
-                          <div>
-                            <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                              Phase scope
-                            </dt>
-                            <dd className="text-foreground mt-0.5 break-words">
-                              {listSummary(phaseScope)}
-                            </dd>
-                          </div>
-                        ) : null}
-                        {requiredLandmarks.length > 0 || requiredObjects.length > 0 ? (
-                          <div className="sm:col-span-2">
-                            <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                              Requirements
-                            </dt>
-                            <dd className="text-foreground mt-0.5 break-words">
-                              {[
-                                requiredLandmarks.length > 0
-                                  ? countOrList(requiredLandmarks, 'landmarks')
-                                  : null,
-                                requiredObjects.length > 0
-                                  ? countOrList(requiredObjects, 'objects')
-                                  : null,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </dd>
-                          </div>
-                        ) : null}
-                        {qualityGate ? (
-                          <div className="sm:col-span-2">
-                            <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                              Quality gate
-                            </dt>
-                            <dd className="text-foreground mt-0.5 break-words">{qualityGate}</dd>
-                          </div>
-                        ) : null}
-                        {paperDefinition ? (
-                          <div className="sm:col-span-2">
-                            <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                              Paper definition
-                            </dt>
-                            <dd className="text-foreground mt-0.5 break-words leading-[1.6]">
-                              {truncateText(paperDefinition)}
-                            </dd>
-                          </div>
-                        ) : null}
-                        {implementationNote ? (
-                          <div className="sm:col-span-2">
-                            <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                              Implementation note
-                            </dt>
-                            <dd className="text-foreground mt-0.5 break-words leading-[1.6]">
-                              {truncateText(implementationNote)}
-                            </dd>
-                          </div>
-                        ) : null}
-                      </dl>
-                    </details>
-                  )
-                })}
-              </div>
-            </section>
-          ) : null}
 
           <section className="rounded-[6px] border border-border bg-card p-6">
             <CardHeading>Key events</CardHeading>
@@ -1073,35 +807,49 @@ export default function AnalysisDetailClient({
                   const matchup = eventMatchup(event)
                   const eventState =
                     typeof event.event_state === 'string' ? event.event_state : null
+                  const stateBadge = eventStateBadgeLabel(eventState)
                   const eventScore = typeof event.form_score === 'number' ? event.form_score : null
                   return (
                     <div key={i} className="rounded-[6px] border border-border bg-background p-4">
                       <div className="flex flex-wrap items-center gap-2 mb-2">
-                        {typeof event.timestamp === 'number' ? (
-                          <TimestampPill seconds={event.timestamp} />
+                        {Number.isFinite(event.timestamp) ? (
+                          <TimestampPill seconds={event.timestamp} format="clock" onSeek={onSeek} />
                         ) : null}
                         <span className="text-body font-medium text-foreground capitalize">
                           {typeof event.event_type === 'string'
                             ? event.event_type.replace(/_/g, ' ')
                             : 'Event'}
                         </span>
-                        {eventStateBadgeLabel(eventState) ? (
+                        {stateBadge ? (
                           <span className="text-label font-medium px-2 py-0.5 rounded-full bg-warning/15 text-warning">
-                            {eventStateBadgeLabel(eventState)}
+                            {stateBadge}
                           </span>
                         ) : (
                           <span className="text-label font-medium px-2 py-0.5 rounded-full bg-accent text-muted-foreground">
-                            confirmed
+                            Confirmed
                           </span>
                         )}
-                        <span className="text-label font-medium px-2 py-0.5 rounded-full bg-accent text-muted-foreground">
-                          Score: <span className="tabular-nums">{formatFormScore(eventScore)}</span>
-                        </span>
+                        {!stateBadge &&
+                        typeof event.result === 'string' &&
+                        event.result &&
+                        event.result !== 'unknown' ? (
+                          <span className="text-meta capitalize text-muted-foreground">
+                            {event.result.replace(/_/g, ' ')}
+                          </span>
+                        ) : null}
+                        {eventScore !== null ? (
+                          <span className="text-label font-medium px-2 py-0.5 rounded-full bg-accent text-muted-foreground">
+                            {stateBadge ? 'Pose estimate' : 'Technique'}{' '}
+                            <span className="tabular-nums">{formatFormScore(eventScore)}</span>
+                          </span>
+                        ) : null}
                       </div>
                       {typeof event.key_observation === 'string' && event.key_observation ? (
                         <p className="text-body text-foreground mb-1">{event.key_observation}</p>
                       ) : null}
-                      {typeof event.feedback === 'string' && event.feedback ? (
+                      {typeof event.feedback === 'string' &&
+                      event.feedback &&
+                      event.feedback !== event.key_observation ? (
                         <p className="text-meta text-muted-foreground">{event.feedback}</p>
                       ) : null}
                       {metrics.length > 0 && !matchup?.primary?.metrics?.length ? (
@@ -1214,54 +962,208 @@ export default function AnalysisDetailClient({
             ) : null}
           </section>
 
-          <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div className="rounded-[6px] border border-border bg-card p-6">
-              <CardHeading>Strengths</CardHeading>
-              {strengths.length > 0 ? (
-                <ul className="space-y-2">
-                  {strengths.map((s, i) => (
-                    <li key={i} className="text-body text-foreground flex items-start gap-2">
-                      <span className="text-success shrink-0">✓</span>
-                      {s}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-body text-muted-foreground">
-                  No strengths were identified for this analysis.
-                </p>
-              )}
-            </div>
-            <div className="rounded-[6px] border border-border bg-card p-6">
-              <CardHeading>Focus areas & drill</CardHeading>
-              {focusAreas.length > 0 ? (
-                <ul className="space-y-2 mb-4">
-                  {focusAreas.map((tip, i) => (
-                    <li key={i} className="text-body text-foreground flex items-start gap-2">
-                      <span className="text-muted-foreground shrink-0 tabular-nums">{i + 1}.</span>
-                      {tip}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-body text-muted-foreground mb-4">
-                  No specific focus areas were produced.
-                </p>
-              )}
-              <div className="rounded-[6px] border border-border bg-background p-4">
-                <p className="text-meta font-medium uppercase tracking-[0.08em] text-muted-foreground mb-1">
-                  Recommended drill
-                </p>
-                {drill ? (
-                  <p className="text-body text-foreground">{drill}</p>
-                ) : (
-                  <p className="text-body text-muted-foreground">
-                    No drill recommendation available.
+          {movementMap ? (
+            <section className="rounded-[6px] border border-border bg-card p-6">
+              <CardHeading>Frame-space activity</CardHeading>
+              <MovementMap map={movementMap} />
+            </section>
+          ) : null}
+
+          <details className="rounded-lg border border-border bg-card px-4 sm:px-6">
+            <summary className="cursor-pointer rounded-sm py-4 text-body font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+              Analysis method and limitations
+            </summary>
+            <div className="space-y-4 border-t border-border pb-5 pt-3">
+              <div>
+                {scopeNote ? (
+                  <p className="mt-3 text-meta text-muted-foreground">Scope: {scopeNote}</p>
+                ) : null}
+                {angle ? (
+                  <p className="mt-2 text-meta text-muted-foreground">
+                    Angle: {angle}
+                    {angleSource ? ` (${angleSource})` : ''}
                   </p>
-                )}
+                ) : null}
+                {recommendedAngles.length > 0 ? (
+                  <p className="mt-2 text-meta text-muted-foreground">
+                    Recommended angles: {recommendedAngles.join(' · ')}
+                  </p>
+                ) : null}
+                {qualityIssues.length > 0 ? (
+                  <p className="mt-3 text-meta text-muted-foreground">
+                    Quality notes: {qualityIssues.join('; ')}
+                  </p>
+                ) : null}
+                {failureNotes.length > 0 ? (
+                  <div className="mt-2 space-y-1">
+                    {failureNotes.slice(0, 4).map((note, i) => (
+                      <p key={i} className="text-meta text-muted-foreground">
+                        {note}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
+                {eventDetectionSummary ? (
+                  <p className="mt-2 text-meta text-muted-foreground">
+                    Event detection: {eventDetectionSummary}
+                  </p>
+                ) : null}
+                {criteriaRegistry.length > 0 ? (
+                  <p className="mt-2 text-meta text-muted-foreground">
+                    Criteria registry:{' '}
+                    <span className="tabular-nums">{criteriaRegistry.length}</span> entr
+                    {criteriaRegistry.length === 1 ? 'y' : 'ies'} (research context, not validated
+                    performance).
+                  </p>
+                ) : null}
+                {compositeReason || compositeStatus || compositeMethod ? (
+                  <p className="mt-2 text-meta text-muted-foreground">
+                    Composite:{' '}
+                    {[
+                      compositeStatus ? `status ${compositeStatus}` : null,
+                      compositeMethod ? `method ${compositeMethod}` : null,
+                      compositeReason ? `reason ${compositeReason}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                ) : null}
               </div>
+              {criteriaRegistry.length > 0 ? (
+                <div>
+                  <h3 className="mb-2 text-body font-semibold text-foreground">
+                    Criteria registry
+                  </h3>
+                  <p className="text-meta text-muted-foreground mb-4">
+                    Research context: implementation and validation status for assessed criteria.
+                    Registry entries describe support, not validated performance.
+                  </p>
+                  <div className="space-y-3">
+                    {criteriaRegistry.map((entry, i) => {
+                      const criterionId = entry.criterionId
+                      const label = entry.label
+                      const summaryLine = [
+                        criterionId ? `ID ${criterionId}` : null,
+                        entry.engineKey ? `engine ${entry.engineKey}` : null,
+                        entry.evidenceType ? `evidence ${entry.evidenceType}` : null,
+                        entry.validationStatus ? `validation ${entry.validationStatus}` : null,
+                        entry.implementation ? `implementation ${entry.implementation}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                      return (
+                        <details
+                          key={criterionId ?? `${label}-${i}`}
+                          className="rounded-[6px] border border-border bg-background p-4"
+                        >
+                          <summary className="cursor-pointer list-none">
+                            <p className="text-body font-medium text-foreground">{label}</p>
+                            {summaryLine ? (
+                              <p className="mt-1 text-meta text-muted-foreground break-words">
+                                {summaryLine}
+                              </p>
+                            ) : null}
+                          </summary>
+                          <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 text-meta sm:grid-cols-2">
+                            {entry.measurementType ? (
+                              <div>
+                                <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                                  Measurement
+                                </dt>
+                                <dd className="text-foreground mt-0.5 break-words">
+                                  {entry.measurementType}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {entry.calibration ? (
+                              <div>
+                                <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                                  Calibration
+                                </dt>
+                                <dd className="text-foreground mt-0.5 break-words">
+                                  {entry.calibration}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {entry.allowedViews.length > 0 ? (
+                              <div>
+                                <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                                  Allowed views
+                                </dt>
+                                <dd className="text-foreground mt-0.5 break-words">
+                                  {listSummary(entry.allowedViews)}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {entry.phaseScope.length > 0 ? (
+                              <div>
+                                <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                                  Phase scope
+                                </dt>
+                                <dd className="text-foreground mt-0.5 break-words">
+                                  {listSummary(entry.phaseScope)}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {entry.requiredLandmarks.length > 0 ||
+                            entry.requiredObjects.length > 0 ? (
+                              <div className="sm:col-span-2">
+                                <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                                  Requirements
+                                </dt>
+                                <dd className="text-foreground mt-0.5 break-words">
+                                  {[
+                                    entry.requiredLandmarks.length > 0
+                                      ? countOrList(entry.requiredLandmarks, 'landmarks')
+                                      : null,
+                                    entry.requiredObjects.length > 0
+                                      ? countOrList(entry.requiredObjects, 'objects')
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {entry.qualityGate ? (
+                              <div className="sm:col-span-2">
+                                <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                                  Quality gate
+                                </dt>
+                                <dd className="text-foreground mt-0.5 break-words">
+                                  {entry.qualityGate}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {entry.paperDefinition ? (
+                              <div className="sm:col-span-2">
+                                <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                                  Paper definition
+                                </dt>
+                                <dd className="text-foreground mt-0.5 break-words leading-[1.6]">
+                                  {truncateText(entry.paperDefinition)}
+                                </dd>
+                              </div>
+                            ) : null}
+                            {entry.implementationNote ? (
+                              <div className="sm:col-span-2">
+                                <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                                  Implementation note
+                                </dt>
+                                <dd className="text-foreground mt-0.5 break-words leading-[1.6]">
+                                  {truncateText(entry.implementationNote)}
+                                </dd>
+                              </div>
+                            ) : null}
+                          </dl>
+                        </details>
+                      )
+                    })}
+                  </div>
+                </div>
+              ) : null}
             </div>
-          </section>
+          </details>
 
           <section className="rounded-[6px] border border-border bg-card p-6">
             <div className="flex items-center justify-between mb-4 gap-3">
@@ -1351,6 +1253,27 @@ export default function AnalysisDetailClient({
                 </dt>
                 <dd className="text-foreground mt-1 text-meta leading-[1.5]">
                   {provenanceSummary}
+                </dd>
+              </div>
+            ) : null}
+            {data.reanalyzed_from_job_id || data.analysis_kind === 'reanalyze' ? (
+              <div>
+                <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+                  Reanalysis lineage
+                </dt>
+                <dd className="text-foreground mt-1 text-meta leading-[1.5]">
+                  {data.analysis_kind === 'reanalyze' ? 'Deep-dive reanalysis' : 'Analysis'}
+                  {data.reanalyzed_from_job_id ? (
+                    <>
+                      {' · source '}
+                      <Link
+                        href={`/dashboard/analysis/${encodeURIComponent(data.reanalyzed_from_job_id)}`}
+                        className="underline underline-offset-2"
+                      >
+                        {data.reanalyzed_from_job_id.slice(0, 8)}
+                      </Link>
+                    </>
+                  ) : null}
                 </dd>
               </div>
             ) : null}

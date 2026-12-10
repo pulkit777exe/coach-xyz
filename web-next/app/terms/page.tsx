@@ -42,6 +42,13 @@ const sections = [
     ],
   },
   {
+    title: 'Third-party news and data',
+    body: [
+      'The Newsroom may display headlines, links, scores or statistics supplied by third parties. That content remains the property of its publisher or provider and is shown with attribution where required. It is provided for general information and may be delayed, incomplete or corrected after publication.',
+      'External links open third-party sites governed by their own terms and privacy policies. CoachXYZ does not endorse and is not responsible for third-party content.',
+    ],
+  },
+  {
     title: 'Disclaimer of warranties',
     body: [
       'CoachXYZ is provided "as is" and "as available" without warranties of any kind, whether express or implied, including fitness for a particular purpose and non-infringement. Analyses may occasionally be wrong — they are a starting point for your own judgment, never a substitute for it.',
@@ -81,7 +88,7 @@ export default function TermsPage() {
             Terms of Service
           </h1>
           <p className="mt-3 text-body leading-5 text-muted-foreground tabular-nums">
-            Last updated: September 15, 2026
+            Last updated: December 3, 2026
           </p>
         </div>
       </section>

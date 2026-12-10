@@ -164,6 +164,66 @@ export function EmptyCard({ children }: { children: ReactNode }) {
   )
 }
 
+export function FirstRunCard({
+  canInvite = false,
+  canManageStudents = true,
+}: {
+  canInvite?: boolean
+  canManageStudents?: boolean
+}) {
+  const steps = [
+    ...(canManageStudents
+      ? [
+          {
+            href: '/dashboard/students',
+            label: 'Add your first student',
+            detail: 'Build your roster so analyses and reports have context.',
+          },
+        ]
+      : []),
+    {
+      href: '/dashboard/new-analysis',
+      label: 'Run your first analysis',
+      detail: 'Upload a video to get AI form scoring and coaching feedback.',
+    },
+    ...(canInvite
+      ? [
+          {
+            href: '/dashboard/members',
+            label: 'Invite your staff',
+            detail: 'Bring coaches into the workspace with role-based access.',
+          },
+        ]
+      : []),
+  ]
+  return (
+    <div className="rounded-[6px] border border-border bg-card p-5">
+      <p className="text-body font-medium text-foreground">Set up your workspace</p>
+      <p className="mt-1 text-meta text-muted-foreground">
+        A few quick steps to get your coaching workflow ready.
+      </p>
+      <ul className="mt-4 space-y-3">
+        {steps.map((step, i) => (
+          <li key={step.href} className="flex items-start gap-3">
+            <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-caption font-medium text-muted-foreground">
+              {i + 1}
+            </span>
+            <div className="min-w-0">
+              <Link
+                href={step.href}
+                className="text-body font-medium text-foreground hover:underline"
+              >
+                {step.label}
+              </Link>
+              <p className="text-meta text-muted-foreground">{step.detail}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function ActionTile({
   href,
   icon: Icon,
@@ -188,7 +248,7 @@ function ActionTile({
 
 export function QuickActions({ analyze, manageStudents, schedule, invite }: DashboardQuickActions) {
   const tiles = [
-    ...(analyze ? [{ href: '/#analyze', icon: Plus, label: 'New analysis' }] : []),
+    ...(analyze ? [{ href: '/dashboard/new-analysis', icon: Plus, label: 'New analysis' }] : []),
     ...(manageStudents ? [{ href: '/dashboard/students', icon: Users, label: 'Add student' }] : []),
     ...(schedule
       ? [{ href: '/dashboard/schedule', icon: CalendarDays, label: 'Schedule event' }]
@@ -372,9 +432,9 @@ function HealthCard({
           ))}
         </div>
       ) : (
-        <p className="mt-3 text-meta text-muted-foreground">
-          No organization data yet — add students to get started.
-        </p>
+        <div className="mt-3">
+          <FirstRunCard canInvite />
+        </div>
       )}
     </section>
   )

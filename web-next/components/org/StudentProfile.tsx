@@ -44,22 +44,11 @@ import type {
   PerformanceSeriesPoint,
   AttendanceSummary,
   ReportRecord,
-  MetricTrend,
-  ComparisonStudent,
 } from '@/lib/org/types'
 import type { DashboardAnalysis } from '@/lib/library'
 import type { CoachAIError } from '@/lib/data/errors'
-import { orgStudentPerformance, orgAddPerformanceMetric } from '@/lib/org/student'
-import { orgDeletePerformanceMetric, orgUpdatePerformanceMetric } from '@/lib/org/performance'
-import {
-  orgDeleteStudent,
-  orgStudents,
-  orgStudentTrends,
-  orgCompareStudents,
-} from '@/lib/org/students'
-import { orgDeleteReport } from '@/lib/org/reports'
-import { linkAnalysisToStudent } from '@/lib/org/email'
-import { orgAttendanceSummary } from '@/lib/org/attendance'
+import { orgDeleteStudent } from '@/lib/org/students'
+import { useStudentProfileData } from '@/lib/useStudentProfileData'
 import { formatDateLong, formatDateMed, formatDateShort } from '@/lib/date'
 import { analysisScore } from '@/lib/analysis'
 import { formatFormScore } from '@/lib/analysisDisplay'
@@ -102,10 +91,32 @@ export default function StudentProfile({
 }) {
   const router = useRouter()
   const [student_, setStudent] = useState<Student>(student)
-  const [series, setSeries] = useState<PerformanceSeriesPoint[]>(initialSeries)
-  const [attendance, setAttendance] = useState<AttendanceSummary | null>(initialAttendance)
-  const [reports, setReports] = useState<ReportRecord[]>(initialReports)
-  const [analyses, setAnalyses] = useState<DashboardAnalysis[]>(allAnalyses)
+  const {
+    series,
+    attendance,
+    reports,
+    linked,
+    unlinked,
+    trends,
+    roster,
+    compareIds,
+    comparison,
+    compareBusy,
+    refresh,
+    toggleCompare,
+    loadComparison,
+    saveMetric,
+    deleteMetric,
+    setAnalysisLink: persistAnalysisLink,
+    deleteReport,
+  } = useStudentProfileData({
+    auth0Id,
+    studentId: student_.id,
+    initialSeries,
+    initialAttendance,
+    initialReports,
+    initialAnalyses: allAnalyses,
+  })
   const [editOpen, setEditOpen] = useState(false)
   const [editTeams, setEditTeams] = useState<{ id: string; name: string }[]>([])
 
@@ -141,31 +152,7 @@ export default function StudentProfile({
     unit: '',
     measured_at: '',
   })
-
-  const [trends, setTrends] = useState<MetricTrend[]>([])
-  const [roster, setRoster] = useState<Student[]>([])
-  const [compareIds, setCompareIds] = useState<string[]>([])
   const [compareMetric, setCompareMetric] = useState('form_score')
-  const [comparison, setComparison] = useState<ComparisonStudent[]>([])
-  const [compareBusy, setCompareBusy] = useState(false)
-
-  // Client-side fetches for the trends + comparison sections. Both are
-  // low-priority extras on top of the RSC streamed data, so failures fall
-  // back to empty state rather than blocking the profile.
-  useEffect(() => {
-    let cancelled = false
-    Promise.all([
-      orgStudentTrends(auth0Id, student_.id).catch(() => ({ trends: [] })),
-      orgStudents(auth0Id).catch(() => ({ students: [] })),
-    ]).then(([trendsRes, rosterRes]) => {
-      if (cancelled) return
-      setTrends(trendsRes.trends)
-      setRoster(rosterRes.students.filter((s) => s.id !== student_.id))
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [auth0Id, student_.id])
 
   const keys = useMemo(() => [...new Set(series.map((s) => s.metric_key))].sort(), [series])
 
@@ -251,30 +238,11 @@ export default function StudentProfile({
     return config
   }, [comparison])
 
-  const linked = analyses.filter((a) => a.student_id === student_.id)
-  const unlinked = analyses.filter((a) => !a.student_id)
-
-  const toggleCompare = (id: string) => {
-    setCompareIds((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id)
-      if (prev.length >= 9) return prev
-      return [...prev, id]
-    })
-  }
-
-  const loadComparison = async () => {
-    if (!compareIds.length) {
-      setComparison([])
-      return
-    }
-    setCompareBusy(true)
+  const onCompare = async () => {
     try {
-      const res = await orgCompareStudents(auth0Id, [student_.id, ...compareIds], compareMetric)
-      setComparison(res.comparison)
+      await loadComparison(compareMetric)
     } catch (err) {
       toast.error((err as CoachAIError).message ?? 'Failed to load comparison')
-    } finally {
-      setCompareBusy(false)
     }
   }
 
@@ -295,35 +263,20 @@ export default function StudentProfile({
       toast.error('Enter a numeric metric value')
       return
     }
-    const payload: {
-      metric_key: string
-      metric_value: number
-      unit?: string | null
-      measured_at?: string
-    } = {
+    const payload = {
       metric_key: metricForm.metric_key.trim() || 'form_score',
       metric_value: raw,
+      unit: metricForm.unit.trim() || null,
+      ...(metricForm.measured_at ? { measured_at: metricForm.measured_at } : {}),
     }
-    if (metricForm.unit.trim()) payload.unit = metricForm.unit.trim()
-    else payload.unit = null
-    if (metricForm.measured_at) payload.measured_at = metricForm.measured_at
 
     setMetricSubmitting(true)
     try {
-      if (editingMetric) {
-        const id = editingMetric.id
-        if (!id) return
-        await orgUpdatePerformanceMetric(auth0Id, id, {
-          metric_value: payload.metric_value,
-          unit: payload.unit ?? null,
-        })
-      } else {
-        await orgAddPerformanceMetric(auth0Id, student_.id, payload)
-      }
+      if (editingMetric && !editingMetric.id) return
+      await saveMetric(payload, editingMetric?.id ?? null)
       toast.success(editingMetric ? 'Metric updated' : 'Metric logged')
       setEditingMetric(null)
       setMetricForm({ metric_key: '', metric_value: '', unit: '', measured_at: '' })
-      await refresh()
     } catch (err) {
       toast.error((err as CoachAIError).message ?? 'Failed to log metric')
     } finally {
@@ -343,27 +296,11 @@ export default function StudentProfile({
 
   const setAnalysisLink = async (analysis: DashboardAnalysis, studentId: string | null) => {
     try {
-      const res = await linkAnalysisToStudent(auth0Id, analysis.server_job_id, studentId)
+      await persistAnalysisLink(analysis, studentId)
       toast.success(studentId ? 'Analysis linked' : 'Analysis unlinked')
-      const updated: DashboardAnalysis = {
-        ...analysis,
-        student_id: res.analysis.student_id ?? null,
-      }
-      setAnalyses((prev) =>
-        prev.map((a) => (a.server_job_id === updated.server_job_id ? updated : a)),
-      )
     } catch (err) {
       toast.error((err as CoachAIError).message ?? 'Failed to update link')
     }
-  }
-
-  const refresh = async () => {
-    const [seriesRes, attRes] = await Promise.all([
-      orgStudentPerformance(auth0Id, student_.id),
-      orgAttendanceSummary(auth0Id, { studentId: student_.id }),
-    ])
-    setSeries(seriesRes.series)
-    setAttendance(attRes.summary)
   }
 
   const attStats = [
@@ -631,9 +568,8 @@ export default function StudentProfile({
                               title: 'Delete this metric?',
                               description: `${formatKey(p.metric_key)} · ${p.metric_value}${p.unit ? ` ${p.unit}` : ''} on ${formatDateShort(p.measured_at)}.`,
                               action: async () => {
-                                await orgDeletePerformanceMetric(auth0Id, p.id as string)
+                                await deleteMetric(p.id as string)
                                 toast.success('Metric deleted')
-                                await refresh()
                               },
                             })
                           }
@@ -716,7 +652,7 @@ export default function StudentProfile({
             <Button
               variant="outline"
               size="sm"
-              onClick={loadComparison}
+              onClick={onCompare}
               disabled={compareBusy || compareIds.length === 0}
             >
               {compareBusy ? <Spinner /> : null} Compare
@@ -918,8 +854,7 @@ export default function StudentProfile({
                             description:
                               'This permanently removes the generated report. This cannot be undone.',
                             action: async () => {
-                              await orgDeleteReport(auth0Id, r.id)
-                              setReports((prev) => prev.filter((x) => x.id !== r.id))
+                              await deleteReport(r.id)
                               toast.success('Report deleted')
                             },
                           })

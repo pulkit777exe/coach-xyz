@@ -1656,6 +1656,45 @@ add(
     },
   },
   {
+    id: 'components/analysis/AnalysisClip.tsx',
+    render: async () => {
+      const { default: AnalysisClip } = await import('@/components/analysis/AnalysisClip')
+      return h(AnalysisClip, { jobId: 'job-1', shotEvents: [] })
+    },
+  },
+  {
+    id: 'components/analysis/AnalysisQuality.tsx',
+    render: async () => {
+      const { default: AnalysisQuality } = await import('@/components/analysis/AnalysisQuality')
+      return h(AnalysisQuality, {
+        view: {
+          needsReview: true,
+          qualityIssues: ['low_track_coverage'],
+          failures: [],
+          recommendedAngles: ['Side view'],
+        },
+      })
+    },
+  },
+  {
+    id: 'components/analysis/DrillCards.tsx',
+    render: async () => {
+      const { default: DrillCards } = await import('@/components/analysis/DrillCards')
+      return h(DrillCards, {
+        cards: [
+          {
+            title: 'Hold your finish',
+            why: null,
+            cue: 'Land with your feet under you.',
+            reps: '2 sets of 5',
+            successCriteria: 'Hold the landing for two seconds.',
+          },
+        ],
+        chatHref: '/dashboard/analysis/job-1/chat',
+      })
+    },
+  },
+  {
     id: 'components/analysis/ProStatsPanel.tsx',
     render: async () => {
       const { default: ProStatsPanel } = await import('@/components/analysis/ProStatsPanel')
@@ -1699,6 +1738,74 @@ add(
         },
         tacticalSummary: 'The release repeated; the balance broke down late.',
         keyInsights: ['Keep the release height; rehearse the landing.'],
+      } as never)
+    },
+  },
+  {
+    id: 'components/analysis/MovementMap.tsx',
+    render: async () => {
+      const { default: MovementMap } = await import('@/components/analysis/MovementMap')
+      return h(MovementMap, {
+        map: {
+          scope: 'image_frame',
+          basis: 'hip_foot_midpoint',
+          sport: 'basketball',
+          actionId: 'free_throw',
+          cols: 2,
+          rows: 2,
+          grid: [
+            [0, 3],
+            [1, 0],
+          ],
+          samples: 4,
+          coverage: 1,
+          timeRange: [0, 1],
+          cameraMotion: 'static',
+          available: true,
+          aspect: 2,
+          note: 'Where the tracked athlete appeared in the camera frame.',
+          focus: {
+            basis: 'wrist',
+            label: 'Wrist path (release)',
+            landmark: 16,
+            grid: [
+              [1, 0],
+              [0, 2],
+            ],
+            samples: 3,
+          },
+        },
+      } as never)
+    },
+  },
+  {
+    id: 'components/analysis/ConversationHistorySidebar.tsx',
+    render: async () => {
+      const { default: ConversationHistorySidebar } =
+        await import('@/components/analysis/ConversationHistorySidebar')
+      return h(ConversationHistorySidebar, {
+        auth0Id: ORG,
+        currentJobId: 'job-1',
+        analyses: [
+          {
+            server_job_id: 'job-1',
+            display_name: 'Session A',
+            file_name: 'a.mp4',
+            requested_at: '2026-11-01T10:00:00Z',
+            complete: true,
+            stage_name: null,
+            sport: 'basketball',
+          },
+          {
+            server_job_id: 'job-2',
+            display_name: null,
+            file_name: 'b.mp4',
+            requested_at: '2026-11-02T10:00:00Z',
+            complete: false,
+            stage_name: 'analyzing',
+            sport: 'basketball',
+          },
+        ],
       } as never)
     },
   },
@@ -2105,6 +2212,14 @@ add(
     render: async () => {
       const { default: PlayerHub } = await import('@/components/player/PlayerHub')
       return h(PlayerHub)
+    },
+  },
+  {
+    id: 'components/player/PlayerSidebarNav.tsx',
+    // No props: reads `usePathname` (mocked to '/dashboard' above). One named link.
+    render: async () => {
+      const { default: PlayerSidebarNav } = await import('@/components/player/PlayerSidebarNav')
+      return h(PlayerSidebarNav)
     },
   },
 )

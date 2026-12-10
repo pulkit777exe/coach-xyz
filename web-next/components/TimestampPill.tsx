@@ -17,8 +17,9 @@ export function formatTimestampShort(seconds: number): string {
 }
 
 export function formatTimestampClock(seconds: number): string {
-  const mins = Math.floor(seconds / 60)
-  const secs = (seconds % 60).toFixed(1)
+  const tenths = Math.round(seconds * 10)
+  const mins = Math.floor(tenths / 600)
+  const secs = ((tenths % 600) / 10).toFixed(1)
   return `${mins}:${secs.padStart(4, '0')}`
 }
 

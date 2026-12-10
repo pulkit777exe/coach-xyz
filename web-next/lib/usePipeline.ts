@@ -8,6 +8,7 @@ import { toCoachAIError } from '@/lib/errors'
 import { startJobPolling, type JobPollingController } from '@/lib/jobPolling'
 import { mapEngineStateToPipeline } from '@/lib/pipelineState'
 import { useScanFlow } from '@/lib/useScanFlow'
+import type { ScanPhase } from '@/lib/useScanFlow'
 import type { PipelineState, ScanResult, JobStatus, UploadProgress } from '@/types'
 
 export interface PipelineActions {
@@ -65,6 +66,22 @@ export function capPipelineProgress(progress: number): number {
   return Math.min(progress, 99)
 }
 
+/**
+ * Resolve the public pipeline phase from the two writers:
+ * - `jobPhase` is set by the job lifecycle (poll/resume/retry/chat/reset).
+ * - `flowPhase` is set by the scan flow (upload/scan/select + scan errors).
+ *
+ * When a job phase exists it wins (the job lifecycle is authoritative).
+ * Otherwise the scan flow drives the phase; a scan-flow error surfaces as `error`.
+ */
+export function resolvePipelinePhase(
+  jobPhase: PipelineState | null,
+  flowPhase: ScanPhase,
+): PipelineState {
+  if (jobPhase !== null) return jobPhase
+  return flowPhase === 'error' ? 'error' : flowPhase
+}
+
 /** Single retry branch: re-kickoff vs revive-vs-reset. */
 export type RetryDecision = 'rekickoff' | 'revive' | 'reset'
 
@@ -95,6 +112,8 @@ export interface PipelineSnapshot {
   /** Displayed progress, always capped at 99 (see capPipelineProgress). */
   progress: number
   scanResult: ScanResult | null
+  angleScans: ScanResult[]
+  activeAngle: string
   job: { id: string | null; status: JobStatus | null }
   error: CoachAIError | null
 }
@@ -354,7 +373,7 @@ export function usePipeline(
   // Derived pipeline state: the poll loop owns analyzing/rendering/completed
   // (jobPhase set), otherwise the scan flow phase shows through. Scan errors
   // surface from the flow; job errors from the poll loop.
-  const pipelineState: PipelineState = jobPhase ?? (flow.phase === 'error' ? 'error' : flow.phase)
+  const pipelineState: PipelineState = resolvePipelinePhase(jobPhase, flow.phase)
   const errorStatus: CoachAIError | null = jobError ?? flow.errorStatus
 
   // Keep a ref of the derived state for the retry generation guard.
@@ -487,6 +506,8 @@ export function usePipeline(
       ? capPipelineProgress(jobStatus.progress)
       : (flow.uploadProgress?.percent ?? 0),
     scanResult: flow.scanResult,
+    angleScans: flow.angleScans,
+    activeAngle: flow.activeAngle,
     job: { id: jobId, status: jobStatus },
     error: errorStatus,
   }
@@ -532,14 +553,14 @@ export function usePipeline(
   )
 
   return {
-    pipelineState,
-    scanResult: flow.scanResult,
-    angleScans: flow.angleScans,
-    activeAngle: flow.activeAngle,
+    pipelineState: snapshot.phase,
+    scanResult: snapshot.scanResult,
+    angleScans: snapshot.angleScans,
+    activeAngle: snapshot.activeAngle,
     selectedPlayerIndex: flow.selectedPlayerIndex,
-    jobId,
-    jobStatus,
-    errorStatus,
+    jobId: snapshot.job.id,
+    jobStatus: snapshot.job.status,
+    errorStatus: snapshot.error,
     uploadProgress: flow.uploadProgress,
     handleFileSelected,
     handlePlayerSelected: flow.handlePlayerSelected,

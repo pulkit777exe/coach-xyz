@@ -1,4 +1,4 @@
-import { connection } from 'next/server'
+import { unstable_noStore as noStore } from 'next/cache'
 import { redirect } from 'next/navigation'
 
 import { getSession } from '@/lib/session'
@@ -8,17 +8,22 @@ export type PageGate = 'org' | 'player' | 'public'
 
 type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>
 
+/** Resolved context for `gate: 'org'` — org id + org role, plus the session. */
 export type OrgShellCtx = {
   session: Session
+  /** Org id to scope every fetcher against. Never `session.user.sub`. */
   auth0Id: string
   role: OrgRole
 }
 
+/** Resolved context for `gate: 'player'` — profile role, plus the session. */
 export type PlayerShellCtx = {
   session: Session
+  /** Profile role (`null` when the lookup fails, exactly as before). */
   role: 'coach' | 'player' | null
 }
 
+/** Resolved context for `gate: 'public'` — no session, no org. */
 export type PublicShellCtx = {
   session: null
 }
@@ -29,27 +34,17 @@ export type GateCtx<G extends PageGate> = G extends 'org'
     ? PlayerShellCtx
     : PublicShellCtx
 
-export async function loadPage<
-  G extends PageGate,
-  F extends Record<string, (ctx: GateCtx<G>) => Promise<unknown>> = Record<
-    string,
-    (ctx: GateCtx<G>) => Promise<unknown>
-  >,
->(
-  gate: G,
-  fetchers: F = {} as F,
-  fallback?: { [K in keyof F]?: unknown },
-): Promise<GateCtx<G> & { data: { [K in keyof F]: Awaited<ReturnType<F[K]>> } }> {
-  let ctx: OrgShellCtx | PlayerShellCtx | PublicShellCtx
+async function resolveGate<G extends PageGate>(gate: G): Promise<GateCtx<G>> {
+  noStore()
 
   if (gate === 'org') {
-    await connection()
     const session = await getSession()
     if (!session) redirect('/auth/login')
     const { auth0Id, role } = await getOrgContext()
-    ctx = { session, auth0Id, role }
-  } else if (gate === 'player') {
-    await connection()
+    return { session, auth0Id, role } as GateCtx<G>
+  }
+
+  if (gate === 'player') {
     const session = await getSession()
     if (!session) redirect('/auth/login')
 
@@ -61,30 +56,58 @@ export async function loadPage<
       console.error('Failed to resolve player role:', error)
     }
 
+    // The other half of the face decision (see app/player/page.tsx,
+    // lib/appFace.ts): account-`coach` viewers belong on the dashboard.
+    // Deliberately stays on the account field — the dashboard layout uses the
+    // full appFace() rule in the opposite direction, so the two redirects can
+    // never both fire for the same request. Do not replace with a different rule.
     if (role === 'coach') redirect('/dashboard')
-    ctx = { session, role }
-  } else {
-    await connection()
-    ctx = { session: null }
+    return { session, role } as GateCtx<G>
   }
 
-  const keys = Object.keys(fetchers)
-  const values = await Promise.all(
-    keys.map((key) => {
-      const promise = (fetchers[key] as (ctx: unknown) => Promise<unknown>)(ctx)
+  return { session: null } as GateCtx<G>
+}
+
+type FetchersFor<G extends PageGate> = Record<string, (ctx: GateCtx<G>) => Promise<unknown>>
+type FallbackFor<F extends FetchersFor<PageGate>> = Partial<{
+  [K in keyof F]: Awaited<ReturnType<F[K]>>
+}>
+type DataFor<F extends FetchersFor<PageGate>> = { [K in keyof F]: Awaited<ReturnType<F[K]>> }
+
+/**
+ * Route data loader: gate the request, then (optionally) run a route-local
+ * fetcher map in parallel. Fetchers receive the resolved gate context and are
+ * fanned out with Promise.all. Pass `fallback` entries for per-fetcher
+ * resilience (rejection resolves to the fallback); omit them to let rejections
+ * throw.
+ */
+export async function loadPage<G extends PageGate>(gate: G): Promise<GateCtx<G>>
+export async function loadPage<G extends PageGate, F extends FetchersFor<G>>(
+  gate: G,
+  fetchers: F,
+  fallback?: FallbackFor<F>,
+): Promise<GateCtx<G> & { data: DataFor<F> }>
+export async function loadPage<G extends PageGate, F extends FetchersFor<G>>(
+  gate: G,
+  fetchers?: F,
+  fallback?: FallbackFor<F>,
+): Promise<GateCtx<G> | (GateCtx<G> & { data: DataFor<F> })> {
+  const ctx = await resolveGate(gate)
+
+  if (!fetchers) return ctx
+
+  const keys = Object.keys(fetchers) as (keyof F & string)[]
+  const entries = await Promise.all(
+    keys.map(async (key) => {
+      const promise = fetchers[key](ctx)
       if (fallback && Object.prototype.hasOwnProperty.call(fallback, key)) {
-        const fb = (fallback as Record<string, unknown>)[key]
-        return promise.catch(() => fb)
+        const fb = fallback[key]
+        return [key, await promise.catch(() => fb)] as const
       }
-      return promise
+      return [key, await promise] as const
     }),
   )
-  const data: Record<string, unknown> = {}
-  keys.forEach((key, i) => {
-    data[key] = values[i]
-  })
 
-  return { ...ctx, data } as unknown as GateCtx<G> & {
-    data: { [K in keyof F]: Awaited<ReturnType<F[K]>> }
-  }
+  const data = Object.fromEntries(entries) as DataFor<F>
+  return { ...ctx, data }
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import TimestampPill, { formatTimestampClock } from '@/components/TimestampPill'
+import { formatDateTimeShort } from '@/lib/date'
 import type { ChatMessage } from '@/types'
 
 interface ChatMessageBubbleProps {
@@ -53,6 +54,17 @@ export function ChatMessageBubble({ message, onSeekTo }: ChatMessageBubbleProps)
             ))}
           </div>
         )}
+        <div
+          className={`mt-2 text-label leading-4 ${isUser ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}
+        >
+          {formatDateTimeShort(
+            typeof message.created_at === 'number'
+              ? new Date(
+                  message.created_at < 1e12 ? message.created_at * 1000 : message.created_at,
+                ).toISOString()
+              : message.created_at,
+          )}
+        </div>
       </div>
     </div>
   )

@@ -29,6 +29,9 @@ export type DashboardAnalysis = {
   requested_at: string
   completed_at: string | null
   student_id: string | null
+  video_key?: string | null
+  reanalyzed_from_job_id?: string | null
+  analysis_kind?: string | null
 }
 
 export type DashboardStats = {
@@ -39,15 +42,29 @@ export type DashboardStats = {
   total_downloads: number
 }
 
+export type DashboardAnalysesOpts = {
+  unlinked?: boolean
+  q?: string
+  status?: 'complete' | 'failed' | 'active'
+  sport?: string
+  dateFrom?: string
+  dateTo?: string
+}
+
 export async function getDashboardAnalyses(
   auth0Id: string,
   limit = 20,
   offset = 0,
-  opts: { unlinked?: boolean } = {},
-): Promise<{ analyses: DashboardAnalysis[] }> {
+  opts: DashboardAnalysesOpts = {},
+): Promise<{ analyses: DashboardAnalysis[]; total?: number }> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
   if (opts.unlinked) params.set('unlinked', '1')
-  return queryJson<{ analyses: DashboardAnalysis[] }>(
+  if (opts.q) params.set('q', opts.q)
+  if (opts.status) params.set('status', opts.status)
+  if (opts.sport) params.set('sport', opts.sport)
+  if (opts.dateFrom) params.set('dateFrom', opts.dateFrom)
+  if (opts.dateTo) params.set('dateTo', opts.dateTo)
+  return queryJson<{ analyses: DashboardAnalysis[]; total?: number }>(
     authUserUrl(auth0Id, `/analyses?${params.toString()}`),
   )
 }
@@ -178,5 +195,15 @@ export const renameAnalysis = async (
     authUserUrl(auth0Id, `/analyses/${encodeURIComponent(jobId)}`),
     'PATCH',
     { display_name: displayName },
+  )
+}
+
+export const reanalyzeAnalysis = async (
+  auth0Id: string,
+  jobId: string,
+): Promise<{ job_id: string; reanalyzed_from_job_id: string }> => {
+  return mutateJson<{ job_id: string; reanalyzed_from_job_id: string }>(
+    authUserUrl(auth0Id, `/analyses/${encodeURIComponent(jobId)}/reanalyze`),
+    'POST',
   )
 }

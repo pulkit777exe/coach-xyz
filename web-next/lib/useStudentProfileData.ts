@@ -1,11 +1,11 @@
 // ── Student profile data ─────────────────────────────────────────────────────
 // One home for StudentProfile's server-data states + loaders: the trends +
 // roster fan-out effect, the series/attendance refresh pair, comparison
-// loading, metric save, analysis link/unlink, and report deletion. Dialogs,
-// forms, selection, and chart memos stay in the component; toasts stay at
-// the call sites (they are UI feedback, not data).
+// loading, metric save/delete, analysis link/unlink, and report deletion.
+// Dialogs, forms, selection, and chart memos stay in the component; toasts
+// stay at the call sites (they are UI feedback, not data).
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import type { DashboardAnalysis } from './library'
 import { linkAnalysisToStudent } from './org/email'
@@ -13,7 +13,7 @@ import { orgAddPerformanceMetric, orgStudentPerformance } from './org/student'
 import { orgAttendanceSummary } from './org/attendance'
 import { orgCompareStudents, orgStudentTrends, orgStudents } from './org/students'
 import { orgDeleteReport } from './org/reports'
-import { orgUpdatePerformanceMetric } from './org/performance'
+import { orgDeletePerformanceMetric, orgUpdatePerformanceMetric } from './org/performance'
 import {
   type AttendanceSummary,
   type ComparisonStudent,
@@ -149,11 +149,27 @@ export function useStudentProfileData(opts: {
     [auth0Id],
   )
 
+  /** Delete a manual metric, then refresh. Throws with message. */
+  const deleteMetric = useCallback(
+    async (id: string): Promise<void> => {
+      await orgDeletePerformanceMetric(auth0Id, id)
+      await refresh()
+    },
+    [auth0Id, refresh],
+  )
+
+  const { linked, unlinked } = useMemo(
+    () => partitionAnalyses(analyses, studentId),
+    [analyses, studentId],
+  )
+
   return {
     series,
     attendance,
     reports,
     analyses,
+    linked,
+    unlinked,
     trends,
     roster,
     compareIds,
@@ -163,6 +179,7 @@ export function useStudentProfileData(opts: {
     toggleCompare,
     loadComparison,
     saveMetric,
+    deleteMetric,
     setAnalysisLink,
     deleteReport,
   }

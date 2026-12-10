@@ -152,6 +152,7 @@ export async function* streamJson<T>(
     transport?: Transport
     failureCode?: StreamFailureCode
     failureMessage?: string
+    idleMs?: number
   } = {},
 ): AsyncGenerator<T> {
   const t = opts.transport ?? defaultTransport()
@@ -168,6 +169,10 @@ export async function* streamJson<T>(
       },
     })
   } catch (err) {
+    const signal = init.signal instanceof AbortSignal ? init.signal : undefined
+    if (err instanceof DOMException && err.name === 'AbortError' && signal?.aborted) {
+      throw err
+    }
     throw mapFetchRejection(err)
   }
 
@@ -176,7 +181,18 @@ export async function* streamJson<T>(
     throw streamFailureError(failureCode, failureMessage, errBody)
   }
 
-  yield* parseEventStream<T>(res)
+  const signal = init.signal instanceof AbortSignal ? init.signal : undefined
+  try {
+    yield* parseEventStream<T>(res, { idleMs: opts.idleMs, signal })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError' && signal?.aborted) {
+      throw err // user-initiated cancellation; preserve for isAbortError callers
+    }
+    if (err instanceof DOMException && (err.name === 'AbortError' || err.name === 'TimeoutError')) {
+      throw mapFetchRejection(err)
+    }
+    throw err
+  }
 }
 
 export type XhrUploadOptions = {
@@ -186,6 +202,7 @@ export type XhrUploadOptions = {
   formFields?: Record<string, string>
   headers?: Record<string, string>
   onProgress?: (progress: UploadProgress) => void
+  signal?: AbortSignal
   transport?: Transport
 }
 
@@ -202,11 +219,24 @@ export function uploadXhr<T>(opts: XhrUploadOptions): Promise<T> {
     formFields = {},
     headers = {},
     onProgress,
+    signal,
     transport,
   } = opts
   const t = transport ?? defaultTransport()
   return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(timeoutError())
+      return
+    }
     const xhr = t.xhrFactory()
+    const onAbort = () => {
+      try {
+        xhr.abort()
+      } catch {
+        // ignore
+      }
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
     xhr.open('POST', url)
     xhr.setRequestHeader('x-request-id', t.randomId())
     for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value)
@@ -218,16 +248,19 @@ export function uploadXhr<T>(opts: XhrUploadOptions): Promise<T> {
     })
 
     xhr.addEventListener('load', () => {
+      signal?.removeEventListener('abort', onAbort)
       const parsed = parseXhrJson<T>(xhr.status, xhr.responseText)
       if (parsed.ok) resolve(parsed.value)
       else reject(parsed.error)
     })
 
     xhr.addEventListener('error', () => {
+      signal?.removeEventListener('abort', onAbort)
       reject(networkError())
     })
 
     xhr.addEventListener('abort', () => {
+      signal?.removeEventListener('abort', onAbort)
       reject(timeoutError())
     })
 
@@ -245,10 +278,23 @@ export function postPresigned(
   fields: Record<string, string>,
   onProgress: (progress: UploadProgress) => void,
   transport?: Transport,
+  signal?: AbortSignal,
 ): Promise<void> {
   const t = transport ?? defaultTransport()
   return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(timeoutError())
+      return
+    }
     const xhr = t.xhrFactory()
+    const onAbort = () => {
+      try {
+        xhr.abort()
+      } catch {
+        // ignore
+      }
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
     xhr.open('POST', url)
     xhr.upload.addEventListener('progress', (e) => {
       if (e.lengthComputable) {
@@ -256,13 +302,16 @@ export function postPresigned(
       }
     })
     xhr.addEventListener('load', () => {
+      signal?.removeEventListener('abort', onAbort)
       if (xhr.status >= 200 && xhr.status < 300) resolve()
       else reject(uploadFailedError())
     })
     xhr.addEventListener('error', () => {
+      signal?.removeEventListener('abort', onAbort)
       reject(storageNetworkError())
     })
     xhr.addEventListener('abort', () => {
+      signal?.removeEventListener('abort', onAbort)
       reject(timeoutError())
     })
     const formData = new FormData()

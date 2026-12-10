@@ -263,7 +263,9 @@ export function parseXhrJson<T>(
  * handler and `toCoachAIError` produce — so both transports have abort parity.
  */
 export function mapFetchRejection(err: unknown): DataError {
-  if (err instanceof DOMException && err.name === 'AbortError') return timeoutError()
+  if (err instanceof DOMException && (err.name === 'AbortError' || err.name === 'TimeoutError')) {
+    return timeoutError()
+  }
   return networkError()
 }
 

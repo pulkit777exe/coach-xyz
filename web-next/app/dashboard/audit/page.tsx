@@ -1,12 +1,10 @@
 import type { Metadata } from 'next'
-import { getSession } from '@/lib/session'
-import { redirect } from 'next/navigation'
-import { getOrgContext, orgAuditLogs } from '@/lib/serverData'
+import { loadPage } from '../_shell'
+import { orgAuditLogs } from '@/lib/serverData'
 import AccessDenied from '@/components/AccessDenied'
 import AuditClient from '@/components/org/AuditClient'
 import PageHeader from '@/components/org/PageHeader'
 import { AUDIT_NAV_ROLES } from '@/lib/nav'
-import { unstable_noStore as noStore } from 'next/cache'
 
 export const metadata: Metadata = {
   title: 'Audit Log | CoachXYZ',
@@ -14,10 +12,7 @@ export const metadata: Metadata = {
 }
 
 export default async function AuditPage() {
-  noStore()
-  const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
-  if (!session) redirect('/auth/login')
-  const { auth0Id, role } = orgCtx
+  const { auth0Id, role } = await loadPage('org')
   if (!AUDIT_NAV_ROLES.includes(role)) {
     return <AccessDenied page="Audit Log" allowedRoles={AUDIT_NAV_ROLES} />
   }

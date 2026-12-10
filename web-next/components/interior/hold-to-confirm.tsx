@@ -4,7 +4,7 @@ import { useId, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 interface HoldToConfirmProps {
-  onConfirm: () => void
+  onConfirm: () => void | Promise<void>
   confirmLabel: string
   children: React.ReactNode
   className?: string
@@ -35,7 +35,9 @@ export function HoldToConfirm({
     timer.current = setTimeout(() => {
       setArmed(false)
       timer.current = null
-      onConfirm()
+      void Promise.resolve(onConfirm()).catch((err) => {
+        console.error('HoldToConfirm action failed', err)
+      })
     }, holdMs)
   }
 

@@ -26,7 +26,7 @@ export default async function LoginPage() {
         </div>
         <h1 className="mt-6 text-[24px] font-bold tracking-[-0.01em]">Welcome back</h1>
         <p className="mt-1.5 text-body leading-5 text-muted-foreground">
-          Log in with your team account. We use secure Auth0.
+          Log in to your coaching workspace.
         </p>
         <div className="mt-6">
           <Button
@@ -34,7 +34,7 @@ export default async function LoginPage() {
             render={<a href="/auth/login?returnTo=/dashboard" />}
             className="h-10 w-full rounded-[6px] bg-primary text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
           >
-            Continue with Auth0
+            Log in
           </Button>
           {/* hairline "or" divider */}
           <div className="my-4 flex items-center gap-3 text-caption leading-4 text-muted-foreground">

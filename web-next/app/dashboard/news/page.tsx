@@ -8,6 +8,7 @@ import { getSession } from '@/lib/session'
 import {
   NEWS_SPORT_LABEL,
   NEWS_SPORTS,
+  enabledNewsFeeds,
   fetchNews,
   formatNewsTime,
   normalizeNewsSport,
@@ -63,7 +64,7 @@ function StoryImage({ article, hero = false }: { article: NewsArticle; hero?: bo
 function SourceLine({ article }: { article: NewsArticle }) {
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted-foreground">
-      <span className="font-medium text-foreground">{article.source}</span>
+      <span className="font-medium text-foreground">{article.attribution}</span>
       <span aria-hidden="true">·</span>
       <span>{formatNewsTime(article.publishedAt)}</span>
       <span aria-hidden="true">·</span>
@@ -99,8 +100,10 @@ export default async function NewsPage({
   if (!session) redirect('/auth/login')
 
   const sport = normalizeNewsSport(params.sport)
-  const { articles, failures } = await fetchNews(sport)
+  const { articles, failures, sources } = await fetchNews(sport)
   const [hero, ...rest] = articles
+  const hasAnyClearedSource = enabledNewsFeeds().length > 0
+  const hasSportSource = sources.length > 0
 
   return (
     <div className="mx-auto max-w-[1200px] px-6 py-6 lg:px-8">
@@ -114,8 +117,8 @@ export default async function NewsPage({
               Newsroom
             </h1>
             <p className="mt-1 max-w-2xl text-body text-muted-foreground">
-              Sport headlines from public RSS feeds, each with a training angle generated from the
-              headline. Links open the publisher&apos;s story.
+              Headlines from publishers whose terms allow commercial display, each with a training
+              angle generated from the headline. Links open the publisher&apos;s story.
             </p>
           </div>
         </div>
@@ -143,17 +146,30 @@ export default async function NewsPage({
 
       {!hero && (
         <div className="mt-6 rounded-[6px] border border-border bg-card p-8 text-center">
-          <p className="text-body font-medium text-foreground">No stories came back.</p>
+          <p className="text-body font-medium text-foreground">
+            {hasSportSource
+              ? 'No stories came back.'
+              : hasAnyClearedSource
+                ? 'No cleared source for this sport yet.'
+                : 'Newsroom is paused for a licence review.'}
+          </p>
           <p className="mt-1 text-meta text-muted-foreground">
-            The public feeds may be rate-limiting or temporarily unavailable. Try another sport tab
-            or come back in a few minutes.
+            {hasSportSource
+              ? 'The publisher feed may be rate-limiting or temporarily unavailable. Try another sport tab or come back in a few minutes.'
+              : hasAnyClearedSource
+                ? 'We only show sources whose terms allow commercial display. Cricket and tennis will return when a publisher clears them.'
+                : 'We are re-checking publisher terms before showing headlines. Existing analyses and every other dashboard page are unaffected.'}
           </p>
         </div>
       )}
 
       {hero && (
-        <article className="mt-6 grid gap-5 rounded-[6px] border border-border bg-card p-5 md:grid-cols-2 md:p-6">
-          <StoryImage article={hero} hero />
+        <article
+          className={`mt-6 grid gap-5 rounded-[6px] border border-border bg-card p-5 md:p-6 ${
+            hero.imageUrl ? 'md:grid-cols-2' : ''
+          }`}
+        >
+          {hero.imageUrl ? <StoryImage article={hero} hero /> : null}
           <div className="min-w-0">
             <p className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
               Lead story
@@ -196,7 +212,7 @@ export default async function NewsPage({
                 key={article.id}
                 className="flex flex-col rounded-[6px] border border-border bg-card p-4"
               >
-                <StoryImage article={article} />
+                {article.imageUrl ? <StoryImage article={article} /> : null}
                 <div className="mt-3 flex flex-1 flex-col">
                   <h3 className="text-body font-semibold leading-[1.45] text-foreground">
                     <StoryLink article={article} />
@@ -228,9 +244,30 @@ export default async function NewsPage({
       )}
 
       <footer className="mt-8 border-t border-border pt-4 text-label leading-[1.55] text-muted-foreground">
-        Headlines, summaries and images belong to the publishers and open on their sites.
-        Coach&apos;s angle is generated locally from the headline only — it is a training prompt,
-        not a summary of the article.
+        <p>
+          Only publisher feeds whose terms allow commercial display are shown. Headlines remain the
+          publishers&apos; and open on their sites. Coach&apos;s angle is generated locally from the
+          headline only — it is a training prompt, not a summary of the article.
+        </p>
+        {sources.length > 0 && (
+          <p className="mt-2">
+            Sources:{' '}
+            {sources.map((source, index) => (
+              <span key={source.id}>
+                {index > 0 ? ', ' : ''}
+                <a
+                  href={source.licenseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={source.licenseNote}
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  {source.name}
+                </a>
+              </span>
+            ))}
+          </p>
+        )}
       </footer>
     </div>
   )

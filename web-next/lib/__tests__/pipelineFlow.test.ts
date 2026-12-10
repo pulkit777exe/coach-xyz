@@ -9,6 +9,7 @@ import {
   PIPELINE_POLL,
   capPipelineProgress,
   decideRetryAction,
+  resolvePipelinePhase,
   shouldApplyRekickoff,
 } from '../usePipeline'
 import { startJobPolling } from '../jobPolling'
@@ -65,6 +66,31 @@ describe('capPipelineProgress (single 99-cap)', () => {
     expect(capPipelineProgress(99)).toBe(99)
     expect(capPipelineProgress(100)).toBe(99)
     expect(capPipelineProgress(150)).toBe(99)
+  })
+})
+
+describe('resolvePipelinePhase (single phase source)', () => {
+  it('job phase wins when the job lifecycle owns the phase', () => {
+    expect(resolvePipelinePhase('analyzing', 'selecting')).toBe('analyzing')
+    expect(resolvePipelinePhase('rendering', 'analyzing')).toBe('rendering')
+    expect(resolvePipelinePhase('completed', 'analyzing')).toBe('completed')
+    expect(resolvePipelinePhase('chatting', 'analyzing')).toBe('chatting')
+  })
+
+  it('falls back to the scan-flow phase when no job phase is set', () => {
+    expect(resolvePipelinePhase(null, 'idle')).toBe('idle')
+    expect(resolvePipelinePhase(null, 'uploading')).toBe('uploading')
+    expect(resolvePipelinePhase(null, 'scanning')).toBe('scanning')
+    expect(resolvePipelinePhase(null, 'selecting')).toBe('selecting')
+    expect(resolvePipelinePhase(null, 'analyzing')).toBe('analyzing')
+  })
+
+  it('surfaces scan-flow errors as the pipeline error phase', () => {
+    expect(resolvePipelinePhase(null, 'error')).toBe('error')
+  })
+
+  it('prefers an explicit job error phase over a scan-flow phase', () => {
+    expect(resolvePipelinePhase('error', 'selecting')).toBe('error')
   })
 })
 

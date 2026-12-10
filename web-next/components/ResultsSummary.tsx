@@ -7,17 +7,20 @@ import { useReducedMotion } from 'motion/react'
 import { Button } from '@/components/9ui/ui/button'
 import { useAuthorizedMediaUrl } from '@/lib/useAuthorizedMediaUrl'
 import FindingsTimeline from '@/components/FindingsTimeline'
+import AnalysisClip, { type AnalysisClipHandle } from '@/components/analysis/AnalysisClip'
+import AnalysisQuality from '@/components/analysis/AnalysisQuality'
+import DrillCards from '@/components/analysis/DrillCards'
 import ProStatsPanel from '@/components/analysis/ProStatsPanel'
 import TimestampPill from '@/components/TimestampPill'
 import type { JobStatus } from '@/types'
 import { SPORT_EMOJI } from '@/lib/sports'
-import { summaryNumber } from '@/lib/analysis'
+import { readAnalysisSummary } from '@/lib/analysisSummary'
+import { formatFailureNoteSummary, formatProvenanceSummary } from '@/lib/analysisSummaryCompat'
 import {
   eventStateBadgeLabel,
-  formatConfidencePercent,
   formatCoveragePercent,
   formatFormScore,
-  getEventDetectionCounts,
+  formatMetric,
 } from '@/lib/analysisDisplay'
 
 if (typeof window !== 'undefined') {
@@ -29,11 +32,6 @@ interface ResultsSummaryProps {
   jobId: string
   onReset: () => void
   onStartChat?: () => void
-}
-
-function formatMetric(value: number, unit: string): string {
-  const rounded = Math.abs(value) >= 10 ? value.toFixed(0) : value.toFixed(1)
-  return `${rounded}${unit}`
 }
 
 function trimScore(value: number): string {
@@ -48,6 +46,7 @@ export default function ResultsSummary({
   onStartChat,
 }: ResultsSummaryProps) {
   const summary = status.summary
+  const clipRef = useRef<AnalysisClipHandle>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const reducedMotion = useReducedMotion()
   const downloadUrl = useAuthorizedMediaUrl(jobId)
@@ -87,70 +86,35 @@ export default function ResultsSummary({
     )
   }
 
-  const formScore = summaryNumber(summary, 'form_score')
+  const view = readAnalysisSummary(summary)
+  const formScore = view.formScore
   const scorePercent = formScore !== null ? Math.min(100, Math.max(0, formScore * 10)) : null
   // The composite is experimental. There is deliberately no fallback label: an
   // unavailable score must read as unavailable, never as "Good".
-  const rating = summary.overall_rating
-  const composite = summary.composite
-  const compositeCoverage = composite?.coverage
-  const sport = summary.sport || 'General'
-  const sessionMetrics = Array.isArray(summary.session_metrics) ? summary.session_metrics : []
-  const eventCounts = getEventDetectionCounts({ summary_json: summary })
+  const rating = view.overallRating
+  const composite = view.composite
+  const compositeCoverage = composite?.coverage ?? null
+  const sport = view.sport || 'General'
+  const sessionMetrics = view.sessionMetrics
+  const eventCounts = view.eventCounts
   const confirmedEvents = eventCounts.confirmed
   const candidateEvents = eventCounts.candidate
   const uncertainEvents = eventCounts.uncertain
-  const focusAreas = Array.isArray(summary.top_tips) ? summary.top_tips.filter(Boolean) : []
-  const strengths = Array.isArray(summary.strengths) ? summary.strengths.filter(Boolean) : []
-  const narrative = typeof summary.summary === 'string' ? summary.summary.trim() : ''
-  const angle = typeof summary.angle === 'string' ? summary.angle : null
-  const angleSource = typeof summary.angle_source === 'string' ? summary.angle_source : null
-  const scopeNote = typeof summary.scope_note === 'string' ? summary.scope_note : null
-  const recommendedAngles = Array.isArray(summary.recommended_angles)
-    ? summary.recommended_angles
-        .map((a) => {
-          const label =
-            typeof a?.label === 'string' ? a.label : typeof a?.id === 'string' ? a.id : null
-          const description = typeof a?.description === 'string' ? a.description : null
-          if (!label && !description) return null
-          return description ? `${label ?? 'Angle'} — ${description}` : (label as string)
-        })
-        .filter((x): x is string => Boolean(x))
-    : []
-  const provenance = summary.provenance
-  const provenanceNote = [
-    provenance?.engine ? `engine ${provenance.engine}` : null,
-    provenance?.analyzed_at ? `analyzed ${provenance.analyzed_at}` : null,
-    provenance?.sport_pack_version != null ? `pack v${provenance.sport_pack_version}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-  const needsReview = Boolean(summary.needs_review || summary.quality?.needs_review)
-  const qualityIssues = Array.isArray(summary.quality?.issues) ? summary.quality?.issues : []
-  const failures = Array.isArray(summary.failures) ? summary.failures : []
-  const failureNotes = failures
-    .map((f) => {
-      const detail = f?.detail as Record<string, unknown> | null | undefined
-      const unseen = Array.isArray(detail?.unseen_candidates)
-        ? (detail?.unseen_candidates as unknown[]).length
-        : null
-      const code = typeof f.code === 'string' ? f.code : null
-      const stage = typeof f.stage === 'string' ? f.stage : null
-      const retryable =
-        typeof f.retryable === 'boolean' ? (f.retryable ? 'retryable' : 'not retryable') : null
-      let message = typeof f.message === 'string' && f.message ? f.message : ''
-      if (f.code === 'F07_MISSED_CANDIDATE' && unseen) {
-        message = `${unseen} candidate moment${unseen === 1 ? '' : 's'} not shown for model review${message ? ` — ${message}` : ''}`
-      }
-      const core = message || code || ''
-      const prefix = [code, stage].filter(Boolean).join(' · ')
-      return [prefix && core && prefix !== core ? `${prefix}: ${core}` : core, retryable]
-        .filter(Boolean)
-        .join(' · ')
-    })
-    .filter(Boolean)
-  const shotEvents = Array.isArray(summary.shot_events) ? summary.shot_events : []
-  const findings = Array.isArray(summary.findings) ? summary.findings : []
+  const focusAreas = view.focusAreas
+  const strengths = view.strengths
+  const narrative = view.narrative
+  const angle = view.angle
+  const angleSource = view.angleSource
+  const scopeNote = view.scopeNote
+  const recommendedAngles = view.recommendedAngles
+  const provenanceNote = formatProvenanceSummary(view.provenance)
+  const needsReview = view.needsReview
+  const failureNotes = view.failures.map(formatFailureNoteSummary).filter(Boolean)
+  const shotEvents = view.shotEvents
+  const findings = view.findings
+  const onSeek = status.video_ready
+    ? (seconds: number) => clipRef.current?.seekTo(seconds)
+    : undefined
 
   const scoreTone =
     formScore === null
@@ -215,83 +179,40 @@ export default function ResultsSummary({
         </div>
 
         {narrative ? (
-          <div className="gsap-item rounded-[6px] border border-border bg-card p-6">
-            <h2 className="text-lead font-semibold tracking-[-0.01em] text-foreground mb-2">
-              Session summary
-            </h2>
+          <section className="gsap-item rounded-lg border border-border bg-card p-6">
+            <h2 className="mb-2 text-lead font-semibold text-foreground">Clip overview</h2>
             <p className="text-body leading-[1.7] text-foreground">{narrative}</p>
-            {scopeNote ? (
-              <p className="mt-3 text-meta text-muted-foreground">Scope: {scopeNote}</p>
-            ) : null}
-            {angle ? (
-              <p className="mt-2 text-meta text-muted-foreground">
-                Angle: {angle}
-                {angleSource ? ` (${angleSource})` : ''}
-              </p>
-            ) : null}
-            {recommendedAngles.length > 0 ? (
-              <p className="mt-2 text-meta text-muted-foreground">
-                Recommended angles: {recommendedAngles.join(' · ')}
-              </p>
-            ) : null}
-            {qualityIssues.length > 0 && (
-              <p className="mt-3 text-meta text-muted-foreground">
-                Quality notes: {qualityIssues.join('; ')}
-              </p>
-            )}
-            {failureNotes.length > 0 && (
-              <div className="mt-2 space-y-1">
-                {failureNotes.slice(0, 3).map((note, i) => (
-                  <p key={i} className="text-meta text-muted-foreground">
-                    {note}
-                  </p>
-                ))}
-              </div>
-            )}
-            {provenanceNote ? (
-              <p className="mt-2 text-meta text-muted-foreground">Provenance: {provenanceNote}</p>
-            ) : null}
-          </div>
-        ) : qualityIssues.length > 0 ||
-          failureNotes.length > 0 ||
-          scopeNote ||
-          angle ||
-          recommendedAngles.length > 0 ? (
-          <div className="gsap-item rounded-[6px] border border-border bg-card p-6 space-y-1">
-            {scopeNote ? (
-              <p className="text-meta text-muted-foreground">Scope: {scopeNote}</p>
-            ) : null}
-            {angle ? (
-              <p className="text-meta text-muted-foreground">
-                Angle: {angle}
-                {angleSource ? ` (${angleSource})` : ''}
-              </p>
-            ) : null}
-            {recommendedAngles.length > 0 ? (
-              <p className="text-meta text-muted-foreground">
-                Recommended angles: {recommendedAngles.join(' · ')}
-              </p>
-            ) : null}
-            {qualityIssues.length > 0 && (
-              <p className="text-meta text-muted-foreground">
-                Quality notes: {qualityIssues.join('; ')}
-              </p>
-            )}
-            {failureNotes.length > 0 && (
-              <div
-                className={`${qualityIssues.length > 0 || scopeNote || angle || recommendedAngles.length > 0 ? 'mt-1 ' : ''}space-y-1`}
-              >
-                {failureNotes.slice(0, 3).map((note, i) => (
-                  <p key={i} className="text-meta text-muted-foreground">
-                    {note}
-                  </p>
-                ))}
-              </div>
-            )}
-            {provenanceNote ? (
-              <p className="text-meta text-muted-foreground">Provenance: {provenanceNote}</p>
-            ) : null}
-          </div>
+          </section>
+        ) : null}
+
+        <AnalysisQuality view={view} />
+
+        {status.video_ready ? (
+          <AnalysisClip ref={clipRef} jobId={jobId} shotEvents={shotEvents} />
+        ) : null}
+
+        {scopeNote || angle || provenanceNote || failureNotes.length > 0 ? (
+          <details className="gsap-item rounded-lg border border-border bg-card px-6">
+            <summary className="cursor-pointer rounded-sm py-3 text-body font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+              Analysis method and limitations
+            </summary>
+            <div className="space-y-2 border-t border-border py-3 text-meta text-muted-foreground">
+              {scopeNote ? <p>{scopeNote}</p> : null}
+              {angle ? (
+                <p>
+                  Camera angle · {angle}
+                  {angleSource ? ` (${angleSource})` : ''}
+                </p>
+              ) : null}
+              {recommendedAngles.length > 0 ? (
+                <p>Recommended views · {recommendedAngles.join(' · ')}</p>
+              ) : null}
+              {failureNotes.map((note, i) => (
+                <p key={i}>{note}</p>
+              ))}
+              {provenanceNote ? <p>{provenanceNote}</p> : null}
+            </div>
+          </details>
         ) : null}
 
         {/* Main Grid: Score Card + Key Insights */}
@@ -314,27 +235,18 @@ export default function ResultsSummary({
               <p className="mt-2 text-meta text-muted-foreground">
                 {formScore !== null
                   ? `Weighted ideal-range composite across ${formatCoveragePercent(compositeCoverage)} measured coverage${
-                      typeof composite?.scored_events === 'number' &&
-                      typeof composite?.considered_events === 'number'
-                        ? ` (${composite.scored_events} scored / ${composite.considered_events} considered events)`
+                      composite?.scoredEvents !== null &&
+                      composite?.scoredEvents !== undefined &&
+                      composite?.consideredEvents !== null &&
+                      composite?.consideredEvents !== undefined
+                        ? ` (${composite.scoredEvents} scored / ${composite.consideredEvents} considered events)`
                         : ''
                     }.`
                   : 'Not available — too few criteria could be measured from this camera angle.'}
               </p>
-              {typeof summary.confidence === 'number' && (
-                <p className="mt-2 text-meta text-muted-foreground">
-                  {summary.confidence_kind === 'tracking' || summary.confidence_kind === 'pose'
-                    ? 'Tracking confidence'
-                    : 'Event confidence'}{' '}
-                  {formatConfidencePercent(summary.confidence)}
-                  {typeof summary.pose_confidence === 'number' &&
-                  summary.confidence_kind !== 'tracking' &&
-                  summary.confidence_kind !== 'pose' &&
-                  Math.abs(summary.pose_confidence - summary.confidence) > 0.01
-                    ? ` · pose ${formatConfidencePercent(summary.pose_confidence)}`
-                    : ''}
-                </p>
-              )}
+              {view.confidenceDetail ? (
+                <p className="mt-2 text-meta text-muted-foreground">{view.confidenceDetail}</p>
+              ) : null}
             </div>
 
             {/* Score Visual Bar */}
@@ -419,12 +331,12 @@ export default function ResultsSummary({
                   )}
                 </div>
               </div>
-              {summary.priority_drill ? (
-                <div className="mt-4 rounded-[6px] border border-border bg-background p-4">
-                  <p className="text-meta font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                    Priority drill
-                  </p>
-                  <p className="mt-1 text-body text-foreground">{summary.priority_drill}</p>
+              {view.drillCards.length > 0 ? (
+                <div className="mt-4">
+                  <DrillCards
+                    cards={view.drillCards}
+                    chatHref={`/dashboard/analysis/${encodeURIComponent(jobId)}/chat`}
+                  />
                 </div>
               ) : null}
             </div>
@@ -513,7 +425,7 @@ export default function ResultsSummary({
 
         {/* Detailed Findings Timeline Component */}
         <div className="gsap-item">
-          <FindingsTimeline findings={findings} />
+          <FindingsTimeline findings={findings} onSeek={onSeek} />
         </div>
 
         {/* Event Breakdown - Collapsible */}
@@ -578,7 +490,13 @@ export default function ResultsSummary({
                         className="flex gap-5 p-5 rounded-[6px] border border-border bg-card hover:bg-accent/50 transition-colors"
                       >
                         <div className="shrink-0 flex flex-col items-center">
-                          <TimestampPill seconds={event.timestamp ?? 0} />
+                          {Number.isFinite(event.timestamp) ? (
+                            <TimestampPill
+                              seconds={event.timestamp}
+                              format="clock"
+                              onSeek={onSeek}
+                            />
+                          ) : null}
                           {index !== shotEvents.length - 1 && (
                             <div className="w-px h-full bg-border my-3"></div>
                           )}

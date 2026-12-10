@@ -5,15 +5,17 @@ import { resolveShareToken } from '@/lib/aiReports'
 import type { SharedAnalysis } from '@/lib/aiReports'
 import FindingsTimeline from '@/components/FindingsTimeline'
 import ProStatsPanel from '@/components/analysis/ProStatsPanel'
-import type { CoachAIError, Finding, ProfessionalStats } from '@/types'
+import type { CoachAIError } from '@/types'
 import { formatDateLong } from '@/lib/date'
-import { summaryNumber } from '@/lib/analysis'
+import { readAnalysisSummary } from '@/lib/analysisSummary'
+import { formatFailureNoteDetail, formatProvenanceShare } from '@/lib/analysisSummaryCompat'
+import { readSummaryRecord } from '@/lib/analysis'
 import {
   eventStateBadgeLabel,
   formatConfidencePercent,
   formatCoveragePercent,
   formatFormScore,
-  getEventDetectionCounts,
+  formatMetric,
 } from '@/lib/analysisDisplay'
 
 // Public share page for players/coaches who receive a share link. No login is
@@ -78,128 +80,77 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
     )
   }
 
-  const summary = toRecord(data.analysis.summary_json)
-  const findings = summary && Array.isArray(summary.findings) ? (summary.findings as Finding[]) : []
-  const shotEvents = summary && isEvents(summary.shot_events) ? summary.shot_events : []
-  const tips = summary ? strArray(summary.top_tips) : []
-  const strengths = summary ? strArray(summary.strengths) : []
-  const keyInsights = summary ? strArray(summary.key_insights) : []
-  const narrative = summary ? str(summary.summary) : null
-  const tactical = summary ? str(summary.tactical_summary) : null
-  const scopeNote = summary ? str(summary.scope_note) : null
-  const needsReview = summary
-    ? Boolean(summary.needs_review || toRecord(summary.quality)?.needs_review)
-    : false
-  const qualityIssues = summary ? strArray(toRecord(summary.quality)?.issues) : []
-  const failures =
-    summary && Array.isArray(summary.failures)
-      ? (summary.failures as Array<Record<string, unknown>>)
-      : []
-  const failureDetails = failures.map(describeFailure).filter(Boolean)
-  const confidenceKind = summary ? str(summary.confidence_kind) : null
-  const poseConfidence = summary ? num(summary.pose_confidence) : null
-  const confidence = summary ? summaryNumber(summary, 'confidence') : null
-  const confidenceDetail =
-    confidence !== null
-      ? `${confidenceKind === 'tracking' || confidenceKind === 'pose' ? 'Tracking confidence' : 'Event confidence'} ${formatConfidencePercent(confidence)}${
-          poseConfidence !== null &&
-          confidenceKind !== 'tracking' &&
-          confidenceKind !== 'pose' &&
-          Math.abs(poseConfidence - confidence) > 0.01
-            ? ` · pose ${formatConfidencePercent(poseConfidence)}`
-            : ''
-        }`
-      : null
-  const composite = summary ? toRecord(summary.composite) : null
-  const compositeContext = composite
+  const view = readAnalysisSummary(data.analysis.summary_json)
+  const hasSummary = readSummaryRecord(data.analysis.summary_json) !== null
+  const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null)
+  const toRecord = (v: unknown): Record<string, unknown> | null =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+  const findings = view.findings
+  const shotEvents = view.shotEvents
+  const tips = view.focusAreas
+  const strengths = view.strengths
+  const keyInsights = view.keyInsights
+  const narrative = view.narrative.length > 0 ? view.narrative : null
+  const tactical = view.tacticalSummary
+  const scopeNote = view.scopeNote
+  const needsReview = view.needsReview
+  const qualityIssues = view.qualityIssues
+  const failureDetails = view.failures.map(formatFailureNoteDetail).filter(Boolean)
+  const confidence = view.confidence
+  const confidenceDetail = view.confidenceDetail
+  const compositeContext = view.composite
     ? [
-        num(composite.scored_events) !== null && num(composite.considered_events) !== null
-          ? `${num(composite.scored_events)} scored / ${num(composite.considered_events)} considered`
+        view.composite.scoredEvents !== null && view.composite.consideredEvents !== null
+          ? `${view.composite.scoredEvents} scored / ${view.composite.consideredEvents} considered`
           : null,
-        num(composite.coverage) !== null
-          ? `coverage ${formatCoveragePercent(num(composite.coverage))}`
+        view.composite.coverage !== null
+          ? `coverage ${formatCoveragePercent(view.composite.coverage)}`
           : null,
-        num(composite.minimum_coverage) !== null
-          ? `minimum ${formatCoveragePercent(num(composite.minimum_coverage))}`
+        view.composite.minimumCoverage !== null
+          ? `minimum ${formatCoveragePercent(view.composite.minimumCoverage)}`
           : null,
-        str(composite.method) ? `method ${str(composite.method)}` : null,
-        str(composite.status) ? `status ${str(composite.status)}` : null,
-        str(composite.reason) ? `reason: ${str(composite.reason)}` : null,
+        view.composite.method ? `method ${view.composite.method}` : null,
+        view.composite.status ? `status ${view.composite.status}` : null,
+        view.composite.reason ? `reason: ${view.composite.reason}` : null,
       ]
         .filter(Boolean)
         .join(' · ')
     : ''
-  const eventDetection = summary ? toRecord(summary.event_detection) : null
-  const eventDetectionSummary = eventDetection
+  const eventDetectionSummary = view.eventDetection
     ? [
-        str(eventDetection.method) ? `method ${str(eventDetection.method)}` : null,
-        str(eventDetection.validation_status)
-          ? `validation ${str(eventDetection.validation_status)}`
+        view.eventDetection.method ? `method ${view.eventDetection.method}` : null,
+        view.eventDetection.validationStatus
+          ? `validation ${view.eventDetection.validationStatus}`
           : null,
-        num(eventDetection.rejected) !== null ? `rejected ${num(eventDetection.rejected)}` : null,
-        str(eventDetection.note) ? str(eventDetection.note) : null,
+        view.eventDetection.rejected !== null ? `rejected ${view.eventDetection.rejected}` : null,
+        view.eventDetection.note ? view.eventDetection.note : null,
       ]
         .filter(Boolean)
         .join(' · ')
     : ''
-  const eventCounts = getEventDetectionCounts({ summary_json: summary })
+  const eventCounts = view.eventCounts
   const confirmedEvents = eventCounts.confirmed
   const candidateEvents = eventCounts.candidate
   const uncertainEvents = eventCounts.uncertain
-  const sessionMetrics =
-    summary && Array.isArray(summary.session_metrics)
-      ? (summary.session_metrics as Array<Record<string, unknown>>).filter(
-          (m) => typeof m.value === 'number' && Number.isFinite(m.value),
-        )
-      : []
-  const proStats =
-    summary?.stats && typeof summary.stats === 'object' && !Array.isArray(summary.stats)
-      ? (summary.stats as ProfessionalStats)
-      : null
-  const angle = summary ? str(summary.angle) : null
-  const angleSource = summary ? str(summary.angle_source) : null
-  const recommendedAngles =
-    summary && Array.isArray(summary.recommended_angles)
-      ? (summary.recommended_angles as Array<Record<string, unknown>>)
-          .map((a) => {
-            const label = str(a.label) ?? str(a.id)
-            const description = str(a.description)
-            if (!label && !description) return null
-            return description ? `${label ?? 'Angle'} — ${description}` : (label as string)
-          })
-          .filter((x): x is string => Boolean(x))
-      : []
-  const provenance = summary ? toRecord(summary.provenance) : null
-  const provenanceParts = [
-    data.analysis.model
-      ? `model ${data.analysis.model}`
-      : str(provenance?.model)
-        ? `model ${str(provenance?.model)}`
-        : null,
-    str(provenance?.engine) ? `engine ${str(provenance?.engine)}` : null,
-    str(provenance?.analysis_prompt) ? `prompt ${str(provenance?.analysis_prompt)}` : null,
-    str(provenance?.analyzed_at)
-      ? `analyzed ${formatDateLong(str(provenance?.analyzed_at) as string)}`
-      : null,
-    str(provenance?.sport)
-      ? `sport ${str(provenance?.sport)}`
-      : summary && str(summary.sport)
-        ? `sport ${str(summary.sport)}`
-        : null,
-    num(provenance?.sport_pack_version) !== null
-      ? `pack v${num(provenance?.sport_pack_version)}`
-      : summary &&
-          (typeof summary.sport_pack_version === 'string' ||
-            typeof summary.sport_pack_version === 'number')
-        ? `pack ${String(summary.sport_pack_version)}`
-        : null,
-  ].filter(Boolean)
-  const criteriaRegistry =
-    summary && Array.isArray(summary.criteria_registry)
-      ? (summary.criteria_registry as Array<Record<string, unknown>>).filter(
-          (e) => toRecord(e) !== null,
-        )
-      : []
+  const sessionMetrics = view.sessionMetrics
+  const proStats = view.proStats
+  const angle = view.angle
+  const angleSource = view.angleSource
+  const recommendedAngles = view.recommendedAngles
+  const provenanceParts = formatProvenanceShare(view.provenance, {
+    fallbackModel: data.analysis.model ?? null,
+    fallbackSport: view.sport,
+    fallbackSportPackVersion: view.sportPackVersionRaw,
+    formatDate: formatDateLong,
+  })
+    ? formatProvenanceShare(view.provenance, {
+        fallbackModel: data.analysis.model ?? null,
+        fallbackSport: view.sport,
+        fallbackSportPackVersion: view.sportPackVersionRaw,
+        formatDate: formatDateLong,
+      }).split(' · ')
+    : []
+  const criteriaRegistry = view.criteriaRegistry
   const truncateText = (value: string, max = 180) =>
     value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value
   const listSummary = (items: string[], empty = '—') => {
@@ -242,18 +193,18 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
       </div>
 
       {/* Stats */}
-      {summary ? (
+      {hasSummary ? (
         <div className="mb-8">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[
               {
                 label: 'Experimental Score',
-                value: formatFormScore(summaryNumber(summary, 'form_score')),
+                value: formatFormScore(view.formScore),
                 note: compositeContext || null,
               },
               {
                 label: 'Confidence',
-                value: formatConfidencePercent(summaryNumber(summary, 'confidence')),
+                value: formatConfidencePercent(confidence),
                 note: confidenceDetail,
               },
               {
@@ -350,7 +301,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
       ) : null}
 
       {/* Tips, strengths, drill */}
-      {summary && (tips.length > 0 || strengths.length > 0) && (
+      {hasSummary && (tips.length > 0 || strengths.length > 0) && (
         <div className="mb-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
           {tips.length > 0 && (
             <div className="border-border bg-card rounded-[6px] border">
@@ -385,12 +336,42 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         </div>
       )}
 
-      {summary && str(summary.priority_drill) ? (
+      {view.drillCards.length > 0 ? (
         <div className="border-border bg-card mb-8 rounded-[6px] border">
           <div className="border-b border-border px-5 py-3.5">
-            <p className="text-lead font-semibold text-foreground">Recommended Drill</p>
+            <p className="text-lead font-semibold text-foreground">Drill cards</p>
           </div>
-          <p className="text-foreground p-5 text-body">{str(summary.priority_drill)}</p>
+          <div className="grid gap-3 p-5 sm:grid-cols-2">
+            {view.drillCards.slice(0, 4).map((card, idx) => (
+              <div
+                key={`${card.title}-${idx}`}
+                className="rounded-[6px] border border-border bg-background p-4"
+              >
+                <p className="text-body font-medium text-foreground">{card.title}</p>
+                {card.why ? (
+                  <p className="mt-1 text-meta text-muted-foreground">
+                    <span className="font-medium text-foreground">Why:</span> {card.why}
+                  </p>
+                ) : null}
+                {card.cue ? (
+                  <p className="mt-1 text-meta text-muted-foreground">
+                    <span className="font-medium text-foreground">Cue:</span> {card.cue}
+                  </p>
+                ) : null}
+                {card.reps ? (
+                  <p className="mt-1 text-meta text-muted-foreground">
+                    <span className="font-medium text-foreground">Reps:</span> {card.reps}
+                  </p>
+                ) : null}
+                {card.successCriteria ? (
+                  <p className="mt-1 text-meta text-muted-foreground">
+                    <span className="font-medium text-foreground">Success:</span>{' '}
+                    {card.successCriteria}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
 
@@ -411,69 +392,76 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
             </p>
           </div>
           <ul className="p-5 pt-4">
-            {shotEvents.slice(0, shownMoments).map((event, i) => (
-              <li
-                key={i}
-                className={`flex items-start gap-4 py-3 ${
-                  i < Math.min(shownMoments, shotEvents.length) - 1 ? 'border-border border-b' : ''
-                }`}
-              >
-                {typeof event.timestamp === 'number' && (
-                  <span className="text-muted-foreground font-mono text-meta tabular-nums w-16 shrink-0">
-                    {mmss(event.timestamp)}
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-foreground text-body">{str(event.event_type) ?? 'Event'}</p>
-                    {eventStateBadgeLabel(event.event_state) ? (
-                      <span className="rounded-full bg-warning/15 px-2 text-label font-medium leading-[18px] text-warning">
-                        {eventStateBadgeLabel(event.event_state)}
-                      </span>
-                    ) : null}
-                    {typeof event.form_score === 'number' && Number.isFinite(event.form_score) ? (
-                      <span
-                        className={`rounded-full px-2 text-label font-medium leading-[18px] tabular-nums ${
-                          event.form_score >= 8
-                            ? 'text-success bg-success/15'
-                            : event.form_score >= 5
-                              ? 'text-warning bg-warning/15'
-                              : 'text-destructive bg-destructive/10'
-                        }`}
-                      >
-                        {formatFormScore(event.form_score)}
-                      </span>
-                    ) : event.form_score === null ? (
-                      <span className="rounded-full bg-accent px-2 text-label font-medium leading-[18px] text-muted-foreground">
-                        Score: —
-                      </span>
-                    ) : null}
-                    {typeof event.confidence === 'number' && Number.isFinite(event.confidence) ? (
-                      <span className="text-label text-muted-foreground tabular-nums">
-                        confidence {formatConfidencePercent(event.confidence)}
-                      </span>
+            {shotEvents.slice(0, shownMoments).map((event, i) => {
+              const e = event as Record<string, unknown>
+              const matchup = toRecord(e.matchup)
+              const primary = toRecord(matchup?.primary)
+              return (
+                <li
+                  key={i}
+                  className={`flex items-start gap-4 py-3 ${
+                    i < Math.min(shownMoments, shotEvents.length) - 1
+                      ? 'border-border border-b'
+                      : ''
+                  }`}
+                >
+                  {typeof e.timestamp === 'number' && (
+                    <span className="text-muted-foreground font-mono text-meta tabular-nums w-16 shrink-0">
+                      {mmss(e.timestamp)}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-foreground text-body">{str(e.event_type) ?? 'Event'}</p>
+                      {eventStateBadgeLabel(e.event_state) ? (
+                        <span className="rounded-full bg-warning/15 px-2 text-label font-medium leading-[18px] text-warning">
+                          {eventStateBadgeLabel(e.event_state)}
+                        </span>
+                      ) : null}
+                      {typeof e.form_score === 'number' && Number.isFinite(e.form_score) ? (
+                        <span
+                          className={`rounded-full px-2 text-label font-medium leading-[18px] tabular-nums ${
+                            e.form_score >= 8
+                              ? 'text-success bg-success/15'
+                              : e.form_score >= 5
+                                ? 'text-warning bg-warning/15'
+                                : 'text-destructive bg-destructive/10'
+                          }`}
+                        >
+                          {formatFormScore(e.form_score)}
+                        </span>
+                      ) : e.form_score === null ? (
+                        <span className="rounded-full bg-accent px-2 text-label font-medium leading-[18px] text-muted-foreground">
+                          Score: —
+                        </span>
+                      ) : null}
+                      {typeof e.confidence === 'number' && Number.isFinite(e.confidence) ? (
+                        <span className="text-label text-muted-foreground tabular-nums">
+                          confidence {formatConfidencePercent(e.confidence)}
+                        </span>
+                      ) : null}
+                    </div>
+                    {str(e.feedback) && (
+                      <p className="text-muted-foreground mt-1 text-meta">{str(e.feedback)}</p>
+                    )}
+                    {str(e.key_observation) && (
+                      <p className="text-muted-foreground mt-0.5 text-meta">
+                        {str(e.key_observation)}
+                      </p>
+                    )}
+                    {primary?.tracked === false ? (
+                      <p className="text-muted-foreground mt-1 text-meta">
+                        Primary athlete not reliably tracked for this matchup; values may be
+                        limited.
+                      </p>
                     ) : null}
                   </div>
-                  {str(event.feedback) && (
-                    <p className="text-muted-foreground mt-1 text-meta">{str(event.feedback)}</p>
-                  )}
-                  {str(event.key_observation) && (
-                    <p className="text-muted-foreground mt-0.5 text-meta">
-                      {str(event.key_observation)}
-                    </p>
-                  )}
-                  {toRecord(event.matchup)?.primary &&
-                  toRecord(toRecord(event.matchup)?.primary)?.tracked === false ? (
-                    <p className="text-muted-foreground mt-1 text-meta">
-                      Primary athlete not reliably tracked for this matchup; values may be limited.
-                    </p>
-                  ) : null}
-                </div>
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
         </div>
-      ) : summary ? (
+      ) : hasSummary ? (
         <div className="border-border bg-card mb-8 rounded-[6px] border p-5">
           <p className="text-muted-foreground text-body">
             No key moments were detected in this clip.
@@ -491,9 +479,9 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
           {sessionMetrics.length > 0 ? (
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
               {sessionMetrics.map((metric) => {
-                const value = metric.value as number
-                const unit = str(metric.unit) ?? ''
-                const best = num(metric.best)
+                const value = metric.value
+                const unit = metric.unit ?? ''
+                const best = typeof metric.best === 'number' ? metric.best : null
                 return (
                   <div
                     key={String(metric.key)}
@@ -526,7 +514,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         </section>
       ) : null}
 
-      {summary &&
+      {hasSummary &&
       (qualityIssues.length > 0 || failureDetails.length > 0) &&
       !(narrative || tactical || scopeNote) ? (
         <div className="border-border bg-card mb-8 rounded-[6px] border p-5 space-y-1">
@@ -554,27 +542,14 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
           </div>
           <div className="space-y-3 p-5">
             {criteriaRegistry.map((entry, i) => {
-              const criterionId = str(entry.criterion_id)
-              const label = str(entry.label) ?? criterionId ?? 'Criterion'
-              const engineKey = str(entry.engine_key)
-              const evidenceType = str(entry.evidence_type)
-              const validationStatus = str(entry.validation_status)
-              const measurementType = str(entry.measurement_type)
-              const calibration = str(entry.calibration)
-              const implementation = str(entry.implementation)
-              const qualityGate = str(entry.quality_gate)
-              const paperDefinition = str(entry.paper_definition)
-              const implementationNote = str(entry.implementation_note)
-              const allowedViews = strArray(entry.allowed_views)
-              const phaseScope = strArray(entry.phase_scope)
-              const requiredLandmarks = strArray(entry.required_landmarks)
-              const requiredObjects = strArray(entry.required_objects)
+              const criterionId = entry.criterionId
+              const label = entry.label
               const summaryLine = [
                 criterionId ? `ID ${criterionId}` : null,
-                engineKey ? `engine ${engineKey}` : null,
-                evidenceType ? `evidence ${evidenceType}` : null,
-                validationStatus ? `validation ${validationStatus}` : null,
-                implementation ? `implementation ${implementation}` : null,
+                entry.engineKey ? `engine ${entry.engineKey}` : null,
+                entry.evidenceType ? `evidence ${entry.evidenceType}` : null,
+                entry.validationStatus ? `validation ${entry.validationStatus}` : null,
+                entry.implementation ? `implementation ${entry.implementation}` : null,
               ]
                 .filter(Boolean)
                 .join(' · ')
@@ -592,54 +567,56 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                     ) : null}
                   </summary>
                   <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 text-meta sm:grid-cols-2">
-                    {measurementType ? (
+                    {entry.measurementType ? (
                       <div>
                         <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
                           Measurement
                         </dt>
-                        <dd className="text-foreground mt-0.5 break-words">{measurementType}</dd>
+                        <dd className="text-foreground mt-0.5 break-words">
+                          {entry.measurementType}
+                        </dd>
                       </div>
                     ) : null}
-                    {calibration ? (
+                    {entry.calibration ? (
                       <div>
                         <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
                           Calibration
                         </dt>
-                        <dd className="text-foreground mt-0.5 break-words">{calibration}</dd>
+                        <dd className="text-foreground mt-0.5 break-words">{entry.calibration}</dd>
                       </div>
                     ) : null}
-                    {allowedViews.length > 0 ? (
+                    {entry.allowedViews.length > 0 ? (
                       <div>
                         <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
                           Allowed views
                         </dt>
                         <dd className="text-foreground mt-0.5 break-words">
-                          {listSummary(allowedViews)}
+                          {listSummary(entry.allowedViews)}
                         </dd>
                       </div>
                     ) : null}
-                    {phaseScope.length > 0 ? (
+                    {entry.phaseScope.length > 0 ? (
                       <div>
                         <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
                           Phase scope
                         </dt>
                         <dd className="text-foreground mt-0.5 break-words">
-                          {listSummary(phaseScope)}
+                          {listSummary(entry.phaseScope)}
                         </dd>
                       </div>
                     ) : null}
-                    {requiredLandmarks.length > 0 || requiredObjects.length > 0 ? (
+                    {entry.requiredLandmarks.length > 0 || entry.requiredObjects.length > 0 ? (
                       <div className="sm:col-span-2">
                         <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
                           Requirements
                         </dt>
                         <dd className="text-foreground mt-0.5 break-words">
                           {[
-                            requiredLandmarks.length > 0
-                              ? countOrList(requiredLandmarks, 'landmarks')
+                            entry.requiredLandmarks.length > 0
+                              ? countOrList(entry.requiredLandmarks, 'landmarks')
                               : null,
-                            requiredObjects.length > 0
-                              ? countOrList(requiredObjects, 'objects')
+                            entry.requiredObjects.length > 0
+                              ? countOrList(entry.requiredObjects, 'objects')
                               : null,
                           ]
                             .filter(Boolean)
@@ -647,31 +624,31 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                         </dd>
                       </div>
                     ) : null}
-                    {qualityGate ? (
+                    {entry.qualityGate ? (
                       <div className="sm:col-span-2">
                         <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
                           Quality gate
                         </dt>
-                        <dd className="text-foreground mt-0.5 break-words">{qualityGate}</dd>
+                        <dd className="text-foreground mt-0.5 break-words">{entry.qualityGate}</dd>
                       </div>
                     ) : null}
-                    {paperDefinition ? (
+                    {entry.paperDefinition ? (
                       <div className="sm:col-span-2">
                         <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
                           Paper definition
                         </dt>
                         <dd className="text-foreground mt-0.5 break-words leading-[1.6]">
-                          {truncateText(paperDefinition)}
+                          {truncateText(entry.paperDefinition)}
                         </dd>
                       </div>
                     ) : null}
-                    {implementationNote ? (
+                    {entry.implementationNote ? (
                       <div className="sm:col-span-2">
                         <dt className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
                           Implementation note
                         </dt>
                         <dd className="text-foreground mt-0.5 break-words leading-[1.6]">
-                          {truncateText(implementationNote)}
+                          {truncateText(entry.implementationNote)}
                         </dd>
                       </div>
                     ) : null}
@@ -694,7 +671,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         </div>
       ) : null}
 
-      {!summary ? (
+      {!hasSummary ? (
         <div className="border-border bg-card rounded-[6px] border p-6 text-body">
           <p className="text-muted-foreground">This analysis has no summary to display.</p>
         </div>
@@ -708,76 +685,6 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
 }
 
 // ── Local helpers ────────────────────────────────────────────────────────────
-
-function toRecord(v: unknown): Record<string, unknown> | null {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
-  return v as Record<string, unknown>
-}
-
-function num(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null
-}
-
-function str(v: unknown): string | null {
-  return typeof v === 'string' && v.length > 0 ? v : null
-}
-
-function strArray(v: unknown): string[] {
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0) : []
-}
-
-function formatMetric(value: number, unit: string): string {
-  const rounded = Math.abs(value) >= 10 ? value.toFixed(0) : value.toFixed(1)
-  return `${rounded}${unit}`
-}
-
-function describeFailure(f: Record<string, unknown>): string {
-  const code = str(f.code)
-  const stage = str(f.stage)
-  const retryable =
-    typeof f.retryable === 'boolean' ? (f.retryable ? 'retryable' : 'not retryable') : null
-  const detail = toRecord(f.detail)
-  const unseen = Array.isArray(detail?.unseen_candidates) ? detail.unseen_candidates.length : null
-  let message = str(f.message) ?? ''
-  if (code === 'F07_MISSED_CANDIDATE' && unseen) {
-    message = `${unseen} candidate moment${unseen === 1 ? '' : 's'} not shown for model review${message ? ` — ${message}` : ''}`
-  }
-  if (!message && unseen) message = `${unseen} unseen candidate${unseen === 1 ? '' : 's'}`
-  const detailBits = detail
-    ? Object.entries(detail)
-        .filter(
-          ([k, v]) =>
-            k !== 'unseen_candidates' &&
-            (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'),
-        )
-        .slice(0, 3)
-        .map(([k, v]) => `${k}=${String(v)}`)
-    : []
-  const prefix = [code, stage].filter(Boolean).join(' · ')
-  const suffix = [retryable, detailBits.length ? detailBits.join(', ') : null]
-    .filter(Boolean)
-    .join(' · ')
-  const core = message || prefix || 'Analysis issue'
-  const parts = [prefix && message ? `${prefix}: ${message}` : core]
-  if (suffix && !(prefix && message)) parts.push(suffix)
-  else if (suffix) parts.push(suffix)
-  return parts.join(' · ')
-}
-
-// formatting/count helpers live in `@/lib/analysisDisplay` for cross-surface consistency.
-
-function isEvents(v: unknown): v is Array<{
-  timestamp?: unknown
-  event_type?: unknown
-  form_score?: unknown
-  event_state?: unknown
-  feedback?: unknown
-  key_observation?: unknown
-  matchup?: unknown
-  confidence?: unknown
-}> {
-  return Array.isArray(v)
-}
 
 function mmss(seconds: number): string {
   const m = Math.floor(seconds / 60)

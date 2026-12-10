@@ -48,11 +48,17 @@ export function useChatThread(opts: {
 
   useEffect(() => {
     let cancelled = false
+    void Promise.resolve().then(() => {
+      if (!cancelled) setHasError(false)
+    })
     void loadRef
       .current()
       .then(
         (history) => {
-          if (!cancelled) setMessages(history)
+          if (!cancelled) {
+            setMessages(history)
+            setHasError(false)
+          }
         },
         (error: unknown) => {
           if (cancelled) return

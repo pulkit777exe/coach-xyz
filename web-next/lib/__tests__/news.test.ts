@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   NEWS_FEEDS,
+  NEWS_SOURCES,
   coachAngle,
+  enabledNewsFeeds,
   fetchNews,
   formatNewsTime,
   normalizeNewsSport,
@@ -51,6 +53,12 @@ const FEED: NewsFeed = {
   sport: 'tennis',
   url: 'https://example.com/rss',
   homepage: 'https://example.com',
+  licenseStatus: 'approved',
+  licenseUrl: 'https://example.com/terms',
+  licenseNote: 'Test feed terms allow summary and image display.',
+  attribution: 'Source: Test Sport',
+  canShowSummary: true,
+  canShowImages: true,
 }
 
 describe('parseFeed', () => {
@@ -63,8 +71,23 @@ describe('parseFeed', () => {
     expect(items[0].publishedAt).toBe('2026-11-02T10:00:00.000Z')
     expect(items[0].imageUrl).toBe('https://img.example.com/a.jpg')
     expect(items[0].source).toBe('Test Sport')
+    expect(items[0].attribution).toBe('Source: Test Sport')
     expect(items[0].sport).toBe('tennis')
     expect(items[0].coachAngle).toContain('constrained practice')
+  })
+
+  it('drops summaries and images the licence does not cover', () => {
+    const restricted: NewsFeed = {
+      ...FEED,
+      canShowSummary: false,
+      canShowImages: false,
+      attribution: 'Provided by Test Sport',
+    }
+    const [item] = parseFeed(RSS, restricted)
+    expect(item.title).toBe('Arsenal & the press')
+    expect(item.description).toBe('')
+    expect(item.imageUrl).toBeNull()
+    expect(item.attribution).toBe('Provided by Test Sport')
   })
 
   it('drops entries without a usable http(s) link', () => {
@@ -133,24 +156,74 @@ describe('formatNewsTime', () => {
   })
 })
 
+describe('news source registry', () => {
+  it('only enables feeds whose terms are approved', () => {
+    expect(NEWS_FEEDS.every((feed) => feed.licenseStatus === 'approved')).toBe(true)
+    expect(NEWS_FEEDS.map((feed) => feed.id)).not.toContain('guardian-football')
+    expect(NEWS_FEEDS.map((feed) => feed.id)).not.toContain('sky-football')
+    expect(NEWS_FEEDS.map((feed) => feed.id)).not.toContain('bbc-football')
+  })
+
+  it('has a reviewed source for every non-all sport tab', () => {
+    const covered = new Set(NEWS_SOURCES.map((feed) => feed.sport))
+    expect(covered).toEqual(
+      new Set(['football', 'basketball', 'cricket', 'tennis', 'baseball', 'hockey']),
+    )
+  })
+
+  it('honours a per-source kill switch without enabling rejected feeds', () => {
+    expect(enabledNewsFeeds(NEWS_SOURCES, '').map((feed) => feed.id)).toEqual([])
+    expect(enabledNewsFeeds(NEWS_SOURCES, 'espn-nba').map((feed) => feed.id)).toEqual(['espn-nba'])
+    expect(
+      enabledNewsFeeds(NEWS_SOURCES, 'espn-nba,guardian-football,bbc-football').map(
+        (feed) => feed.id,
+      ),
+    ).toEqual(['espn-nba'])
+    expect(enabledNewsFeeds(NEWS_SOURCES, 'not-a-source')).toEqual([])
+  })
+})
+
 describe('fetchNews', () => {
   it('keeps successful feeds, reports failures and de-duplicates stories', async () => {
-    const duplicate = RSS
+    const feedA: NewsFeed = {
+      ...FEED,
+      id: 'feed-a',
+      name: 'Feed A',
+      sport: 'football',
+      url: 'https://example.com/a.xml',
+    }
+    const feedB: NewsFeed = {
+      ...FEED,
+      id: 'feed-b',
+      name: 'Feed B',
+      sport: 'football',
+      url: 'https://example.com/b.xml',
+    }
+    const feedC: NewsFeed = {
+      ...FEED,
+      id: 'feed-c',
+      name: 'Feed C',
+      sport: 'football',
+      url: 'https://example.com/c.xml',
+    }
     const second = `<rss><channel><item><title>Second source story</title>
       <link>https://example.com/third</link><pubDate>Mon, 02 Nov 2026 12:00:00 GMT</pubDate>
       </item></channel></rss>`
     const fetchImpl = (async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('feeds.bbci.co.uk/sport/football'))
-        return new Response(duplicate, { status: 200 })
-      if (url.includes('skysports.com/rss/12040')) return new Response(duplicate, { status: 200 })
-      if (url.includes('espn.com/espn/rss/soccer')) return new Response(second, { status: 200 })
+      if (url.includes('/a.xml')) return new Response(RSS, { status: 200 })
+      if (url.includes('/b.xml')) return new Response(second, { status: 200 })
       throw new Error('network down')
     }) as typeof fetch
 
-    const bundle = await fetchNews('football', { fetchImpl, limitPerFeed: 10 })
+    const bundle = await fetchNews('football', {
+      fetchImpl,
+      limitPerFeed: 10,
+      feeds: [feedA, feedB, feedC],
+    })
     expect(bundle.failures).toHaveLength(1)
-    expect(bundle.failures[0].source).toBe('The Guardian')
+    expect(bundle.failures[0].source).toBe('Feed C')
+    expect(bundle.sources.map((feed) => feed.id)).toEqual(['feed-a', 'feed-b', 'feed-c'])
     expect(bundle.articles.map((article) => article.link)).toEqual([
       'https://example.com/third',
       'https://example.com/story-a?utm=1&ref=rss',
@@ -159,10 +232,17 @@ describe('fetchNews', () => {
     expect(bundle.articles.length).toBeLessThanOrEqual(3)
   })
 
-  it('has a feed for every non-all sport tab', () => {
-    const covered = new Set(NEWS_FEEDS.map((feed) => feed.sport))
-    expect(covered).toEqual(
-      new Set(['football', 'basketball', 'cricket', 'tennis', 'baseball', 'hockey']),
-    )
+  it('does not call the network when the kill switch disables every source', async () => {
+    let calls = 0
+    const fetchImpl = (async () => {
+      calls += 1
+      return new Response(RSS, { status: 200 })
+    }) as typeof fetch
+
+    const bundle = await fetchNews('all', { fetchImpl, killSwitch: '' })
+    expect(calls).toBe(0)
+    expect(bundle.sources).toEqual([])
+    expect(bundle.articles).toEqual([])
+    expect(bundle.failures).toEqual([])
   })
 })
