@@ -5,12 +5,19 @@ Keys look like `raw/<session>/<angle>/<uuid>.mp4` (uploads) and
 """
 
 import contextlib
+import re
 import shutil
 import tempfile
 import uuid
 from pathlib import Path
 
 from . import config
+
+# Canonical format for upload keys produced by raw_key() and accepted by
+# scan/job creation. Keep in sync with raw_key().
+RAW_KEY = re.compile(
+    r"^raw/(?P<token>[A-Za-z0-9_@.|-]+)/(?P<angle>[a-z0-9_-]+)/(?P<file>[a-f0-9]{32})\.mp4$"
+)
 
 
 def raw_key(session: str, angle: str) -> str:

@@ -8,11 +8,14 @@ reconnect, or receive them as signed webhooks (at-least-once, in order per job).
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
+import socket
 import threading
 import time
 from collections.abc import AsyncIterator
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi.responses import StreamingResponse
@@ -30,6 +33,51 @@ TERMINAL = {
 }
 MAX_DELIVERY_ATTEMPTS = 12
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+def safe_callback_url(raw: str) -> str:
+    """Allow only public http(s) webhook targets; reject SSRF-prone destinations."""
+    url = (raw or "").strip()
+    if not url:
+        return ""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return ""
+    if parts.scheme not in {"http", "https"}:
+        return ""
+    if not parts.hostname or parts.username or parts.password:
+        return ""
+    host = parts.hostname.lower().rstrip(".")
+    if host in {"localhost"} or host.endswith((".local", ".internal")):
+        return ""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        # Resolve hostname; block if any answer is non-public. DNS rebinding is
+        # still possible, but this removes obvious internal targets.
+        try:
+            infos = socket.getaddrinfo(
+                host, parts.port or (443 if parts.scheme == "https" else 80)
+            )
+        except OSError:
+            # Unresolvable names can't be reached as internal targets here;
+            # allow delivery to fail/retry normally rather than silently drop.
+            return url
+        addrs = {info[4][0] for info in infos if info and info[4]}
+        if not addrs:
+            return ""
+        for addr in addrs:
+            try:
+                ip = ipaddress.ip_address(addr)
+            except ValueError:
+                return ""
+            if not ip.is_global or ip.is_multicast:
+                return ""
+        return url
+    if not ip.is_global or ip.is_multicast:
+        return ""
+    return url
 
 
 def sse_stream(source, **kwargs) -> StreamingResponse:
@@ -147,6 +195,12 @@ class Dispatcher(threading.Thread):
         return sent
 
     def deliver(self, e: dict) -> bool:
+        callback_url = safe_callback_url(e.get("callback_url", ""))
+        if not callback_url:
+            log.warning(
+                "dropping webhook to unsafe callback_url for job %s", e.get("stream")
+            )
+            return True
         body = json.dumps(
             {
                 "job_id": e["stream"],
@@ -165,12 +219,12 @@ class Dispatcher(threading.Thread):
         try:
             return (
                 self.client.post(
-                    e["callback_url"], content=body, headers=headers
+                    callback_url, content=body, headers=headers
                 ).status_code
                 < 300
             )
         except httpx.HTTPError as exc:
-            log.warning("webhook to %s failed: %s", e["callback_url"], exc)
+            log.warning("webhook to %s failed: %s", callback_url, exc)
             return False
 
     def stop(self) -> None:

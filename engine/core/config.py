@@ -10,8 +10,8 @@ except ImportError:
     load_dotenv = None
 
 ENGINE_VERSION = "1.2.0"
-PIPELINE_VERSION = "3"
-PROMPT_VERSION = "2"
+PIPELINE_VERSION = "4"
+PROMPT_VERSION = "3"
 ROOT = Path(__file__).resolve().parent.parent
 
 

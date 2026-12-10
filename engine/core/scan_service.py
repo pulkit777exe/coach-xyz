@@ -6,15 +6,14 @@ routes stay thin adapters over uploads and request parsing.
 
 import asyncio
 import logging
-import re
 
 import cv2
 
 from . import events, people, pipeline, sessions, storage, video
 from .errors import EngineError, invalid
+from .storage import RAW_KEY
 
 log = logging.getLogger("engine.scan")
-RAW_KEY = re.compile(r"^raw/[A-Za-z0-9_@.|-]+/[a-z0-9_-]+/[a-f0-9]{32}\.mp4$")
 
 
 def stream_name(token: str, angle: str) -> str:
@@ -30,10 +29,25 @@ def resolve_scan_session(
     return token, label
 
 
-def validate_scan_storage_key(key: object) -> str:
-    if not isinstance(key, str) or not RAW_KEY.match(key):
+def validate_scan_storage_key(
+    key: object, *, session_token: str | None = None, angle: str | None = None
+) -> tuple[str, str, str]:
+    """Validate a raw upload key and return (key, token, angle_label).
+
+    When session_token/angle are provided they must match the key's encoded
+    session/angle (prevents scanning or registering a foreign object).
+    """
+    if not isinstance(key, str):
         raise invalid("storage_key must be an upload-intent key")
-    return key
+    match = RAW_KEY.match(key)
+    if not match:
+        raise invalid("storage_key must be an upload-intent key")
+    token, label = match.group("token"), match.group("angle")
+    if session_token is not None and token != session_token:
+        raise invalid("storage_key does not belong to this session")
+    if angle is not None and label != sessions.angle_label(angle):
+        raise invalid("storage_key does not belong to this angle")
+    return key, token, label
 
 
 def build_upload_intent(

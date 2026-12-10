@@ -6,6 +6,8 @@ import json
 import math
 from pathlib import Path
 
+from .summary_contract import resolve_internal_result, resolve_internal_summary
+
 LEAD = ("=", "+", "-", "@", "\t", "\r")
 
 
@@ -28,6 +30,7 @@ def _csv(header: list[str], rows) -> str:
 
 
 def events_csv(r: dict) -> str:
+    r = _as_result(r)
     rows = []
     for e in _as_list(r.get("events")):
         if not isinstance(e, dict):
@@ -76,6 +79,7 @@ def events_csv(r: dict) -> str:
 
 
 def measurements_csv(r: dict) -> str:
+    r = _as_result(r)
     rows = []
     for e in _as_list(r.get("events")):
         if not isinstance(e, dict):
@@ -111,7 +115,9 @@ def measurements_csv(r: dict) -> str:
                     m.get("measurement_type"),
                     m.get("calibration"),
                     m.get("confidence"),
-                    " ".join(str(n) for n in frames) if isinstance(frames, list) else "",
+                    " ".join(str(n) for n in frames)
+                    if isinstance(frames, list)
+                    else "",
                     " ".join(str(n) for n in times) if isinstance(times, list) else "",
                     m.get("note"),
                 ]
@@ -146,6 +152,7 @@ def measurements_csv(r: dict) -> str:
 
 
 def findings_csv(r: dict) -> str:
+    r = _as_result(r)
     rows = []
     for f in _as_list(r.get("findings")):
         if not isinstance(f, dict):
@@ -200,7 +207,8 @@ def findings_csv(r: dict) -> str:
 
 
 def session_csv(r: dict) -> str:
-    s = _as_dict(r.get("summary"))
+    r = _as_result(r)
+    s = resolve_internal_summary(r)
     p = _as_dict(r.get("provenance"))
     composite = _as_dict(s.get("composite"))
     pack = _as_dict(p.get("sport_pack_manifest"))
@@ -283,6 +291,7 @@ def session_csv(r: dict) -> str:
 
 
 def metrics_csv(r: dict) -> str:
+    r = _as_result(r)
     rows = []
     for e in _as_list(r.get("events")):
         if not isinstance(e, dict):
@@ -380,6 +389,7 @@ def metrics_csv(r: dict) -> str:
 
 
 def stats_csv(r: dict) -> str:
+    r = _as_result(r)
     rows = []
     stats = _as_dict(r.get("stats"))
     for group in _as_list(stats.get("groups")):
@@ -452,6 +462,33 @@ def stats_csv(r: dict) -> str:
     )
 
 
+def drill_cards_csv(r: dict) -> str:
+    r = _as_result(r)
+    s = resolve_internal_summary(r.get("summary") or r)
+    cards = s.get("drill_cards") if isinstance(s, dict) else None
+    if not isinstance(cards, list):
+        cards = []
+    rows = []
+    for i, card in enumerate(cards):
+        if not isinstance(card, dict):
+            continue
+        rows.append(
+            [
+                r.get("job_id"),
+                i + 1,
+                card.get("title"),
+                card.get("why"),
+                card.get("cue"),
+                card.get("reps"),
+                card.get("success_criteria") or card.get("successCriteria"),
+            ]
+        )
+    return _csv(
+        ["job_id", "index", "title", "why", "cue", "reps", "success_criteria"],
+        rows,
+    )
+
+
 def _as_list(value):
     return value if isinstance(value, list) else []
 
@@ -460,10 +497,16 @@ def _as_dict(value):
     return value if isinstance(value, dict) else {}
 
 
+def _as_result(value):
+    """Accept internal result or contract-shaped summary; return internal-like result."""
+    r = resolve_internal_result(value)
+    return r if isinstance(r, dict) else {}
+
+
 def write_all(result: dict, out_dir: str) -> dict[str, str]:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    r = result if isinstance(result, dict) else {}
+    r = _as_result(result)
     prov = _as_dict(r.get("provenance"))
     manifest = prov.get("manifest")
     if not isinstance(manifest, dict):
@@ -477,6 +520,7 @@ def write_all(result: dict, out_dir: str) -> dict[str, str]:
         "findings.csv": findings_csv(r),
         "metrics.csv": metrics_csv(r),
         "stats.csv": stats_csv(r),
+        "drill_cards.csv": drill_cards_csv(r),
     }
     paths = {}
     for name, text in files.items():

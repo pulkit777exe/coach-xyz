@@ -44,7 +44,7 @@ from .errors import Cancelled, EngineError
 from .judge import Judgement
 from .motion import Candidate
 from .sports import Pack
-from .track import Lock, Track, clean, track_athlete
+from .track import Lock, Track, clean, identity_failures, track_athlete
 
 log = logging.getLogger("engine.pipeline")
 
@@ -178,10 +178,13 @@ def _matchup_blocks(
         return {}
     if found:
         try:
+
             def _json_default(o):
                 if isinstance(o, np.generic):
                     return o.item()
-                raise TypeError(f"Object of type {o.__class__.__name__} is not JSON serializable")
+                raise TypeError(
+                    f"Object of type {o.__class__.__name__} is not JSON serializable"
+                )
 
             path.write_text(json.dumps(found, default=_json_default))
         except OSError:
@@ -227,7 +230,9 @@ def run(job_id: str, params: dict) -> dict:
                 try:
                     track = Track.load(str(track_file))
                 except Exception:
-                    log.warning("ignoring unreadable track cache: %s", track_file, exc_info=True)
+                    log.warning(
+                        "ignoring unreadable track cache: %s", track_file, exc_info=True
+                    )
                     track = None
             if track is None:
                 with _detector() as detector:
@@ -239,22 +244,11 @@ def run(job_id: str, params: dict) -> dict:
                         progress=tick,
                         cancelled=rep.check,
                     )
-                for ev in getattr(track, "identity_events", []):
-                    detail = {
-                        k: v
-                        for k, v in ev.items()
-                        if k not in ("code", "stage", "message")
-                    }
-                    failure_list.append(
-                        failures.failure(
-                            ev.get("code", "F02_IDENTITY_SWITCH"),
-                            ev.get("stage", "track"),
-                            ev.get("message", "identity reacquisition issue"),
-                            **detail,
-                        ).to_dict()
-                    )
                 track = clean(track)
                 track.save(str(track_file))
+            failure_list.extend(
+                identity_failures(getattr(track, "identity_events", []))
+            )
 
         with rep.stage("candidates", 52, 55):
             cands = motion.candidates(track, pack)
@@ -273,10 +267,7 @@ def run(job_id: str, params: dict) -> dict:
             declared_view = (
                 None if declared_angle in measure.UNDECLARED_VIEWS else declared_angle
             )
-            # Research runs are fail-closed: only a declared view may qualify
-            # a camera-gated criterion; the auto-classifier is a convenience
-            # for the product UI, not research evidence. In product mode the
-            # classifier labels the footage but never gates measurements.
+            # Only a declared view qualifies camera-gated measurements.
             research_mode = bool(params.get("research")) or os.environ.get(
                 "ENGINE_RESEARCH_MODE", ""
             ).lower() in ("1", "true", "yes")
@@ -303,49 +294,22 @@ def run(job_id: str, params: dict) -> dict:
                 )
                 for c in cands
             ]
-            view_issue = next(
-                (
-                    r.get("state")
-                    for m in measured
-                    for r in m.get("criteria", [])
-                    if r.get("state") in ("view_unverified", "invalid_view")
-                ),
-                None,
-            )
-            if view_issue and not any(
-                f.get("code") == "F05_UNSUITABLE_VIEW" for f in failure_list
-            ):
-                affected = sorted(
-                    {
-                        r.get("criterion_id") or r.get("key")
-                        for m in measured
-                        for r in m.get("criteria", [])
-                        if r.get("state") in ("view_unverified", "invalid_view")
-                        and (r.get("criterion_id") or r.get("key"))
-                    }
-                )
-                detail = {"view_state": view_issue}
-                if effective_angle:
-                    detail["effective_angle"] = effective_angle
-                if detected_angle:
-                    detail["detected_angle"] = detected_angle
-                if affected:
-                    detail["affected_criteria"] = affected[:8]
-                failure_list.append(
-                    failures.failure(
-                        "F05_UNSUITABLE_VIEW",
-                        "measure",
-                        "camera view is undeclared or unsuitable for one or more criteria",
-                        **detail,
-                    ).to_dict()
-                )
             rep.check()
 
+        judge_pack_checksums = [pack.checksum]
+        if not sport_known:
+            judge_pack_checksums.extend(
+                sports.load(name).checksum for name in sports.KNOWN
+            )
         judge_key = _digest(
             track_key,
             params.get("sport"),
             pack.version,
-            pack.checksum,
+            ",".join(judge_pack_checksums),
+            effective_angle,
+            research_mode,
+            s.proxy_fps,
+            s.proxy_max_s,
             ",".join(s.gemini_models),
             config.PROMPT_VERSION,
             provenance.prompts_source_hash(),
@@ -366,10 +330,13 @@ def run(job_id: str, params: dict) -> dict:
                     workdir=str(work),
                     cancelled=rep.check,
                 )
-                if judgement.source == "model":
+                if judgement.source == "model" and not any(
+                    failure["code"] == "F12_INVALID_STRUCTURED_RESPONSE"
+                    for failure in judgement.failures
+                ):
                     _save_judgement(judge_file, judgement)
             failure_list.extend(judgement.failures)
-            if judgement.source == "rules":
+            if judgement.source == "rules" and cands:
                 degrade("llm", judgement.reason or "model unavailable")
                 if not any(
                     f.get("code") == "F11_VLM_UNAVAILABLE" for f in failure_list
@@ -383,15 +350,14 @@ def run(job_id: str, params: dict) -> dict:
                         ).to_dict()
                     )
                 cands = motion.candidates(track, pack, strict=True)
-                judgement = judge.rules(
-                    cands, pack, judgement.reason or "", failure_list=failure_list
-                )
-            elif not sport_known:
+                measured = None
+                judgement = judge.rules(cands, pack, judgement.reason or "")
+            elif judgement.source == "model" and not sport_known:
                 detected = sports.load(judgement.sport)
                 if detected.name != pack.name:
                     pack = detected
                     pack_changed_after_judge = True
-                    judgement = judge.reconcile(judgement, pack)
+                    measured = None
             rep.check()
 
         with rep.stage("result", 75, 80) as tick:
@@ -430,6 +396,7 @@ def run(job_id: str, params: dict) -> dict:
                 pack_changed_after_judge=pack_changed_after_judge,
                 research_mode=research_mode,
                 matchups=matchups,
+                measured=measured,
             )
             files = exports.write_all(out, str(work))
             overlay = work / "track.json"
@@ -437,6 +404,8 @@ def run(job_id: str, params: dict) -> dict:
             for name, path in files.items():
                 _publish(job_id, store, name, path, "export")
             _publish(job_id, store, "track.json", str(overlay), "overlay")
+            # Internal boundary: result.ready carries the internal summary shape.
+            # Web-facing contract conversion happens at routes/legacy.py via build_summary.
             events.emit(
                 job_id,
                 "result.ready",
@@ -484,12 +453,16 @@ def run(job_id: str, params: dict) -> dict:
                     if "no_events" in issues:
                         reason = "No confirmed actions were detected in this clip."
                     elif "no_measurable_events" in issues:
-                        reason = "Actions were found but none could be measured reliably."
+                        reason = (
+                            "Actions were found but none could be measured reliably."
+                        )
                     else:
                         reason = "No confirmed actions were detected in this clip."
                     try:
                         video_path = str(work / "analysis.mp4")
-                        render.render_empty(src, out, pack, video_path, media, reason=reason)
+                        render.render_empty(
+                            src, out, pack, video_path, media, reason=reason
+                        )
                         _publish(job_id, store, "analysis.mp4", video_path, "video")
                     except Cancelled:
                         raise
@@ -502,4 +475,6 @@ def run(job_id: str, params: dict) -> dict:
                             else type(exc).__name__,
                         )
 
+    # Internal boundary: job result summary remains internal shape; web contract
+    # is built at the edge (routes/legacy.py: legacy_summary/build_summary).
     return {**out["summary"], "needs_review": out["needs_review"]}

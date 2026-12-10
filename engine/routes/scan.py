@@ -10,7 +10,6 @@ from fastapi.responses import JSONResponse
 from core import config, events, sessions, sports, storage, video
 from core.errors import EngineError, invalid
 from core.scan_service import (
-    RAW_KEY,
     build_upload_intent,
     resolve_scan_session,
     run_scan,
@@ -20,7 +19,6 @@ from core.scan_service import (
 
 router = APIRouter()
 log = logging.getLogger("engine.scan")
-KEY = RAW_KEY
 CHUNK = 8 << 20
 
 
@@ -90,8 +88,14 @@ async def upload_intent(request: Request):
 @router.post("/scan-from-key")
 async def scan_from_key(request: Request):
     body = await request.json()
-    key = validate_scan_storage_key(body.get("storage_key"))
-    token, label = resolve_scan_session(body.get("session_token"), body.get("angle"))
+    # The storage key encodes its session/angle. If the client also supplies
+    # them, they must agree — prevents scanning/registering a foreign object.
+    key, token, label = validate_scan_storage_key(
+        body.get("storage_key"),
+        session_token=body.get("session_token"),
+        angle=body.get("angle"),
+    )
+
     store = storage.backend()
     try:
         with store.local_copy(key) as path:
@@ -109,7 +113,7 @@ async def scan_from_key(request: Request):
 async def scan_progress(token: str, request: Request, angle: str | None = None):
     stream = stream_name(token, sessions.angle_label(angle))
     return events.sse_stream(
-        events.follow(stream, disconnected=request.is_disconnected, idle_timeout=120)
+        events.follow(stream, disconnected=request.is_disconnected, idle_timeout=300)
     )
 
 

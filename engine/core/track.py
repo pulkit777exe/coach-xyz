@@ -6,17 +6,19 @@ windows and on the two players who mattered (see `matchup.py`).
 """
 
 import itertools
+import json
 from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
 
-from . import people
+from . import movement, people
 from .errors import EngineError
 
 RECHECK_EVERY = 5
 LOST_AFTER = 4
 MAX_DRIFT = 0.02
+MOTION_EVERY = 6
 
 
 @dataclass
@@ -48,6 +50,8 @@ class Track:
     height: int
     rate: float
     identity_events: list[dict] = field(default_factory=list)
+    # "static" | "panning" | "unknown"; estimated from background translation.
+    camera_motion: str = "unknown"
 
     @property
     def valid(self) -> np.ndarray:
@@ -75,11 +79,21 @@ class Track:
             conf=self.conf,
             size=[self.width, self.height],
             rate=self.rate,
+            camera_motion=np.array(self.camera_motion),
+            identity_events=np.array(json.dumps(self.identity_events)),
         )
 
     @classmethod
     def load(cls, path: str) -> "Track":
         d = np.load(path)
+        identity_events: list[dict] = []
+        if "identity_events" in d:
+            try:
+                raw = json.loads(str(d["identity_events"]))
+                if isinstance(raw, list):
+                    identity_events = [ev for ev in raw if isinstance(ev, dict)]
+            except Exception:  # noqa: BLE001
+                identity_events = []
         return cls(
             d["t"],
             d["lm"],
@@ -88,6 +102,10 @@ class Track:
             int(d["size"][0]),
             int(d["size"][1]),
             float(d["rate"]),
+            camera_motion=str(d["camera_motion"])
+            if "camera_motion" in d
+            else "unknown",
+            identity_events=identity_events,
         )
 
     def box_at(self, t: float):
@@ -141,7 +159,17 @@ def clean(track: Track, max_gap_s: float = 0.8) -> Track:
             continue
         smooth[i] = 0.25 * xy[i - 1] + 0.5 * xy[i] + 0.25 * xy[i + 1]
     lm[:, :, :2] = smooth
-    return Track(track.t, lm, box, conf, track.width, track.height, track.rate)
+    return Track(
+        track.t,
+        lm,
+        box,
+        conf,
+        track.width,
+        track.height,
+        track.rate,
+        identity_events=list(track.identity_events),
+        camera_motion=track.camera_motion,
+    )
 
 
 def _roi(box, w: int, h: int, pad: float = 0.35) -> tuple[int, int, int, int]:
@@ -221,6 +249,24 @@ def _emit_f02(
     elif any(e.get("code") == "F02_IDENTITY_SWITCH" for e in events):
         return
     events.append(payload)
+
+
+def identity_failures(events: list[dict] | None) -> list[dict]:
+    """Map tracked identity events to result failures (pure, no I/O)."""
+    from . import failures
+
+    out: list[dict] = []
+    for ev in events or []:
+        detail = {k: v for k, v in ev.items() if k not in ("code", "stage", "message")}
+        out.append(
+            failures.failure(
+                ev.get("code", "F02_IDENTITY_SWITCH"),
+                ev.get("stage", "track"),
+                ev.get("message", "identity reacquisition issue"),
+                **detail,
+            ).to_dict()
+        )
+    return out
 
 
 def _find(
@@ -306,7 +352,7 @@ def track_athlete(
     rate: float = 12,
     progress=lambda f: None,
     cancelled=lambda: None,
-) -> tuple[Track, list[dict]]:
+) -> Track:
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise EngineError("VIDEO_DECODE_FAILED", "Could not read this video.")
@@ -325,6 +371,9 @@ def track_athlete(
     had_low_sim_failure = False
     lost_episode_started_at: float | None = None
     last_t = 0.0
+    motion_samples: list[dict[str, float]] = []
+    previous_motion: np.ndarray | None = None
+    previous_motion_t = 0.0
     try:
         while cap.grab():
             i += 1
@@ -337,6 +386,38 @@ def track_athlete(
             size = (w, h)
             t = i / fps
             last_t = t
+            if n % MOTION_EVERY == 0:
+                try:
+                    small_w = 160
+                    small_h = max(1, round(h * small_w / w))
+                    small = cv2.resize(
+                        frame, (small_w, small_h), interpolation=cv2.INTER_AREA
+                    )
+                    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).astype(np.float32)
+                    if (
+                        previous_motion is not None
+                        and gray.shape == previous_motion.shape
+                    ):
+                        dt = t - previous_motion_t
+                        if dt > 0:
+                            window = cv2.createHanningWindow(
+                                (small_w, small_h), cv2.CV_32F
+                            )
+                            (dx, dy), response = cv2.phaseCorrelate(
+                                previous_motion, gray, window
+                            )
+                            motion_samples.append(
+                                {
+                                    "dt": float(dt),
+                                    "dx": float(dx / small_w),
+                                    "dy": float(dy / small_w),
+                                    "response": float(response),
+                                }
+                            )
+                    previous_motion, previous_motion_t = gray, t
+                except Exception:  # noqa: BLE001
+                    # A camera estimate is optional; tracking must never fail for it.
+                    previous_motion = None
             if not primed:
                 first = _dominant(detector, frame, lock)
                 if first is not None:
@@ -392,13 +473,10 @@ def track_athlete(
                     episode=emit_episode,
                     attempt=emit_attempt,
                 )
-                if (
-                    emit_episode is not None
-                    and any(
-                        ev.get("code") == "F02_IDENTITY_SWITCH"
-                        and ev.get("episode") == emit_episode
-                        for ev in track_events
-                    )
+                if emit_episode is not None and any(
+                    ev.get("code") == "F02_IDENTITY_SWITCH"
+                    and ev.get("episode") == emit_episode
+                    for ev in track_events
                 ):
                     had_low_sim_failure = True
             if found is not None:
@@ -439,7 +517,10 @@ def track_athlete(
         and had_low_sim_failure
     ):
         for ev in reversed(track_events):
-            if ev.get("code") == "F02_IDENTITY_SWITCH" and ev.get("episode") == lost_episode:
+            if (
+                ev.get("code") == "F02_IDENTITY_SWITCH"
+                and ev.get("episode") == lost_episode
+            ):
                 duration = max(0.0, float(last_t) - float(lost_episode_started_at))
                 if duration >= 1.0:
                     ev["message"] = (
@@ -463,7 +544,7 @@ def track_athlete(
         size[0],
         size[1],
         fps / stride,
-        identity_events=track_events,
+        identity_events=list(track_events),
+        camera_motion=movement.classify_camera_motion(motion_samples),
     )
-    track.identity_events = track_events
     return track

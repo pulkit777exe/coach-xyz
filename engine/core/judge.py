@@ -6,15 +6,17 @@ labelled generically, and coaching text is generated from the measurements.
 """
 
 import logging
+import math
 import os
 import tempfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from . import config, failures, llm, measure, prompts, provenance, video
+from . import config, failures, llm, measure, prompts, provenance, sports, video
 from .errors import Cancelled
 from .motion import Candidate
 from .sports import KNOWN, Pack
@@ -37,6 +39,14 @@ class Rating(BaseModel):
         "unable_to_assess",
         "not_applicable",
     ]
+
+
+class DrillCard(BaseModel):
+    title: str
+    why: str = ""
+    cue: str = ""
+    reps: str = ""
+    success_criteria: str = ""
 
 
 class Verdict(BaseModel):
@@ -65,6 +75,8 @@ class Review(BaseModel):
     priority_drill: str
     tactical_summary: str = ""
     key_insights: list[str] = []
+    # Optional structured drills for V2-B. Additive/backward-compatible.
+    drill_cards: list[DrillCard] = []
 
 
 @dataclass
@@ -78,6 +90,7 @@ class Judgement:
     priority_drill: str = ""
     tactical_summary: str = ""
     key_insights: list[str] = field(default_factory=list)
+    drill_cards: list[dict[str, Any]] = field(default_factory=list)
     model: str | None = None
     reason: str | None = None
     prompt_hash: str | None = None
@@ -89,20 +102,18 @@ def _windows(track: Track, cands: list[Candidate]) -> list[tuple[float, float]] 
     budget = config.settings.proxy_max_s
     if track.t[-1] <= budget:
         return None
-    spans, used = [], 0.0
+    spans: list[tuple[float, float]] = []
     for c in sorted(cands, key=lambda c: -c.strength):
         a, b = max(0.0, c.t - 3.0), min(float(track.t[-1]), c.t + 2.5)
-        if used + (b - a) > budget:
-            continue
-        spans.append((a, b))
-        used += b - a
-    merged: list[list[float]] = []
-    for a, b in sorted(spans):
-        if merged and a <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], b)
-        else:
-            merged.append([a, b])
-    return [(a, b) for a, b in merged]
+        merged: list[tuple[float, float]] = []
+        for start, end in sorted([*spans, (a, b)]):
+            if merged and start <= merged[-1][1]:
+                previous_start, previous_end = merged.pop()
+                start, end = previous_start, max(previous_end, end)
+            merged.append((start, end))
+        if sum(end - start for start, end in merged) <= budget + 1e-6:
+            spans = merged
+    return spans
 
 
 def _clean_tags(tags: list[str]) -> list[str]:
@@ -154,25 +165,28 @@ def _clean(v: Verdict, pack: Pack) -> dict:
     )
     result = v.result if v.result in pack.results else "unknown"
     pressure = v.pressure if v.pressure in ("open", "contested", "tight") else "unknown"
-    confidence = max(0.0, min(1.0, v.confidence))
-    if v.state in ("confirmed", "rejected", "uncertain"):
-        state = v.state
-    elif not v.is_event:
+    confidence = (
+        max(0.0, min(1.0, v.confidence)) if math.isfinite(v.confidence) else 0.0
+    )
+    if v.state == "uncertain" or (v.state == "confirmed" and not v.is_event):
+        state = "uncertain"
+    elif not v.is_event or v.state == "rejected":
         state = "rejected"
     elif confidence < 0.5:
         state = "uncertain"
     else:
         state = "confirmed"
+    confirmed = state == "confirmed"
     return {
-        "is_event": v.is_event,
+        "is_event": state != "rejected",
         "state": state,
         "type": kind,
-        "result": result,
-        "feedback": v.feedback.strip(),
+        "result": result if confirmed else "unknown",
+        "feedback": v.feedback.strip() if confirmed else "",
         "confidence": confidence,
-        "ratings": {r.criterion: r.rating for r in v.ratings},
-        "tags": _clean_tags(v.tags),
-        "pressure": pressure,
+        "ratings": {r.criterion: r.rating for r in v.ratings} if confirmed else {},
+        "tags": _clean_tags(v.tags) if confirmed else [],
+        "pressure": pressure if confirmed else "unknown",
     }
 
 
@@ -213,30 +227,6 @@ def rules(
     )
 
 
-def reconcile(judgement: Judgement, pack: Pack) -> Judgement:
-    """Normalise verdict vocabulary after the sport was identified mid-pipeline."""
-    fallback_type = "other" if "other" in pack.event_types else pack.event_types[0]
-    fallback_result = (
-        "unknown"
-        if "unknown" in pack.results
-        else pack.neutral[0]
-        if pack.neutral
-        else pack.results[0]
-        if pack.results
-        else "unknown"
-    )
-    for verdict in judgement.verdicts.values():
-        if verdict["type"] not in pack.event_types:
-            verdict["type"] = fallback_type
-        if verdict["result"] not in pack.results:
-            verdict["result"] = fallback_result
-    unsupported = _drop_unsupported_ratings(judgement.verdicts, pack)
-    if unsupported:
-        judgement.failures = [*judgement.failures, unsupported]
-    judgement.sport = pack.name
-    return judgement
-
-
 def review(
     track: Track,
     cands: list[Candidate],
@@ -273,7 +263,7 @@ def review(
         )
         moments = []
         shown = set()
-        for n, (c, m) in enumerate(zip(cands, measured, strict=False), 1):
+        for n, (c, m) in enumerate(zip(cands, measured, strict=True), 1):
             reel = video.to_reel(segments, c.t)
             if reel is None:
                 continue
@@ -281,7 +271,7 @@ def review(
             numbers = [
                 f"{r['label']} {r['value']:.0f}°"
                 for r in m["criteria"]
-                if r["value"] is not None
+                if r["value"] is not None and r.get("state") == "valid"
             ]
             moments.append({"n": n, "time": reel, "measured": numbers})
         user = prompts.judge_prompt(pack, sport_known, moments)
@@ -320,40 +310,44 @@ def review(
         if os.path.exists(proxy):
             os.unlink(proxy)
 
-    sport = out.sport if out.sport in KNOWN else pack.name
+    if not sport_known and out.sport in KNOWN:
+        pack = sports.load(out.sport)
+    counts = Counter(v.candidate for v in out.events)
     verdicts = {
         v.candidate - 1: _clean(v, pack)
         for v in out.events
-        if 1 <= v.candidate <= len(cands)
+        if v.candidate - 1 in shown and counts[v.candidate] == 1
     }
+    missing = shown.difference(verdicts)
     unseen = [i for i in range(len(cands)) if i not in shown]
+    fallback_type = "other" if "other" in pack.event_types else pack.event_types[0]
     for i in range(len(cands)):
         if i in verdicts:
             continue
-        if i in shown:
-            verdicts[i] = {
-                "is_event": False,
-                "state": "rejected",
-                "type": "other",
-                "result": "unknown",
-                "feedback": "",
-                "confidence": 0.0,
-                "ratings": {},
-                "tags": [],
-                "pressure": "unknown",
-            }
-        else:
-            verdicts[i] = {
-                "is_event": True,
-                "state": "candidate",
-                "type": "other" if "other" in pack.event_types else pack.event_types[0],
-                "result": "unknown",
-                "feedback": "This moment was not shown in the model review clip; it remains an unreviewed candidate.",
-                "confidence": 0.0,
-                "ratings": {},
-                "tags": ["unreviewed"],
-                "pressure": "unknown",
-            }
+        verdicts[i] = {
+            "is_event": True,
+            "state": "uncertain" if i in shown else "candidate",
+            "type": fallback_type,
+            "result": "unknown",
+            "feedback": (
+                "The model did not return a clear verdict for this moment."
+                if i in shown
+                else "The model review clip did not include this moment. It remains an unreviewed candidate."
+            ),
+            "confidence": 0.0,
+            "ratings": {},
+            "tags": [] if i in shown else ["unreviewed"],
+            "pressure": "unknown",
+        }
+    if missing:
+        failure_list.append(
+            failures.failure(
+                "F12_INVALID_STRUCTURED_RESPONSE",
+                "judge",
+                "model omitted or duplicated verdicts for some shown moments",
+                candidate_indices=sorted(missing),
+            ).to_dict()
+        )
     if unseen:
         unseen_sorted = sorted(unseen)
         unseen_times = []
@@ -379,16 +373,33 @@ def review(
     unsupported = _drop_unsupported_ratings(verdicts, pack)
     if unsupported:
         failure_list.append(unsupported)
+    has_confirmed = any(v["state"] == "confirmed" for v in verdicts.values())
+    raw_model_drill_cards = out.drill_cards if has_confirmed else []
+    drill_cards = [
+        c.model_dump() if hasattr(c, "model_dump") else dict(c)
+        for c in raw_model_drill_cards
+    ][:4]
+    try:
+        log.info(
+            "drill_cards_telemetry stage=judge source=model sport=%s drill_cards_model_count=%d drill_cards_capped=%d drill_cards_final_count=%d",
+            pack.name,
+            len(raw_model_drill_cards),
+            max(0, len(raw_model_drill_cards) - len(drill_cards)),
+            len(drill_cards),
+        )
+    except Exception:
+        log.warning("drill_cards_telemetry_failed stage=judge", exc_info=True)
     return Judgement(
         source="model",
-        sport=sport,
+        sport=pack.name,
         verdicts=verdicts,
-        summary=out.summary.strip(),
-        strengths=out.strengths[:3],
-        focus_areas=out.focus_areas[:3],
-        priority_drill=out.priority_drill.strip(),
-        tactical_summary=out.tactical_summary.strip(),
-        key_insights=out.key_insights[:4],
+        summary=out.summary.strip() if has_confirmed else "",
+        strengths=out.strengths[:3] if has_confirmed else [],
+        focus_areas=out.focus_areas[:3] if has_confirmed else [],
+        priority_drill=out.priority_drill.strip() if has_confirmed else "",
+        tactical_summary=out.tactical_summary.strip() if has_confirmed else "",
+        key_insights=out.key_insights[:4] if has_confirmed else [],
+        drill_cards=drill_cards,
         model=used,
         prompt_hash=prompt_digest,
         judged_at=datetime.now(UTC).isoformat(),

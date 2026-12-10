@@ -1,0 +1,260 @@
+{
+  "schema_version": 5,
+  "sport": "basketball",
+  "action_id": "jump_shot",
+  "sport_pack_version": "1.0.0",
+  "player_name": "Player",
+  "session_date": null,
+  "job_status": "completed",
+  "form_score": 7.2,
+  "overall_rating": "Good",
+  "rating_status": "experimental_unvalidated",
+  "composite": {
+    "value": 7.2,
+    "scale": "0-10",
+    "status": "experimental_unvalidated",
+    "validated": false,
+    "method": "weighted_ideal_ranges_v1",
+    "coverage": 0.85,
+    "minimum_coverage": 0.5,
+    "scored_events": 2,
+    "considered_events": 2,
+    "excluded_from_research": true,
+    "reason": null
+  },
+  "top_tips": [
+    "Keep elbow tucked",
+    "Follow through higher"
+  ],
+  "summary": "Solid session with consistent release mechanics.",
+  "strengths": [
+    "Release height",
+    "Balance"
+  ],
+  "priority_drill": "Wall form shooting",
+  "shot_events": [
+    {
+      "timestamp": 2.0,
+      "event_type": "shot",
+      "form_score": 7.4,
+      "feedback": "Good release height.",
+      "result": "made",
+      "event_state": "confirmed",
+      "confirmed": true,
+      "key_observation": "Good release height.",
+      "confidence": 0.82,
+      "coverage": 0.9,
+      "metrics": [
+        {
+          "key": "elbow_angle",
+          "label": "Elbow angle",
+          "metric": "right_elbow_angle",
+          "unit": "deg",
+          "value": 92.0,
+          "ideal": [
+            85,
+            100
+          ],
+          "score": 0.9,
+          "note": "In range"
+        }
+      ],
+      "tags": [
+        "balanced base"
+      ],
+      "pressure": "open",
+      "matchup": null,
+      "form_breakdown": {
+        "elbow_angle": "good"
+      },
+      "biomechanics": {
+        "joint_angles": {
+          "right_elbow_angle": 92.0
+        },
+        "confidence": 0.82,
+        "measured_at_timestamp": 2.0
+      },
+      "weighted_scoring": {
+        "composite_score": 7.4,
+        "coverage": 0.9,
+        "weighted_rationale": "Good release height.",
+        "criteria": [
+          {
+            "criterion_id": "elbow_angle",
+            "criterion": "elbow_angle",
+            "label": "Elbow angle",
+            "measured_value": 92.0,
+            "unit": "deg",
+            "ideal_range": [
+              85,
+              100
+            ],
+            "acceptable_range": [
+              75,
+              110
+            ],
+            "score": 0.9,
+            "weight": 1.0,
+            "source": "pose",
+            "state": "valid",
+            "evidence_type": "measured",
+            "validation_status": "proposed",
+            "measurement_type": "angle",
+            "calibration": "none",
+            "source_frames": [
+              24
+            ],
+            "rationale": "In range"
+          }
+        ]
+      },
+      "injury_risk": null
+    }
+  ],
+  "success_rate_percent": 50.0,
+  "average_form_score": 7.2,
+  "average_score": 7.2,
+  "success_rate": 0.5,
+  "confidence": 0.82,
+  "confidence_kind": "event",
+  "pose_confidence": 0.88,
+  "session_metrics": [
+    {
+      "key": "tracking_coverage",
+      "label": "Tracking coverage",
+      "unit": "%",
+      "kind": "session",
+      "value": 95.0
+    }
+  ],
+  "stats": {
+    "groups": [],
+    "event_breakdown": [],
+    "outcomes": [],
+    "tags": [],
+    "trend": null,
+    "provenance": {
+      "measured": 1,
+      "counted": 0,
+      "observed": 0
+    },
+    "bands": {},
+    "unavailable": []
+  },
+  "tactical_summary": "Release mechanics were consistent across attempts.",
+  "key_insights": [
+    "Keep elbow alignment through release."
+  ],
+  "tracking_coverage": 0.95,
+  "total_events": 2,
+  "findings": [
+    {
+      "id": "job:e1",
+      "category": "shot",
+      "start_ms": 2000,
+      "end_ms": 2800,
+      "confidence": 0.82,
+      "confidence_band": "high",
+      "severity": "low",
+      "observation": "Good release height.",
+      "feedback": "Good release height.",
+      "form_score": 7.4,
+      "evidence_frames": [
+        24
+      ],
+      "measured_at_timestamp": 2.0,
+      "model_versions": {
+        "engine": "0.2.0"
+      },
+      "event_state": "confirmed",
+      "confirmed": true,
+      "review_state": "auto"
+    }
+  ],
+  "criteria_registry": [
+    {
+      "criterion_id": "elbow_angle",
+      "engine_key": "elbow_angle",
+      "label": "Elbow angle",
+      "evidence_type": "measured",
+      "validation_status": "proposed",
+      "measurement_type": "angle",
+      "calibration": "none",
+      "allowed_views": [
+        "side"
+      ],
+      "phase_scope": [
+        "release"
+      ],
+      "required_landmarks": [
+        "shoulder",
+        "elbow",
+        "wrist"
+      ],
+      "required_objects": [],
+      "quality_gate": "min_confidence",
+      "implementation": "partial",
+      "paper_definition": "Elbow flexion at release",
+      "implementation_note": "Pose-based proxy"
+    }
+  ],
+  "event_detection": {
+    "method": "motion_peak_plus_model_review",
+    "candidate_count": 3,
+    "confirmed": 2,
+    "uncertain": 0,
+    "rejected": 1,
+    "candidate": 0,
+    "validation_status": "unvalidated",
+    "note": "motion peaks are candidates until an independently validated event rule or model confirms them"
+  },
+  "failures": [],
+  "quality": {
+    "passed": true,
+    "issues": [],
+    "needs_review": false,
+    "partial_review": false
+  },
+  "needs_review": false,
+  "provenance": {
+    "engine": "0.2.0",
+    "model": "gemini-2.5-flash",
+    "analysis_prompt": "1",
+    "sport": "basketball",
+    "sport_pack_version": 1,
+    "analyzed_at": "2026-01-01T00:00:00+00:00"
+  },
+  "angle": "side",
+  "angle_source": "declared",
+  "detected_angle": "side",
+  "scope_note": "Jump shot from side view.",
+  "recommended_angles": [
+    {
+      "id": "front",
+      "label": "Front view",
+      "description": "See alignment."
+    }
+  ],
+  "video": {
+    "duration": 10.0,
+    "fps": 30.0,
+    "width": 1920,
+    "height": 1080,
+    "codec": "h264",
+    "sha256": "abc123"
+  },
+  "athlete": {
+    "track_coverage": 0.95,
+    "mean_confidence": 0.88,
+    "longest_gap_s": 0.2
+  },
+  "drill_cards": [
+    {
+      "title": "Wall form shooting",
+      "why": "Keep elbow tucked",
+      "cue": null,
+      "reps": null,
+      "success_criteria": null
+    }
+  ]
+}

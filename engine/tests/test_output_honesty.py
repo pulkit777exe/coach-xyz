@@ -86,6 +86,60 @@ def test_render_fmt_adds_space_for_word_units():
     assert render._fmt(10.0, "/10") == "10/10"
 
 
+def test_identity_events_survive_clean_save_load(tmp_path):
+    from core.track import clean, identity_failures
+
+    track = _track()
+    track.identity_events = [
+        {
+            "code": "F02_IDENTITY_SWITCH",
+            "stage": "track",
+            "message": "lost",
+            "t": 0.1,
+            "reacquired": False,
+            "episode": 1,
+            "attempts": 2,
+            "similarity": 0.1,
+            "threshold": 0.15,
+            "reason": "low_similarity_reacquire",
+        }
+    ]
+    cleaned = clean(track)
+    assert cleaned.identity_events == track.identity_events
+    assert cleaned.identity_events is not track.identity_events
+
+    path = tmp_path / "t.npz"
+    cleaned.save(str(path))
+    loaded = Track.load(str(path))
+    assert loaded.identity_events == cleaned.identity_events
+
+    failures = identity_failures(loaded.identity_events)
+    assert len(failures) == 1
+    assert failures[0]["code"] == "F02_IDENTITY_SWITCH"
+    assert failures[0]["stage"] == "track"
+    assert failures[0]["detail"]["episode"] == 1
+    assert failures[0]["retryable"] is False
+
+
+def test_track_load_missing_identity_events_defaults_empty(tmp_path):
+    import numpy as np
+
+    track = _track()
+    np.savez_compressed(
+        tmp_path / "old.npz",
+        t=track.t,
+        lm=track.lm,
+        box=track.box,
+        conf=track.conf,
+        size=[track.width, track.height],
+        rate=track.rate,
+        camera_motion=np.array("static"),
+    )
+    loaded = Track.load(str(tmp_path / "old.npz"))
+    assert loaded.identity_events == []
+    assert loaded.camera_motion == "static"
+
+
 def test_confirmed_unscored_events_report_event_confidence_kind():
     from core.motion import Candidate
 
@@ -171,6 +225,18 @@ from core import judge, video
 from core.judge import Review, Verdict
 
 
+def test_review_windows_count_overlaps_once(monkeypatch):
+    track = _track()
+    track.t *= 20
+    monkeypatch.setattr(judge.config.settings, "proxy_max_s", 12)
+    candidates = [
+        Candidate(i=0, t=10, strength=3, side="right"),
+        Candidate(i=1, t=11, strength=2, side="right"),
+        Candidate(i=2, t=30, strength=1, side="right"),
+    ]
+    assert judge._windows(track, candidates) == [(7, 13.5), (27, 32.5)]
+
+
 class _Model:
     def __init__(self, count=1):
         self.count = count
@@ -210,7 +276,9 @@ def test_unshown_candidates_remain_unreviewed_and_emit_f07(monkeypatch, tmp_path
     cands = [Candidate(5, 0.5, "right", 1.0), Candidate(10, 1.0, "right", 0.8)]
     measured = [{"criteria": []}, {"criteria": []}]
 
-    monkeypatch.setattr(video, "build_proxy", lambda *a, **k: [video.Segment(0.0, 0.0, 2.0)])
+    monkeypatch.setattr(
+        video, "build_proxy", lambda *a, **k: [video.Segment(0.0, 0.0, 2.0)]
+    )
 
     def fake_to_reel(segments, t):
         return 0.5 if abs(t - 0.5) < 1e-6 else None
@@ -256,7 +324,11 @@ def test_matchup_primary_metrics_not_overwritten_when_not_tracked():
     matchups = {
         5: {
             "roles": {"primary": "Ball handler", "opponent": "Defender"},
-            "primary": {"role": "Ball handler", "tracked": False, "metrics": [{"value": 123}]},
+            "primary": {
+                "role": "Ball handler",
+                "tracked": False,
+                "metrics": [{"value": 123}],
+            },
             "opponent": None,
             "frames": [],
         }
@@ -265,7 +337,9 @@ def test_matchup_primary_metrics_not_overwritten_when_not_tracked():
     assert evs[0]["matchup"]["primary"]["metrics"] == [{"value": 123}]
 
 
-def test_long_clip_window_omission_keeps_unseen_candidates_unreviewed(video, monkeypatch, tmp_path):
+def test_long_clip_window_omission_keeps_unseen_candidates_unreviewed(
+    video, monkeypatch, tmp_path
+):
     from core import config, judge, pipeline, sports
     from core import video as core_video
     from core.track import Lock
@@ -286,8 +360,15 @@ def test_long_clip_window_omission_keeps_unseen_candidates_unreviewed(video, mon
     dur = float(track.t[-1])
     cands = [
         Candidate(i=0, t=0.8, side="right", strength=1.0),
-        Candidate(i=min(len(track.t) // 2, len(track.t) - 1), t=max(0.8, dur / 2), side="right", strength=0.6),
-        Candidate(i=len(track.t) - 1, t=max(0.8, dur - 0.8), side="right", strength=0.4),
+        Candidate(
+            i=min(len(track.t) // 2, len(track.t) - 1),
+            t=max(0.8, dur / 2),
+            side="right",
+            strength=0.6,
+        ),
+        Candidate(
+            i=len(track.t) - 1, t=max(0.8, dur - 0.8), side="right", strength=0.4
+        ),
     ]
     # Ensure distinct, in-range times.
     for c in cands:
@@ -303,9 +384,13 @@ def test_long_clip_window_omission_keeps_unseen_candidates_unreviewed(video, mon
         fps=config.settings.proxy_fps,
         cancelled=lambda: None,
     )
-    shown = [i for i, c in enumerate(cands) if core_video.to_reel(segments, c.t) is not None]
+    shown = [
+        i for i, c in enumerate(cands) if core_video.to_reel(segments, c.t) is not None
+    ]
     assert shown, "expected at least one candidate in the review clip"
-    assert len(shown) < len(cands), "expected window omission to leave a candidate unseen"
+    assert len(shown) < len(cands), (
+        "expected window omission to leave a candidate unseen"
+    )
 
     class _ShownModel(_Model):
         def __init__(self, indices):
@@ -356,7 +441,55 @@ def test_long_clip_window_omission_keeps_unseen_candidates_unreviewed(video, mon
 
     f07 = [f for f in out.failures if f["code"] == "F07_MISSED_CANDIDATE"]
     assert f07
-    assert sorted(f07[0].get("detail", {}).get("unseen_candidates", [])) == sorted(unseen)
+    assert sorted(f07[0].get("detail", {}).get("unseen_candidates", [])) == sorted(
+        unseen
+    )
+
+
+def test_model_omissions_duplicates_and_unseen_verdicts_do_not_confirm_events(
+    monkeypatch, tmp_path
+):
+    candidates = [
+        Candidate(i=i, t=float(i + 1), strength=1, side="right") for i in range(4)
+    ]
+    monkeypatch.setattr(
+        video, "build_proxy", lambda *a, **k: [video.Segment(0.0, 0.0, 3.1)]
+    )
+
+    class IncompleteModel(_Model):
+        def structured(self, *args, **kwargs):
+            name, review = super().structured(*args, **kwargs)
+            first, _, third, unseen = review.events
+            review.events = [
+                first,
+                first.model_copy(),
+                third.model_copy(update={"confidence": 0.1, "state": "confirmed"}),
+                unseen,
+            ]
+            return name, review
+
+    out = judge.review(
+        _track(),
+        candidates,
+        [{"criteria": []} for _ in candidates],
+        sports.load("basketball"),
+        str(tmp_path / "clip.mp4"),
+        sport_known=True,
+        make_llm=lambda: IncompleteModel(count=4),
+        workdir=str(tmp_path),
+    )
+    assert [out.verdicts[i]["state"] for i in range(4)] == [
+        "uncertain",
+        "uncertain",
+        "uncertain",
+        "candidate",
+    ]
+    assert all(verdict["result"] == "unknown" for verdict in out.verdicts.values())
+    assert out.summary == ""
+    assert {f["code"] for f in out.failures} == {
+        "F07_MISSED_CANDIDATE",
+        "F12_INVALID_STRUCTURED_RESPONSE",
+    }
 
 
 def test_identity_switch_failure_includes_reacquisition_context():
@@ -369,7 +502,9 @@ def test_identity_switch_failure_includes_reacquisition_context():
         pass
 
     frame = np.zeros((100, 100, 3), np.uint8)
-    person = people.Person(np.zeros((33, 4), np.float32), np.array([10, 10, 30, 30], np.float32), 0.9)
+    person = people.Person(
+        np.zeros((33, 4), np.float32), np.array([10, 10, 30, 30], np.float32), 0.9
+    )
     person.lm[0, 3] = 1.0
 
     orig_find = people.find_people
@@ -384,7 +519,9 @@ def test_identity_switch_failure_includes_reacquisition_context():
             _Det(),
             frame,
             3.25,
-            track_mod.Lock(signature=np.ones(4, np.float32), box=(50, 50, 70, 70), at=0.0),
+            track_mod.Lock(
+                signature=np.ones(4, np.float32), box=(50, 50, 70, 70), at=0.0
+            ),
             None,
             events=events,
         )
@@ -442,7 +579,12 @@ def test_partial_review_state_is_honest_in_result_payload():
                 "stage": "judge",
                 "message": "1 of 2 candidate moment(s) were not shown to the model for review",
                 "retryable": False,
-                "detail": {"unseen_candidates": [1], "unseen_count": 1, "shown_count": 1, "candidate_count": 2},
+                "detail": {
+                    "unseen_candidates": [1],
+                    "unseen_count": 1,
+                    "shown_count": 1,
+                    "candidate_count": 2,
+                },
             }
         ],
     )
@@ -485,11 +627,19 @@ def test_banner_and_cards_prioritize_honesty_on_dense_extreme_frames():
         "confirmed": False,
         "confidence": 0.0,
         "confidence_kind": "event",
-        "feedback": "This moment was not shown in the model review clip; it remains an unreviewed candidate. " * 4,
+        "feedback": "This moment was not shown in the model review clip; it remains an unreviewed candidate. "
+        * 4,
         "matchup": {
             "roles": {"primary": "Ball handler", "opponent": "Defender"},
-            "primary": {"metrics": [{"label": "Elbow angle", "value": 91.2, "unit": "°", "score": 0.7}]},
-            "opponent": {"role": "Defender", "metrics": [{"label": "Contest", "value": 1.1, "unit": "torso"}]},
+            "primary": {
+                "metrics": [
+                    {"label": "Elbow angle", "value": 91.2, "unit": "°", "score": 0.7}
+                ]
+            },
+            "opponent": {
+                "role": "Defender",
+                "metrics": [{"label": "Contest", "value": 1.1, "unit": "torso"}],
+            },
             "separation": {"distance": 1.4, "side": "left"},
         },
         "metrics": [{"label": "Release", "value": 42.0, "unit": "°", "score": 0.8}],
@@ -505,15 +655,26 @@ def test_banner_and_cards_prioritize_honesty_on_dense_extreme_frames():
     out["quality"]["issues"] = ["no_events", "low_track_coverage", "partial_review"]
     out["quality"]["partial_review"] = True
     out["failures"] = [
-        {"code": "F07_MISSED_CANDIDATE", "message": "1 of 4 candidate moment(s) were not shown to the model for review"},
-        {"code": "F13_INSUFFICIENT_COVERAGE", "message": "athlete track coverage was below the minimum confidence threshold"},
-        {"code": "F02_IDENTITY_SWITCH", "message": "low-similarity reacquisition while athlete was lost (similarity 0.05 < 0.15 at 3.25s)"},
+        {
+            "code": "F07_MISSED_CANDIDATE",
+            "message": "1 of 4 candidate moment(s) were not shown to the model for review",
+        },
+        {
+            "code": "F13_INSUFFICIENT_COVERAGE",
+            "message": "athlete track coverage was below the minimum confidence threshold",
+        },
+        {
+            "code": "F02_IDENTITY_SWITCH",
+            "message": "low-similarity reacquisition while athlete was lost (similarity 0.05 < 0.15 at 3.25s)",
+        },
     ]
     out["summary"]["confidence_kind"] = "tracking"
     out["summary"]["confidence"] = 0.42
     # extreme/narrow portrait frame
     frame = np.zeros((360, 120, 3), np.uint8)
-    reason = render._reason_card(frame, out, pack, 0.45, "No confirmed actions were detected in this clip.")
+    reason = render._reason_card(
+        frame, out, pack, 0.45, "No confirmed actions were detected in this clip."
+    )
     end = render._end_card(frame, out, pack, 0.45)
     assert reason.shape == frame.shape and end.shape == frame.shape
     # ensure cards drew into the image (not all black)
@@ -559,7 +720,9 @@ def test_long_media_multicandidate_review_and_render_honesty(tmp_path, monkeypat
     measured = [{"criteria": []} for _ in cands]
 
     # Deterministic multi-window omission: only first two candidate windows are included.
-    def fake_build_proxy(src, dst, *, box_at, marks, windows, fps, cancelled, max_s=None):
+    def fake_build_proxy(
+        src, dst, *, box_at, marks, windows, fps, cancelled, max_s=None
+    ):
         # create a tiny placeholder proxy file; fake model ignores actual video content
         with FFmpegWriter(dst, w, h, fps) as wr:
             for _ in range(max(1, int(fps * 2))):
@@ -570,14 +733,21 @@ def test_long_media_multicandidate_review_and_render_honesty(tmp_path, monkeypat
         ]
 
     monkeypatch.setattr(core_video, "build_proxy", fake_build_proxy)
-    shown = [i for i, c in enumerate(cands) if core_video.to_reel(
-        [
-            core_video.Segment(src_start=0.0, reel_start=0.0, duration=3.0),
-            core_video.Segment(src_start=4.0, reel_start=3.0, duration=3.0),
-        ],
-        c.t,
-    ) is not None]
-    assert shown == [0, 1], "expected deterministic omission leaving later candidates unseen"
+    shown = [
+        i
+        for i, c in enumerate(cands)
+        if core_video.to_reel(
+            [
+                core_video.Segment(src_start=0.0, reel_start=0.0, duration=3.0),
+                core_video.Segment(src_start=4.0, reel_start=3.0, duration=3.0),
+            ],
+            c.t,
+        )
+        is not None
+    ]
+    assert shown == [0, 1], (
+        "expected deterministic omission leaving later candidates unseen"
+    )
     assert len(shown) < len(cands)
 
     class _PartialModel:
@@ -628,7 +798,10 @@ def test_long_media_multicandidate_review_and_render_honesty(tmp_path, monkeypat
     assert unseen
     assert all(out_judge.verdicts[i]["state"] == "candidate" for i in unseen)
     assert all(out_judge.verdicts[i]["is_event"] is True for i in unseen)
-    assert all("unreviewed candidate" in (out_judge.verdicts[i].get("feedback") or "") for i in unseen)
+    assert all(
+        "unreviewed candidate" in (out_judge.verdicts[i].get("feedback") or "")
+        for i in unseen
+    )
     assert all(out_judge.verdicts[i]["state"] != "rejected" for i in unseen)
 
     res = result.build(
@@ -666,7 +839,14 @@ def test_long_media_multicandidate_review_and_render_honesty(tmp_path, monkeypat
     assert reason.mean() > 0 and end.mean() > 0
     # Empty/no-confirmed render path should also produce an honesty card video.
     out_vid = str(tmp_path / "empty.mp4")
-    thumbs = render.render_empty(path, res, pack, out_vid, Media(duration=float(seconds), fps=float(fps), has_audio=False, codec="h264"), reason="Actions were found but review was partial; some moments remain unreviewed.")
+    thumbs = render.render_empty(
+        path,
+        res,
+        pack,
+        out_vid,
+        Media(duration=float(seconds), fps=float(fps), has_audio=False, codec="h264"),
+        reason="Actions were found but review was partial; some moments remain unreviewed.",
+    )
     assert thumbs == []
     assert (tmp_path / "empty.mp4").exists()
 
@@ -674,38 +854,88 @@ def test_long_media_multicandidate_review_and_render_honesty(tmp_path, monkeypat
 def test_f07_detail_includes_unseen_times_and_partial_review_payload():
     pack = sports.load("basketball")
     track = _track()
-    cands = [Candidate(4, 0.4, "right", 1.0), Candidate(9, 0.9, "right", 0.8), Candidate(14, 1.4, "right", 0.7)]
+    cands = [
+        Candidate(4, 0.4, "right", 1.0),
+        Candidate(9, 0.9, "right", 0.8),
+        Candidate(14, 1.4, "right", 0.7),
+    ]
     judgement = Judgement(
         source="model",
         sport="basketball",
         verdicts={
-            0: {"is_event": True, "state": "confirmed", "type": "three_pointer", "result": "made", "feedback": "ok", "confidence": 0.9, "ratings": {}, "tags": [], "pressure": "unknown"},
-            1: {"is_event": True, "state": "candidate", "type": "three_pointer", "result": "unknown", "feedback": "unreviewed", "confidence": 0.0, "ratings": {}, "tags": ["unreviewed"], "pressure": "unknown"},
-            2: {"is_event": True, "state": "candidate", "type": "three_pointer", "result": "unknown", "feedback": "unreviewed", "confidence": 0.0, "ratings": {}, "tags": ["unreviewed"], "pressure": "unknown"},
-        },
-        failures=[{
-            "code": "F07_MISSED_CANDIDATE",
-            "stage": "judge",
-            "message": "2 of 3 candidate moment(s) were not shown to the model for review",
-            "retryable": False,
-            "detail": {
-                "unseen_candidates": [1, 2],
-                "unseen_candidate_times": [0.9, 1.4],
-                "unseen_count": 2,
-                "shown_count": 1,
-                "candidate_count": 3,
-                "partial_review": True,
+            0: {
+                "is_event": True,
+                "state": "confirmed",
+                "type": "three_pointer",
+                "result": "made",
+                "feedback": "ok",
+                "confidence": 0.9,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
             },
-        }],
+            1: {
+                "is_event": True,
+                "state": "candidate",
+                "type": "three_pointer",
+                "result": "unknown",
+                "feedback": "unreviewed",
+                "confidence": 0.0,
+                "ratings": {},
+                "tags": ["unreviewed"],
+                "pressure": "unknown",
+            },
+            2: {
+                "is_event": True,
+                "state": "candidate",
+                "type": "three_pointer",
+                "result": "unknown",
+                "feedback": "unreviewed",
+                "confidence": 0.0,
+                "ratings": {},
+                "tags": ["unreviewed"],
+                "pressure": "unknown",
+            },
+        },
+        failures=[
+            {
+                "code": "F07_MISSED_CANDIDATE",
+                "stage": "judge",
+                "message": "2 of 3 candidate moment(s) were not shown to the model for review",
+                "retryable": False,
+                "detail": {
+                    "unseen_candidates": [1, 2],
+                    "unseen_candidate_times": [0.9, 1.4],
+                    "unseen_count": 2,
+                    "shown_count": 1,
+                    "candidate_count": 3,
+                    "partial_review": True,
+                },
+            }
+        ],
     )
-    out = result.build("job", {"angle": "side"}, pack, track, Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"), cands, judgement, [], angle="side", angle_source="declared", failures_list=list(judgement.failures))
+    out = result.build(
+        "job",
+        {"angle": "side"},
+        pack,
+        track,
+        Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"),
+        cands,
+        judgement,
+        [],
+        angle="side",
+        angle_source="declared",
+        failures_list=list(judgement.failures),
+    )
     ed = out["event_detection"]
     assert ed["partial_review"] is True
     assert ed["unseen_candidates"] == [1, 2]
     assert ed["unseen_candidate_times"] == [0.9, 1.4]
     assert out["quality"]["partial_review"] is True
     assert "partial_review" in out["quality"]["issues"]
-    assert all(e["event_state"] != "rejected" for e in out["events"] if e["index"] in (2, 3))
+    assert all(
+        e["event_state"] != "rejected" for e in out["events"] if e["index"] in (2, 3)
+    )
 
 
 def test_render_empty_and_banner_extreme_dense_frames_prioritize_honesty(tmp_path):
@@ -714,56 +944,157 @@ def test_render_empty_and_banner_extreme_dense_frames_prioritize_honesty(tmp_pat
     res["quality"]["issues"] = ["no_events", "partial_review"]
     res["quality"]["partial_review"] = True
     res["failures"] = [
-        {"code": "F07_MISSED_CANDIDATE", "message": "2 of 5 candidate moment(s) were not shown to the model for review"},
-        {"code": "F02_IDENTITY_SWITCH", "message": "low-similarity reacquisition while athlete was lost (similarity 0.05 < 0.15 at 3.25s)"},
+        {
+            "code": "F07_MISSED_CANDIDATE",
+            "message": "2 of 5 candidate moment(s) were not shown to the model for review",
+        },
+        {
+            "code": "F02_IDENTITY_SWITCH",
+            "message": "low-similarity reacquisition while athlete was lost (similarity 0.05 < 0.15 at 3.25s)",
+        },
     ]
     res["summary"]["confidence_kind"] = "tracking"
     res["summary"]["confidence"] = 0.31
     frame = np.zeros((220, 90, 3), np.uint8)
-    reason = render._reason_card(frame, res, pack, 0.35, "No confirmed actions were detected in this clip.")
+    reason = render._reason_card(
+        frame, res, pack, 0.35, "No confirmed actions were detected in this clip."
+    )
     assert reason.shape == frame.shape and reason.mean() > 0
     # render_empty path (end-of-clip honesty card video) on tiny/extreme source frame
     src = str(tmp_path / "src.mp4")
     import cv2
+
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
     vw = cv2.VideoWriter(src, fourcc, 10.0, (90, 220))
     for _ in range(5):
         vw.write(np.zeros((220, 90, 3), np.uint8))
     vw.release()
     out_path = str(tmp_path / "out.mp4")
-    thumbs = render.render_empty(src, res, pack, out_path, Media(duration=0.5, fps=10.0, has_audio=False, codec="h264"), reason="No confirmed actions were detected in this clip.")
+    thumbs = render.render_empty(
+        src,
+        res,
+        pack,
+        out_path,
+        Media(duration=0.5, fps=10.0, has_audio=False, codec="h264"),
+        reason="No confirmed actions were detected in this clip.",
+    )
     assert thumbs == []
     assert (tmp_path / "out.mp4").exists()
     # dense banner in narrow/short space keeps honesty cues and stays bounded
     e = {
-        "index": 1, "type": "layup", "result": "unknown", "score": None,
-        "event_state": "candidate", "confirmed": False, "confidence": 0.0,
-        "confidence_kind": "event", "feedback": "Unreviewed candidate. " * 12,
-        "quality": {"needs_review": True}, "metrics": [{"label": "Knee", "value": 88, "unit": "°", "score": 0.6}],
-        "matchup": {"primary": {"metrics": [{"label": "Knee", "value": 88, "unit": "°", "score": 0.6}]}, "roles": {"primary": "Athlete"}},
+        "index": 1,
+        "type": "layup",
+        "result": "unknown",
+        "score": None,
+        "event_state": "candidate",
+        "confirmed": False,
+        "confidence": 0.0,
+        "confidence_kind": "event",
+        "feedback": "Unreviewed candidate. " * 12,
+        "quality": {"needs_review": True},
+        "metrics": [{"label": "Knee", "value": 88, "unit": "°", "score": 0.6}],
+        "matchup": {
+            "primary": {
+                "metrics": [{"label": "Knee", "value": 88, "unit": "°", "score": 0.6}]
+            },
+            "roles": {"primary": "Athlete"},
+        },
     }
     sprite, _ = render._banner(e, 120, 0.35, max_h=90)
     assert sprite.shape[1] == 120 and sprite.shape[0] <= 90 and sprite.mean() > 0
 
+
 def test_event_detection_normalizes_multiple_f07_records_and_edge_mix():
     pack = sports.load("basketball")
     track = _track()
-    cands = [Candidate(2, 0.2, "right", 1.0), Candidate(6, 0.6, "right", 0.9), Candidate(10, 1.0, "right", 0.8), Candidate(14, 1.4, "right", 0.7)]
+    cands = [
+        Candidate(2, 0.2, "right", 1.0),
+        Candidate(6, 0.6, "right", 0.9),
+        Candidate(10, 1.0, "right", 0.8),
+        Candidate(14, 1.4, "right", 0.7),
+    ]
     judgement = Judgement(
         source="model",
         sport="basketball",
         verdicts={
-            0: {"is_event": True, "state": "confirmed", "type": "three_pointer", "result": "made", "feedback": "ok", "confidence": 0.9, "ratings": {}, "tags": [], "pressure": "unknown"},
-            1: {"is_event": True, "state": "candidate", "type": "three_pointer", "result": "unknown", "feedback": "This moment was not shown in the model review clip; it remains an unreviewed candidate.", "confidence": 0.0, "ratings": {}, "tags": ["unreviewed"], "pressure": "unknown"},
-            2: {"is_event": True, "state": "uncertain", "type": "three_pointer", "result": "unknown", "feedback": "unclear", "confidence": 0.4, "ratings": {}, "tags": [], "pressure": "unknown"},
-            3: {"is_event": False, "state": "rejected", "type": "other", "result": "unknown", "feedback": "", "confidence": 0.0, "ratings": {}, "tags": [], "pressure": "unknown"},
+            0: {
+                "is_event": True,
+                "state": "confirmed",
+                "type": "three_pointer",
+                "result": "made",
+                "feedback": "ok",
+                "confidence": 0.9,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
+            },
+            1: {
+                "is_event": True,
+                "state": "candidate",
+                "type": "three_pointer",
+                "result": "unknown",
+                "feedback": "This moment was not shown in the model review clip; it remains an unreviewed candidate.",
+                "confidence": 0.0,
+                "ratings": {},
+                "tags": ["unreviewed"],
+                "pressure": "unknown",
+            },
+            2: {
+                "is_event": True,
+                "state": "uncertain",
+                "type": "three_pointer",
+                "result": "unknown",
+                "feedback": "unclear",
+                "confidence": 0.4,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
+            },
+            3: {
+                "is_event": False,
+                "state": "rejected",
+                "type": "other",
+                "result": "unknown",
+                "feedback": "",
+                "confidence": 0.0,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
+            },
         },
         failures=[
-            {"code": "F07_MISSED_CANDIDATE", "stage": "judge", "message": "partial", "retryable": False, "detail": {"unseen_candidates": [1, 99, "x"], "unseen_candidate_times": [999.0]}},
-            {"code": "F07_MISSED_CANDIDATE", "stage": "judge", "message": "partial-dup", "retryable": False, "detail": {"unseen_candidates": [1]}},
+            {
+                "code": "F07_MISSED_CANDIDATE",
+                "stage": "judge",
+                "message": "partial",
+                "retryable": False,
+                "detail": {
+                    "unseen_candidates": [1, 99, "x"],
+                    "unseen_candidate_times": [999.0],
+                },
+            },
+            {
+                "code": "F07_MISSED_CANDIDATE",
+                "stage": "judge",
+                "message": "partial-dup",
+                "retryable": False,
+                "detail": {"unseen_candidates": [1]},
+            },
         ],
     )
-    out = result.build("job", {"angle": "side"}, pack, track, Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"), cands, judgement, [], angle="side", angle_source="declared", failures_list=list(judgement.failures))
+    out = result.build(
+        "job",
+        {"angle": "side"},
+        pack,
+        track,
+        Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"),
+        cands,
+        judgement,
+        [],
+        angle="side",
+        angle_source="declared",
+        failures_list=list(judgement.failures),
+    )
     ed = out["event_detection"]
     assert ed["unseen_candidates"] == [1]
     assert ed["unseen_candidate_count"] == 1
@@ -781,12 +1112,44 @@ def test_event_detection_infers_unseen_from_unreviewed_verdicts_without_f07_deta
         source="model",
         sport="basketball",
         verdicts={
-            0: {"is_event": True, "state": "confirmed", "type": "three_pointer", "result": "made", "feedback": "ok", "confidence": 0.9, "ratings": {}, "tags": [], "pressure": "unknown"},
-            1: {"is_event": True, "state": "candidate", "type": "three_pointer", "result": "unknown", "feedback": "This moment was not shown in the model review clip; it remains an unreviewed candidate.", "confidence": 0.0, "ratings": {}, "tags": ["unreviewed"], "pressure": "unknown"},
+            0: {
+                "is_event": True,
+                "state": "confirmed",
+                "type": "three_pointer",
+                "result": "made",
+                "feedback": "ok",
+                "confidence": 0.9,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
+            },
+            1: {
+                "is_event": True,
+                "state": "candidate",
+                "type": "three_pointer",
+                "result": "unknown",
+                "feedback": "This moment was not shown in the model review clip; it remains an unreviewed candidate.",
+                "confidence": 0.0,
+                "ratings": {},
+                "tags": ["unreviewed"],
+                "pressure": "unknown",
+            },
         },
         failures=[],
     )
-    out = result.build("job", {"angle": "side"}, pack, track, Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"), cands, judgement, [], angle="side", angle_source="declared", failures_list=[])
+    out = result.build(
+        "job",
+        {"angle": "side"},
+        pack,
+        track,
+        Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"),
+        cands,
+        judgement,
+        [],
+        angle="side",
+        angle_source="declared",
+        failures_list=[],
+    )
     assert out["event_detection"]["unseen_candidates"] == [1]
     assert out["event_detection"]["unseen_candidate_times"] == [0.9]
     assert out["event_detection"]["partial_review"] is True
@@ -801,22 +1164,86 @@ def test_event_detection_review_complete_requires_full_confirmed_or_rejected_cov
         source="model",
         sport="basketball",
         verdicts={
-            0: {"is_event": True, "state": "confirmed", "type": "three_pointer", "result": "made", "feedback": "ok", "confidence": 0.9, "ratings": {}, "tags": [], "pressure": "unknown"},
-            1: {"is_event": False, "state": "rejected", "type": "other", "result": "unknown", "feedback": "", "confidence": 0.0, "ratings": {}, "tags": [], "pressure": "unknown"},
+            0: {
+                "is_event": True,
+                "state": "confirmed",
+                "type": "three_pointer",
+                "result": "made",
+                "feedback": "ok",
+                "confidence": 0.9,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
+            },
+            1: {
+                "is_event": False,
+                "state": "rejected",
+                "type": "other",
+                "result": "unknown",
+                "feedback": "",
+                "confidence": 0.0,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
+            },
         },
     )
-    out = result.build("job", {"angle": "side"}, pack, track, Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"), cands, complete, [], angle="side", angle_source="declared", failures_list=[])
+    out = result.build(
+        "job",
+        {"angle": "side"},
+        pack,
+        track,
+        Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"),
+        cands,
+        complete,
+        [],
+        angle="side",
+        angle_source="declared",
+        failures_list=[],
+    )
     assert out["event_detection"]["partial_review"] is False
     assert out["event_detection"]["review_complete"] is True
     mixed_uncertain = Judgement(
         source="model",
         sport="basketball",
         verdicts={
-            0: {"is_event": True, "state": "confirmed", "type": "three_pointer", "result": "made", "feedback": "ok", "confidence": 0.9, "ratings": {}, "tags": [], "pressure": "unknown"},
-            1: {"is_event": True, "state": "uncertain", "type": "three_pointer", "result": "unknown", "feedback": "unclear", "confidence": 0.4, "ratings": {}, "tags": [], "pressure": "unknown"},
+            0: {
+                "is_event": True,
+                "state": "confirmed",
+                "type": "three_pointer",
+                "result": "made",
+                "feedback": "ok",
+                "confidence": 0.9,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
+            },
+            1: {
+                "is_event": True,
+                "state": "uncertain",
+                "type": "three_pointer",
+                "result": "unknown",
+                "feedback": "unclear",
+                "confidence": 0.4,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
+            },
         },
     )
-    out2 = result.build("job", {"angle": "side"}, pack, track, Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"), cands, mixed_uncertain, [], angle="side", angle_source="declared", failures_list=[])
+    out2 = result.build(
+        "job",
+        {"angle": "side"},
+        pack,
+        track,
+        Media(duration=2.0, fps=30.0, has_audio=False, codec="h264"),
+        cands,
+        mixed_uncertain,
+        [],
+        angle="side",
+        angle_source="declared",
+        failures_list=[],
+    )
     assert out2["event_detection"]["partial_review"] is True
     assert out2["event_detection"]["review_complete"] is False
 
@@ -834,7 +1261,12 @@ def test_banner_compact_keeps_honesty_cues_on_pathological_density():
         "feedback": "Unreviewed candidate with long feedback " * 20,
         "quality": {"needs_review": True},
         "metrics": [{"label": "Elbow", "value": 88, "unit": "°", "score": 0.4}],
-        "matchup": {"primary": {"metrics": [{"label": "Elbow", "value": 88, "unit": "°", "score": 0.4}]}, "roles": {"primary": "Athlete"}},
+        "matchup": {
+            "primary": {
+                "metrics": [{"label": "Elbow", "value": 88, "unit": "°", "score": 0.4}]
+            },
+            "roles": {"primary": "Athlete"},
+        },
     }
     sprite, alpha = render._banner(e, 110, 0.3, max_h=60)
     assert sprite.shape[1] == 110
@@ -906,7 +1338,6 @@ def test_composite_reason_distinguishes_no_applicable_measurable_criteria():
     assert composite["coverage"] == 0.0
 
 
-
 def test_track_identity_events_contract_and_episode_updates(tmp_path):
     import cv2
     import numpy as np
@@ -933,7 +1364,9 @@ def test_track_identity_events_contract_and_episode_updates(tmp_path):
         def close(self):
             pass
 
-    person = people.Person(np.full((33, 4), 0.5, np.float32), np.array([40, 20, 70, 80], np.float32), 0.9)
+    person = people.Person(
+        np.full((33, 4), 0.5, np.float32), np.array([40, 20, 70, 80], np.float32), 0.9
+    )
     orig_find_people = people.find_people
     orig_signature = people.signature
     orig_similarity = people.similarity
@@ -958,9 +1391,15 @@ def test_track_identity_events_contract_and_episode_updates(tmp_path):
         people.signature = lambda frame, box: np.ones(4, np.float32)
         people.similarity = lambda a, b: 0.05
         frame = np.zeros((90, 120, 3), np.uint8)
-        lock = track_mod.Lock(signature=np.ones(4, np.float32), box=(50, 50, 70, 70), at=0.0)
-        out1 = track_mod._find(None, frame, 1.0, lock, None, events=events, episode=1, attempt=1)
-        out2 = track_mod._find(None, frame, 2.0, lock, None, events=events, episode=1, attempt=2)
+        lock = track_mod.Lock(
+            signature=np.ones(4, np.float32), box=(50, 50, 70, 70), at=0.0
+        )
+        out1 = track_mod._find(
+            None, frame, 1.0, lock, None, events=events, episode=1, attempt=1
+        )
+        out2 = track_mod._find(
+            None, frame, 2.0, lock, None, events=events, episode=1, attempt=2
+        )
         assert out1 is None and out2 is None
         f02 = [e for e in events if e.get("code") == "F02_IDENTITY_SWITCH"]
         assert len(f02) == 1
@@ -1000,8 +1439,14 @@ def test_identity_loss_episode_emits_f02_for_sustained_low_similarity(tmp_path):
         def close(self):
             pass
 
-    person_a = people.Person(np.full((33, 4), 0.5, np.float32), np.array([20, 20, 50, 80], np.float32), 0.95)
-    person_b = people.Person(np.full((33, 4), 0.5, np.float32), np.array([140, 20, 180, 80], np.float32), 0.95)
+    person_a = people.Person(
+        np.full((33, 4), 0.5, np.float32), np.array([20, 20, 50, 80], np.float32), 0.95
+    )
+    person_b = people.Person(
+        np.full((33, 4), 0.5, np.float32),
+        np.array([140, 20, 180, 80], np.float32),
+        0.95,
+    )
     sig_a = np.array([1.0, 0.0, 0.0, 0.0], np.float32)
     sig_b = np.array([0.0, 1.0, 0.0, 0.0], np.float32)
 
@@ -1022,7 +1467,11 @@ def test_identity_loss_episode_emits_f02_for_sustained_low_similarity(tmp_path):
 
         people.find_people = fake_find_people
         people.signature = fake_signature
-        people.similarity = lambda a, b: 1.0 if a is b or (a is not None and b is not None and np.allclose(a, b)) else 0.0
+        people.similarity = lambda a, b: (
+            1.0
+            if a is b or (a is not None and b is not None and np.allclose(a, b))
+            else 0.0
+        )
 
         tr = track_mod.track_athlete(path, Det(), track_mod.Lock(None), rate=8)
         f02 = [e for e in tr.identity_events if e.get("code") == "F02_IDENTITY_SWITCH"]
@@ -1031,7 +1480,9 @@ def test_identity_loss_episode_emits_f02_for_sustained_low_similarity(tmp_path):
         assert ev["reacquired"] is False
         assert ev.get("reason") == "low_similarity_reacquire"
         assert ev.get("similarity") == 0.0
-        assert "low-similarity reacquisition while athlete was lost" in ev.get("message", "")
+        assert "low-similarity reacquisition while athlete was lost" in ev.get(
+            "message", ""
+        )
         # Episode metadata and/or sustained-loss annotation should be informative.
         assert ev.get("episode") == 1
         assert ev.get("attempts", 0) >= 1

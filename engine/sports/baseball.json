@@ -4,7 +4,8 @@
   "action": {
     "signal": "wrist_speed",
     "min_gap_s": 1.5,
-    "floor": 4.0
+    "floor": 4.0,
+    "id": "baseball_swing"
   },
   "event_types": [
     "swing",
@@ -46,7 +47,27 @@
       ],
       "weight": 0.3,
       "look_for": "arms extending through the zone, hands inside the ball",
-      "drill": "Tee work: finish with both arms extended toward the pitcher."
+      "drill": "Tee work: finish with both arms extended toward the pitcher.",
+      "criterion_id": "BA01",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side"
+      ],
+      "phase_scope": [
+        "swing",
+        "contact"
+      ],
+      "implementation_note": "Single-window image-plane elbow angle; the bat is not tracked.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "posture",
@@ -62,7 +83,29 @@
       ],
       "weight": 0.25,
       "look_for": "athletic tilt, head still, no lunging",
-      "drill": "Mirror swings, check the tilt stays constant."
+      "drill": "Mirror swings, check the tilt stays constant.",
+      "criterion_id": "BA02",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side",
+        "front"
+      ],
+      "phase_scope": [
+        "stance",
+        "load",
+        "swing"
+      ],
+      "implementation_note": "Image-plane trunk lean, not a 3D posture reconstruction.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "base",
@@ -78,7 +121,27 @@
       ],
       "weight": 0.25,
       "look_for": "stable flexed base, weight moving to the front side",
-      "drill": "Stride-and-stop drill: land balanced before swinging."
+      "drill": "Stride-and-stop drill: land balanced before swinging.",
+      "criterion_id": "BA03",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side"
+      ],
+      "phase_scope": [
+        "stance",
+        "stride"
+      ],
+      "implementation_note": "Single-window image-plane knee angle, not a weight-transfer trajectory.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "hips",
@@ -94,7 +157,28 @@
       ],
       "weight": 0.2,
       "look_for": "hips opening ahead of the hands",
-      "drill": "Hip-lead drill with a med ball."
+      "drill": "Hip-lead drill with a med ball.",
+      "criterion_id": "BA04",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side",
+        "front"
+      ],
+      "phase_scope": [
+        "load",
+        "swing"
+      ],
+      "implementation_note": "Image-plane hip angle, not a calibrated pelvis rotation.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     }
   ],
   "key_metrics": [
@@ -157,5 +241,55 @@
     }
   ],
   "display_s": 2.5,
-  "coaching_note": "Judge the swing: stance, load, stride, contact, finish."
+  "coaching_note": "Judge the swing: stance, load, stride, contact, finish.",
+  "pack_version": "0.1.0",
+  "validation_status": "proposed",
+  "scope_note": "Product-only pack for the baseball swing. It is not part of the research protocol and has no paper-derived criteria; criterion IDs are engine-local. Ranges are provisional product heuristics, not validated coaching standards.",
+  "phases": [
+    {
+      "id": "stance",
+      "label": "Stance",
+      "definition": "Initial setup and foot alignment."
+    },
+    {
+      "id": "load",
+      "label": "Load",
+      "definition": "Weight shifts back and the hands load."
+    },
+    {
+      "id": "stride",
+      "label": "Stride",
+      "definition": "Front foot travels toward the pitcher."
+    },
+    {
+      "id": "swing",
+      "label": "Swing",
+      "definition": "Hips and hands accelerate through the zone."
+    },
+    {
+      "id": "contact",
+      "label": "Contact",
+      "definition": "Bat meets the ball."
+    },
+    {
+      "id": "follow_through",
+      "label": "Follow-through",
+      "definition": "Bat finishes and balance is retained."
+    }
+  ],
+  "objects": [],
+  "paper_criteria": [],
+  "aggregation": "disabled_until_validated",
+  "fallback": {
+    "permitted": [
+      "valid measured criteria",
+      "candidate intervals",
+      "deterministic rule outputs labelled as candidates"
+    ],
+    "restricted_states": [
+      "confirmed events",
+      "qualitative VLM observations"
+    ],
+    "note": "degraded mode reports only what pose measurements support; motion peaks stay candidates and no VLM qualitative interpretation is produced"
+  }
 }
