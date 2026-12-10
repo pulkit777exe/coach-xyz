@@ -2,8 +2,6 @@ name: coachai-prod
 
 services:
   engine:
-    networks:
-      - coachai_net
     build:
       context: ./engine
       dockerfile: Dockerfile
@@ -13,7 +11,9 @@ services:
       PYTHONUNBUFFERED: "1"
       DATA_DIR: /app/data
       SERVICE_TOKEN: ${SERVICE_TOKEN:?SERVICE_TOKEN is required}
-      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      # Engine-side analysis pool: ENGINE_WORKERS (not the server's
+      # WORKER_CONCURRENCY, which this container does not read).
+      ENGINE_WORKERS: ${ENGINE_WORKERS:-2}
       SERVER_URL: ${FRONTEND_URL:-http://localhost:3000}
     expose:
       - "8001"
@@ -54,8 +54,6 @@ services:
       - coachai_net
 
   server:
-    networks:
-      - coachai_net
     build:
       context: ./server
       dockerfile: Dockerfile
@@ -67,6 +65,10 @@ services:
       DATABASE_URL: ${DATABASE_URL?DATABASE_URL is required}
       SERVICE_TOKEN: ${SERVICE_TOKEN:?SERVICE_TOKEN is required}
       REQUIRE_SERVICE_TOKEN: "1"
+      # Durable-queue drain concurrency inside this process (engine concurrency
+      # is ENGINE_WORKERS on the engine service above).
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      REPORT_WORKER_CONCURRENCY: ${REPORT_WORKER_CONCURRENCY:-1}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_DOMAIN: ${RESEND_FROM_DOMAIN:-}
@@ -112,8 +114,6 @@ services:
         max-file: "5"
     init: true
     restart: unless-stopped
-    networks:
-      - coachai_net
 
   web-next:
     build:

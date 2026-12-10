@@ -5,7 +5,7 @@
 This document explains how to run the Coach-XYZ system locally. The project has three tiers:
 
 - **`engine/`** — Python (3.11+ locally, 3.12-slim in Docker) + FastAPI video-analysis pipeline (MediaPipe + Gemini)
-- **`server/`** — Bun + Elysia middleware (BullMQ workers, Redis, Supabase persistence)
+- **`server/`** — Bun + Elysia middleware (Postgres-backed durable queue, org data layer, Supabase persistence)
 - **`web-next/`** — Next.js 16 + React 19 frontend (npm, not bun)
 
 There is **no Android / React Native app** and no `backend/`, `web/`, or root `cli/` directory anymore.
@@ -22,7 +22,9 @@ The CLI tool lives at `engine/cli/`.
 
 ```bash
 cp .env.prod.example .env
-# Fill in GEMINI_API_KEY, UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN
+# Fill in DATABASE_URL, SERVICE_TOKEN (+ REQUIRE_SERVICE_TOKEN=1), Auth0 vars.
+# GEMINI_API_KEY is optional: without it the engine still completes analysis
+# from pose measurements and deterministic coaching text.
 docker compose up --build
 ```
 
@@ -40,12 +42,13 @@ cd engine
 python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.sample .env            # fill in GEMINI_API_KEY, UPSTASH_REDIS_*
+cp .env.example .env           # optional: GEMINI_API_KEY, SERVICE_TOKEN, DATA_DIR
 python -m uvicorn main:app --host 0.0.0.0 --port 8001
 ```
 
-Required env: `GEMINI_API_KEY` (engine startup fails without it). Redis (Upstash) is used for
-job state, caching, and rate limiting; if unset, the engine still runs but job status is degraded.
+`GEMINI_API_KEY` is optional: without it (or when quota is exhausted) the engine
+still completes analysis from pose measurements and deterministic coaching text.
+Production (`ENVIRONMENT=production`) refuses to start without `SERVICE_TOKEN`.
 
 Run the test suite:
 
@@ -58,17 +61,17 @@ python -m pytest tests/ -q
 ```bash
 cd server
 bun install
-cp .env.example .env           # fill in UPSTASH_REDIS_*, optional DATABASE_URL, SENTRY_DSN
+cp .env.example .env           # set ENGINE_URL, DATABASE_URL, SERVICE_TOKEN, SENTRY_DSN
 bun run dev                    # or bun run start
 ```
 
 Required env: `ENGINE_URL` (`http://localhost:8001` by default). `DATABASE_URL` is optional —
-history/chat persistence degrades gracefully when absent. Rate limits default to
-scan 10/min, analysis 5/hr, chat 30/hr, download 60/hr, scan-progress 30/min,
-clips 60/hr, email 20/day per org, AI reports 10/hr per org (see `server/.env.example`).
-`RETENTION_DAYS` (default 365) drives the daily prune sweep; `ORG_DAILY_ANALYSIS_LIMIT`
-(default 50) caps analyses per org per UTC day; `WORKER_CONCURRENCY` (default 1)
-sizes the analysis worker.
+history, the durable analysis queue, share tokens, org data and rate-limit-backed features
+degrade gracefully when absent. Rate limits default to scan 10/min, analysis 5/hr, chat 30/hr,
+download 60/hr, scan-progress 30/min, clips 60/hr, email 20/day per org, AI reports 10/hr per
+org (see `server/.env.example`). `RETENTION_DAYS` (default 365) drives the daily prune sweep;
+`ORG_DAILY_ANALYSIS_LIMIT` (default 50) caps analyses per org per UTC day;
+`WORKER_CONCURRENCY` (default 1) sizes the analysis worker. There is no Redis or BullMQ.
 
 ### 3. Frontend (Next.js)
 
@@ -109,16 +112,17 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 
 | Variable | Where | Default | Required |
 |---|---|---|---|
-| `GEMINI_API_KEY` | engine | — | yes |
-| `GEMINI_MODEL` | engine | `gemini-2.5-flash` | no |
-| `GEMINI_ANALYSIS_TIMEOUT_S` / `CHAT_GEMINI_TIMEOUT_S` / `FFMPEG_TIMEOUT_S` | engine | `600` / `100` / `300` | no |
+| `GEMINI_API_KEY` | engine | — | no (deterministic fallback without it) |
+| `GEMINI_MODELS` | engine | `gemini-3.8-flash,gemini-3.8-flash-lite` | no |
+| `GEMINI_MIN_INTERVAL_S` / `GEMINI_TIMEOUT_S` / `GEMINI_THINKING_BUDGET` | engine | `2` / `240` / `0` | no |
+| `DATA_DIR` | engine | `./data` | no (persistent disk in production) |
 | `STORAGE_BACKEND` | engine | `local` (`s3` for S3-compatible buckets) | no |
-| `LOCAL_STORAGE_DIR` | engine | `./tmp/storage` | no |
 | `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT_URL` (+ AWS creds) | engine | — | yes (when `STORAGE_BACKEND=s3`) |
-| `SERVICE_TOKEN` | engine + server + web-next | — | recommended (identity boundary; inert if unset) |
+| `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no |
+| `ENVIRONMENT` | engine | `development` | no (`production` enforces the token + CORS checks) |
+| `SERVICE_TOKEN` | engine + server + web-next | — | yes in production (identity boundary; inert if unset in dev) |
+| `REQUIRE_SERVICE_TOKEN` | server | — | set to `1` in production |
 | `SERVER_URL` | engine | `http://localhost:8000` (CORS) | no |
-| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | engine + server | — | recommended |
-| `UPSTASH_REDIS_IOREDIS_URL` | server | derived from the REST pair | no (local Redis override) |
 | `ENGINE_URL` | server | `http://localhost:8001` | yes |
 | `FRONTEND_URL` | server | `http://localhost:3000` (CORS) | no |
 | `PORT` | server | `8000` | no |
@@ -130,13 +134,15 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `EMAIL_RATE_LIMIT` / `AI_REPORT_RATE_LIMIT` | server | `20` (per day/org) / `10` (per hour/org) | no |
 | `RETENTION_DAYS` | server | `365` (min 30) | no |
 | `ORG_DAILY_ANALYSIS_LIMIT` | server | `50` (per org per UTC day) | no |
-| `DATABASE_URL` | server | — | no (graceful degradation) |
+| `DATABASE_URL` | server | — | recommended (durable queue/history/org data; graceful degradation) |
+| `MAX_NON_UPLOAD_BODY_BYTES` | server | `2097152` | no |
 | `RESEND_API_KEY` (+ `RESEND_FROM_DOMAIN/NAME`) | server | — | no (email routes return 501 `EMAIL_NOT_CONFIGURED` when unset) |
 | `SENTRY_DSN` | engine + server + web | — | no |
 | `NEXT_PUBLIC_API_URL` | web-next | `http://localhost:8000` | yes |
+| `SERVICE_PROXY_MAX_BODY_BYTES` | web-next | `2097152` | no |
 | Auth0 vars (`AUTH0_*`, `APP_BASE_URL`) | web-next | — | yes (for auth) |
 
-Storage is **local by default** (`LOCAL_STORAGE_DIR`) with an **S3-compatible
+Storage is **local by default** (under `DATA_DIR`) with an **S3-compatible
 backend** (`STORAGE_BACKEND=s3`) for shared/production storage: immutable
 `raw/{session}/{angle}/{uuid}.mp4` sources plus one `results/{job}.mp4` per
 analysis, with presigned browser-direct uploads (`POST /upload-intent` →
@@ -170,19 +176,18 @@ coach/analyst/medical/player); the UI gates (`app/dashboard/layout.tsx`,
 ## Test suites
 
 ```bash
-cd engine   && python -m pytest tests/ -q   # 207 tests
-cd server   && bun test                      # 354 pass / 30 files (incl. admission, orgSubdomains, workerLifecycle, jobGuard, chatTurn)
-cd web-next && npm test                      # 180 tests / 18 files (vitest, incl. dataCore, pipelineFlow)
+cd engine   && python -m pytest tests/ -q
+cd server   && bun test
+cd web-next && npm test
 ```
 
 Or run everything TypeScript with `npm run check` from the repo root (adds
 `tsc --noEmit`, eslint, and prettier checks). The live smoke suite
-(`server/scripts/smokeOrgHttp.ts`, 51 checks) needs `.env` + a running server
-backed by Neon. DB-integration tests run against the live DB locally (Bun
-autoloads `server/.env`) and skip in CI without `DATABASE_URL`. Fully offline?
-Blank the infra env (`UPSTASH_REDIS_REST_URL/_TOKEN` + `DATABASE_URL` empty):
-rate limiting falls back to in-memory and DB tests skip — the suite runs green
-with no network.
+(`server/scripts/smokeOrgHttp.ts`) needs `.env` + a running server backed by
+Neon. DB-integration tests run against the live DB locally (Bun autoloads
+`server/.env`) and skip in CI without `DATABASE_URL`. Fully offline: blank the
+infra env (`DATABASE_URL` empty) — rate limiting falls back to in-memory and DB
+tests skip, so the suite runs green with no network.
 
 ## Supported sports
 
@@ -204,10 +209,10 @@ positions, camera-angle guidance, scoring rules, and in-video key metrics live i
 ```
 coach-xyz/
 ├── engine/          # Python FastAPI analysis engine (MediaPipe + Gemini, local/S3 storage)
-├── server/          # Bun/Elysia middleware (BullMQ workers, org data layer, Supabase history, rate limiting)
-├── web-next/        # Next.js 16 frontend (pipeline SPA + coach dashboard + player hub + marketing)
 │   └── sports/      # Per-sport config JSON (events, positions, camera angles, scoring, key metrics)
-├── docs/            # V1 (current app) + V2 (chat) + target-architecture plan + backup/auth0 runbooks
+├── server/          # Bun/Elysia middleware (Postgres durable queue, org data layer, Supabase history, rate limiting)
+├── web-next/        # Next.js 16 frontend (pipeline SPA + coach dashboard + player hub + marketing)
+├── docs/            # feature docs + durable-state/architecture notes + runbooks
 ├── docker-compose.yml       # dev compose (engine + server)
 ├── docker-compose.prod.yml  # hardened prod compose
 └── render.yaml              # Render blueprint (engine starter + server free)

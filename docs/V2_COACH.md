@@ -438,7 +438,7 @@ When the AI response includes `timestamp_refs`, the video player automatically:
 | `POST /api/chat` | POST | Server | Send message, get AI reply | ✅ implemented |
 | `POST /api/chat/stream` | POST | Server | SSE streaming chat | ✅ implemented (beyond original plan) |
 | `GET /api/conversation/:jobId` | GET | Server | Load conversation history (Redis) | ✅ implemented |
-| `DELETE /api/conversation/:jobId` | DELETE | Server | Clear conversation | ❌ not implemented |
+| `DELETE /api/conversation/:jobId` | DELETE | Server | Clear conversation | ✅ implemented (owner-scoped) |
 | `POST /chat` | POST | Engine | Chat with AI (proxied by server) | ✅ implemented |
 | `POST /chat/stream` | POST | Engine | SSE streaming chat | ✅ implemented |
 | `GET/POST /api/auth/user/:auth0Id/analyses/:jobId/chat` | GET/POST | Server | Auth-scoped chat persisted to Supabase `chat_messages` | ✅ implemented |

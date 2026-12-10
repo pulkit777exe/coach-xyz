@@ -28,13 +28,13 @@ code lands in the right place.
 
 | Stage                                    | Module                                                                                                                                                  |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Routes/SSE/sessions/multicam/sport-vocab | `main.py` (incl. `GET /sports/{sport}/positions`, `POST /upload-intent`, `POST /scan-from-key`, `POST /report`)                                          |
-| Orchestrator + explicit stages           | `core/analyzer.py` (`AnalysisContext`, prepare/resume/tracking/reasoning/scoring/render) + `core/scoring.py` (criterion + weighted composite) + `core/biomechanics.py` (nearest-track attach + injury delegation)                                                                |
-| Detection/tracking/pose                  | `core/detector.py`, `core/player_detector.py` (legacy HOG+SVM), `core/player_tracker.py` (CLI frame scoring), `core/tracking.py`, `core/pose_backend.py`, `core/detection_utils.py` |
-| Gemini + prompts + guards                | `core/gemini_client.py`, `core/prompt.py`, `core/chat_prompt.py`, `core/report_prompt.py`, `core/prompt_guard.py`                                       |
-| Findings/validator/stats/quality         | `core/findings.py` (evidence gate), `core/quality.py` (pre-render check), `core/validator.py`, `core/stats.py`, `core/injury_risk.py`                   |
-| Media/storage/sports                     | `core/video_io.py` (ffmpeg+ffprobe), `core/storage.py` (StorageBackend seam: Local in-place / S3 tmp copies; `raw/…` + `results/…`), `core/sport_config.py` (`sport_positions()` + loader), `sports/*.json` |
-| Jobs/cache/dedup                         | `core/jobs.py`, `core/cache.py`, `core/dedup.py`                                                                                                        |
+| Routes/SSE/sessions/multicam/sport-vocab | `main.py` + `routes/{scan,jobs,legacy,chat}.py` (incl. `GET /sports/{sport}/positions`, `POST /upload-intent`, `POST /scan-from-key`, job status/SSE/download) |
+| Orchestrator + explicit stages           | `core/pipeline.py` (prepare → track → candidates → judge → measure/result → render → publish), `core/scan_service.py`, `core/job_params.py` |
+| Detection/tracking/pose                  | `core/people.py`, `core/track.py`, `core/pose.py`, `core/motion.py`, `core/matchup.py` |
+| Gemini + prompts + guards                | `core/llm.py` (model fallback + schema validation), `core/prompts.py` (untrusted-content fencing) |
+| Evidence/scoring/quality                 | `core/measure.py` (criteria → evidence + camera gates), `core/evidence.py`, `core/result.py` (composite, failures, registry), `core/performance.py` (honest stat layer), `core/failures.py`, `core/provenance.py`, `core/exports.py`, `evaluation/protocol.py` |
+| Media/storage/sports                     | `core/video.py` (ffmpeg/ffprobe), `core/render.py`, `core/storage.py` (Local/S3 seam), `core/sports.py` (pack loader + position vocab), `engine/sports/*.json` |
+| Jobs/events/sessions                     | `core/jobs.py`, `core/events.py`, `core/sessions.py`, `core/db.py` (SQLite) |
 
 ## Web (`web-next/`)
 

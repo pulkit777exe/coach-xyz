@@ -169,8 +169,7 @@ coach-xyz/
 │   │   ├── sports.ts          # Sport emoji + positions helpers
 │   │   ├── usePipeline.ts     # Unified pipeline machine (idle→…→chatting→error, both surfaces)
 │   │   ├── useScanFlow.ts     # Scan/upload seam (feeds usePipeline)
-│   │   ├── useOrgCrudList.ts  # Shared load→create→setStatus→remove hook (objectives/plans/wellness)
-│   │   ├── useStudentProfileData.ts # StudentProfile server-data states + loaders
+│   │   ├── useStudentProfileData.ts # StudentProfile server-data states + loaders│   │   ├── useStudentProfileData.ts # StudentProfile server-data states + loaders
 │   │   ├── useMonthNavigator.ts # Calendar loop (attendance/schedule month grids)
 │   │   ├── jobPolling.ts      # Job-status poll engine (clock/fetch/callbacks)
 │   │   ├── pipelineState.ts   # ENGINE_STATE_MAP + mapEngineStateToPipeline
@@ -284,15 +283,15 @@ coach-xyz/
 │   │   ├── config.py          # ENGINE_VERSION, model, timeouts, sizes
 │   │   └── errors.py          # Error types hierarchy
 │   ├── cli/_legacy/           # Quarantined frame_selector + player_tracker (unwired; runnable standalone)
-│   ├── tests/                 # pytest suite (76 tests)
+│   ├── sports/                # Sport configs: events, positions, camera_angles,
+│   │                          #   criteria, phases, key metrics, scoring/fallback policy (all v3)
+│   ├── tests/                 # pytest suite
 │   └── requirements.txt       # Python dependencies
 │
 ├── docker-compose.yml         # Local development (engine + server)
 ├── docker-compose.prod.yml    # Hardened production compose
 ├── render.yaml                # Render blueprint (engine starter + server free)
-├── .github/workflows/         # CI (tests) + deploy hooks + keepalive cron
-└── sports/                    # Sport configs: events, positions, camera_angles,
-                               #   form_criteria, stats, scoring (basketball v2, rest v3; neutral outcomes included)
+└── .github/workflows/         # CI (tests) + deploy hooks + keepalive cron
 ```
 
 ---
@@ -397,17 +396,17 @@ Level 1 — pipeline + org core:
 
 ### In-Memory State
 
-**Engine Sessions** (`engine/main.py`)
-- Stored in Python dict with threading lock
-- TTL: 2 hours (aligned with job TTL), max 10 sessions
+**Engine Sessions** (`engine/core/sessions.py`)
+- Stored in the engine SQLite `sessions` table, so restarts do not lose them
+- TTL: `SESSION_TTL_S` (default 6 hours), pruned with their uploads by the maintenance sweep
 - Multi-perspective: one session accumulates camera angles
   (`core/multicam.py`) — `POST /scan` with `session_token` + `angle` appends
   another upload/detection to the same session; `POST /analyze` takes `angle`
   (defaults to `primary`). Legacy top-level `video_key`/`players` always mirror
   the primary angle, so single-angle clients are unchanged. The analysis result
   is stamped with the analyzed `angle` plus the sport's `recommended_angles`
-  guidance (from `sports/*.json` `camera_angles`, loaded via
-  `core/sport_config.py` — the single loader shared by analyzer + renderer).
+  guidance (from `engine/sports/*.json` `camera_angles`, loaded by
+  `core/sports.py` — the single loader shared by analyzer + renderer).
 - Source uploads live until their session is evicted (files deleted per angle
   in `_delete_session_files`), so re-analysis (other player, other angle,
   retry) keeps working; re-uploading an angle deletes its orphaned file.
@@ -647,11 +646,11 @@ All resolve the linked student via `students.account_auth0_id` and scope queries
 
 ### Google Gemini API (CONFIRMED)
 
-- **Client:** `engine/core/gemini_client.py` — `google-genai` SDK
-- **Key env:** `GEMINI_API_KEY` (required — engine startup fails without it)
-- **Model:** `gemini-2.5-flash` (default via `GEMINI_MODEL`, `engine/core/config.py`; mirrored as `DEFAULT_MODEL` in `server/src/types/index.ts` and sent by the frontend in `web-next/lib/scan.ts`)
-- **Usage:** Video analysis with structured JSON output (validated by `core/validator.py`, normalized by `normalize_gemini_result`)
-- **Timeouts:** analysis worker call 12 min (`server/src/lib/workerJobs.ts`); engine-side Gemini analysis deadline 10 min (`GEMINI_ANALYSIS_TIMEOUT_S`, retryable `GEMINI_TIMEOUT`); conversational calls 100s (`CHAT_GEMINI_TIMEOUT_S`), with SSE comment heartbeats on `/chat/stream` during token gaps. Prompts carry `UNTRUSTED-USER-CONTENT` / `ORG-DATA` delimiters (`core/prompt_guard.py`); every summary is stamped with engine/prompt/sport-pack provenance.
+- **Client:** `engine/core/llm.py` — `google-genai` SDK with model fallback, per-model quota backoff and deterministic fallback text
+- **Key env:** `GEMINI_API_KEY` (optional — without it, or when quota is exhausted, analysis still completes from pose measurements)
+- **Models:** `GEMINI_MODELS` (default `gemini-3.8-flash,gemini-3.8-flash-lite`, `engine/core/config.py`; the server/frontend send `DEFAULT_MODEL = gemini-3.8-flash`)
+- **Usage:** Video analysis with structured JSON output (Pydantic schema validation in `llm.structured`; no numeric score is ever written by the model)
+- **Timeouts:** analysis worker call 12 min (`server/src/lib/workerJobs.ts`); engine Gemini calls use `GEMINI_TIMEOUT_S` (default 240s) with model-level backoff; conversational calls stream with SSE comment heartbeats on `/chat/stream` during token gaps. Prompts carry `UNTRUSTED-USER-CONTENT` / `ORG-DATA` delimiters (`core/prompts.py`); every summary is stamped with engine/prompt/sport-pack provenance.
 
 ### Postgres Job Queue + Engine SQLite (CONFIRMED)
 
@@ -669,7 +668,7 @@ All resolve the linked student via `students.account_auth0_id` and scope queries
 
 ### Storage (CONFIRMED)
 
-- **Backends:** `engine/core/storage.py` — `local` (default, `LOCAL_STORAGE_DIR`) or `s3` (`STORAGE_BACKEND=s3`, boto3 lazily imported)
+- **Backends:** `engine/core/storage.py` — `local` (default, under `DATA_DIR`) or `s3` (`STORAGE_BACKEND=s3`, boto3 lazily imported)
 - **Layout:** immutable `raw/{session}/{angle}/{uuid}.mp4` sources + one `results/{job}.mp4` per analysis — maps 1:1 to future buckets
 - **Direct uploads:** `POST /upload-intent` mints a slot (local → multipart via `/scan`, S3 → presigned POST); `POST /scan-from-key` scans after upload (strict `raw/…` key check)
 
@@ -738,7 +737,7 @@ All resolve the linked student via `students.account_auth0_id` and scope queries
 
 ### Local Disk by Default, S3 When Needed (CONFIRMED)
 
-- `engine/core/storage.py` — `STORAGE_BACKEND=local` (default, `LOCAL_STORAGE_DIR`) or `s3` (boto3, presigned browser-direct uploads)
+- `engine/core/storage.py` — `STORAGE_BACKEND=local` (default, under `DATA_DIR`) or `s3` (boto3, presigned browser-direct uploads)
 - Layout is bucket-shaped either way: immutable `raw/{session}/{angle}/{uuid}.mp4` + one `results/{job}.mp4`
 - **Trade-off:** zero-config single-instance deploys; multi-instance needs a shared bucket (see SCALING.md)
 
@@ -872,7 +871,7 @@ None documented. Person detection is centralized in `core/people.py` and pose ex
 | Local or S3 storage | `engine/core/storage.py` (`STORAGE_BACKEND`, `raw/…` + `results/…` keys) |
 | Direct-upload intents | `POST /upload-intent` + `POST /scan-from-key` in `engine/main.py` |
 | Pipeline states | `engine/core/jobs.py` (`ACTIVE`, state transitions) |
-| Test suite: 76 tests | `cd engine && python -m pytest tests -q` |
+| Engine test suite | `cd engine && python -m pytest tests -q` |
 | Test suite: 411 pass / 42 files | `cd server && bun test` (10 live-DB tests fail when Neon is unreachable — environmental) |
 | Test suite: 816 tests / 75 files | `cd web-next && npx vitest run` (verified green 2026-11-06) |
 | Live smoke: 51 checks | `cd server && bun run smoke` (needs `.env` + running server + Neon DB) |
