@@ -36,7 +36,7 @@ const linkPlayerToStudent = async (db: SQL, sub: string, email: string): Promise
     where id = ${matches[0].id};
   `
   await db`
-    update users set role = 'player', updated_at = now()
+    update coach_users set role = 'player', updated_at = now()
     where auth0_id = ${sub};
   `
   return true
@@ -53,12 +53,12 @@ export const upsertUser = async (user: {
   return withHistoryStore(async (db) => {
     // Check if a user with this auth0_id already exists
     const existingById = await db<UserRecord[]>`
-      select * from users where auth0_id = ${user.sub} limit 1;
+      select * from coach_users where auth0_id = ${user.sub} limit 1;
     `
     if (existingById?.[0]) {
       // Existing user — update profile fields
       const rows = await db<UserRecord[]>`
-        update users set
+        update coach_users set
           email = ${user.email || existingById[0].email},
           name = ${user.name || existingById[0].name},
           nickname = ${user.nickname || existingById[0].nickname},
@@ -74,7 +74,7 @@ export const upsertUser = async (user: {
     // No existing user with this auth0_id — check if email matches an existing account
     if (user.email) {
       const existingByEmail = await db<UserRecord[]>`
-        select * from users where email = ${user.email} limit 1;
+        select * from coach_users where email = ${user.email} limit 1;
       `
       if (existingByEmail?.[0]) {
         // Found existing account by email — link the new provider
@@ -86,7 +86,7 @@ export const upsertUser = async (user: {
           : existingByEmail[0].linked_auth0_ids
         const uniqueLinked = [...new Set(mergedLinked)]
         const rows = await db<UserRecord[]>`
-          update users set
+          update coach_users set
             linked_auth0_ids = ${uniqueLinked},
             name = ${user.name || existingByEmail[0].name},
             nickname = ${user.nickname || existingByEmail[0].nickname},
@@ -104,7 +104,7 @@ export const upsertUser = async (user: {
     // student a coach enrolled, the account is linked and flipped to 'player'.
     // The link-to-player step only happens when the new account is verified.
     const rows = await db<UserRecord[]>`
-      insert into users (auth0_id, email, name, nickname, picture, email_verified)
+      insert into coach_users (auth0_id, email, name, nickname, picture, email_verified)
       values (${user.sub}, ${user.email || null}, ${user.name || null}, ${user.nickname || null}, ${user.picture || null}, ${user.email_verified === true})
       returning *;
     `
@@ -114,7 +114,7 @@ export const upsertUser = async (user: {
       const linked = await linkPlayerToStudent(db, user.sub, user.email)
       if (linked) {
         const fresh = await db<UserRecord[]>`
-          select * from users where auth0_id = ${user.sub} limit 1;
+          select * from coach_users where auth0_id = ${user.sub} limit 1;
         `
         return fresh?.[0] ?? created
       }
@@ -126,7 +126,7 @@ export const upsertUser = async (user: {
 export const getUserByAuth0Id = async (auth0Id: string): Promise<UserRecord | null> => {
   return withHistoryStore(async (db) => {
     const rows = await db<UserRecord[]>`
-      select * from users where auth0_id = ${auth0Id} limit 1;
+      select * from coach_users where auth0_id = ${auth0Id} limit 1;
     `
     return rows?.[0] ?? null
   })
@@ -148,11 +148,11 @@ export const updateUserProfile = async (
   const primary = (await resolveAuth0Id(auth0Id)) ?? auth0Id
   return withHistoryStore(async (db) => {
     const existing = await db<UserRecord[]>`
-      select * from users where auth0_id = ${primary} limit 1;
+      select * from coach_users where auth0_id = ${primary} limit 1;
     `
     if (!existing?.[0]) return null
     const rows = await db<UserRecord[]>`
-      update users set
+      update coach_users set
         name = ${input.name === undefined ? existing[0].name : input.name},
         nickname = ${input.nickname === undefined ? existing[0].nickname : input.nickname},
         picture = ${input.picture === undefined ? existing[0].picture : input.picture},
@@ -173,7 +173,7 @@ export const updateUserProfile = async (
 export const resolveAuth0Id = async (auth0Id: string): Promise<string> => {
   const result = await withHistoryStore(async (db) => {
     const rows = await db<{ auth0_id: string }[]>`
-      select auth0_id from users
+      select auth0_id from coach_users
       where auth0_id = ${auth0Id}
          or ${auth0Id} = any(linked_auth0_ids)
       limit 1;

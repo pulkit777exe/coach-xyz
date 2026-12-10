@@ -26,17 +26,6 @@ export class UnrecoverableError extends Error {
 
 // ── Names + defaults ─────────────────────────────────────────────────────────
 
-export const ANALYSIS_QUEUE_NAME = 'coachai-analysis'
-export const REPORT_QUEUE_NAME = 'coachai-report'
-
-/** attempts:3 / exponential-5s / keep 50 completed / 100 failed */
-export const DEFAULT_JOB_OPTIONS = {
-  attempts: 3,
-  backoff: { type: 'exponential' as const, delay: 5000 },
-  removeOnComplete: 50,
-  removeOnFail: 100,
-} as const
-
 // Job priority (higher number = sooner)
 export const JOB_PRIORITY = 0
 
@@ -281,7 +270,8 @@ export interface AnalysisFailureDeps {
   persistAnalysisStatus: typeof persistAnalysisStatus
 }
 
-/** Analysis failed-handler adapter: engine fail-mark + Supabase persist. */
+/** Analysis failed-handler adapter: engine fail-mark + Supabase persist.
+ * Called only for terminal durable-job failures (exhausted or permanent). */
 export async function handleAnalysisFailure(
   event: { jobId: string; failedReason?: string | null },
   lookup: (jobId: string) => Promise<AnalysisFailureJob | null | undefined>,
@@ -292,12 +282,9 @@ export async function handleAnalysisFailure(
     const bullJob = await lookup(event.jobId)
     if (!bullJob?.data?.engine_job_id) return { handled: false }
 
-    const { mark, unrecoverable } = shouldMarkAnalysisFailed({
-      attemptsMade: bullJob.attemptsMade,
-      attempts: bullJob.opts?.attempts,
-      failedReason: event.failedReason,
-    })
-    if (!mark) return { handled: false }
+    // Terminal by contract (durable job already failed). Always persist so
+    // attempt-1 permanent failures don't leave analyses stuck in-flight (D6).
+    const unrecoverable = (event.failedReason ?? '').includes('UnrecoverableError')
 
     let errorCode = 'ANALYSIS_FAILED'
     let retryable = true
@@ -377,7 +364,8 @@ export interface ReportFailureDeps {
   updateAiReportJob: typeof updateAiReportJob
 }
 
-/** Report failed-handler adapter: mark the report job record failed on exhaustion. */
+/** Report failed-handler adapter: mark the report job record failed.
+ * Called only for terminal durable-job failures (exhausted or permanent). */
 export async function handleReportFailure(
   event: { jobId: string; failedReason?: string | null },
   lookup: (jobId: string) => Promise<ReportFailureJob | null | undefined>,
@@ -388,15 +376,11 @@ export async function handleReportFailure(
     const reportJobId = bullJob?.data?.report_job_id
     if (!reportJobId) return { handled: false }
 
-    const retriesExhausted = (bullJob.attemptsMade ?? 0) >= (bullJob.opts?.attempts ?? 3)
-    if (retriesExhausted) {
-      await deps.updateAiReportJob(reportJobId, {
-        status: 'failed',
-        error: event.failedReason ?? 'AI report failed after retries.',
-      })
-      return { handled: true }
-    }
-    return { handled: false }
+    await deps.updateAiReportJob(reportJobId, {
+      status: 'failed',
+      error: event.failedReason ?? 'AI report failed after retries.',
+    })
+    return { handled: true }
   } catch (err) {
     logEvent('error', 'ai_report_failed_event_error', {
       jobId: event.jobId,
@@ -409,42 +393,6 @@ export async function handleReportFailure(
 
 // ── Sweeps ───────────────────────────────────────────────────────────────────
 
-export interface StuckJobLike {
-  processedOn?: number | null
-  token?: string | null
-  data: { engine_job_id?: string }
-}
-
-/** Pure stuck filter: active jobs older than the timeout. */
-export function findStuckJobs<T extends StuckJobLike>(
-  jobs: T[],
-  nowMs: number,
-  timeoutMs: number = STUCK_TIMEOUT_MS,
-): T[] {
-  return jobs.filter((job) => nowMs - (job.processedOn ?? nowMs) > timeoutMs)
-}
-
-/** Stuck-job recovery sweep: fail jobs older than STUCK_TIMEOUT_MS. */
-export async function recoverStuckJobs(
-  getActive: () => Promise<StuckJobLike[]>,
-  fail: (job: StuckJobLike) => Promise<void>,
-  nowMs: number = Date.now(),
-): Promise<number> {
-  try {
-    const stuck = findStuckJobs(await getActive(), nowMs)
-    for (const job of stuck) {
-      logEvent('error', 'stuck_job', {
-        engine_job_id: job.data.engine_job_id,
-        age_minutes: Math.round((nowMs - (job.processedOn ?? nowMs)) / 60000),
-      })
-      await fail(job)
-    }
-    return stuck.length
-  } catch (err) {
-    logEvent('error', 'stuck_job_recovery_error', { error: String(err) })
-    return 0
-  }
-}
 
 /** Retention sweep (§30): prune analyses past RETENTION_DAYS. */
 export async function pruneOldAnalyses(
@@ -502,27 +450,6 @@ export function startSweeps(
   }
 }
 
-// ── Shutdown ordering ────────────────────────────────────────────────────────
-
-export interface Closable {
-  close: () => Promise<unknown>
-}
-
-/**
- * Close stages strictly in order (workers → events → queues → connections),
- * continuing past per-stage errors so one stuck handle can't block the rest.
- */
-export async function shutdownInOrder(stages: Closable[]): Promise<void> {
-  for (const stage of stages) {
-    try {
-      await stage.close()
-    } catch (err) {
-      logEvent('error', 'shutdown_stage_error', {
-        error: err instanceof Error ? err.message : 'unknown',
-      })
-    }
-  }
-}
 
 /** Wrap a boot routine so concurrent/repeat calls run it exactly once. */
 export function createIdempotentBoot(start: () => Promise<void>): () => Promise<void> {

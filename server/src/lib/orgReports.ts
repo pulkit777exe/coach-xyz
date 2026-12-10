@@ -3,7 +3,7 @@
 // orgAnalysisQueries; performance in orgPerformance; cross-entity views in
 // orgInsights. Everything is re-exported here so existing importers and the
 // orgData barrel keep one stable surface.
-import { withHistoryStoreOrThrow as withHistoryStore } from './orgStore'
+import { withHistoryStoreOrThrow } from './historyStore'
 import { REPORT_TYPES } from './orgEnums'
 import type { ReportType } from './orgEnums'
 
@@ -41,26 +41,43 @@ const REPORT_SELECT = `
 
 export const listReports = async (
   auth0Id: string,
-  opts: { studentId?: string } = {},
+  opts: {
+    studentId?: string
+    scope?: { all: true } | { all: false; teamIds: string[] }
+  } = {},
 ): Promise<Array<ReportRecord & { full_name: string | null }>> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<Array<ReportRecord & { full_name: string | null }>>`
-        ${db.unsafe(REPORT_SELECT)}
-        where r.auth0_id = ${auth0Id}
-          and (${opts.studentId ?? null}::uuid is null or r.student_id = ${opts.studentId ?? null}::uuid)
-        order by r.created_at desc;
-      `
-      return rows ?? []
-    })) ?? []
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const scoped = opts.scope !== undefined && !opts.scope.all
+    const scopeIds =
+      opts.scope && !opts.scope.all ? opts.scope.teamIds.filter((t) => t.length > 0) : []
+    const scopeParam = scopeIds.length > 0 ? scopeIds : null
+    const rows = await db<Array<ReportRecord & { full_name: string | null }>>`
+      ${db.unsafe(REPORT_SELECT)}
+      where r.auth0_id = ${auth0Id}
+        and (${opts.studentId ?? null}::uuid is null or r.student_id = ${opts.studentId ?? null}::uuid)
+        and (
+          not ${scoped}
+          or (
+            r.student_id is not null
+            and exists (
+              select 1 from students st
+              where st.id = r.student_id
+                and st.auth0_id = ${auth0Id}
+                and st.team_id = any(${scopeParam}::uuid[])
+            )
+          )
+        )
+      order by r.created_at desc;
+    `
+    return rows ?? []
+  })
 }
 
 export const getReport = async (
   auth0Id: string,
   id: string,
 ): Promise<(ReportRecord & { full_name: string | null }) | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<Array<ReportRecord & { full_name: string | null }>>`
       ${db.unsafe(REPORT_SELECT)}
       where r.auth0_id = ${auth0Id} and r.id = ${id}
@@ -74,7 +91,7 @@ export const createReportRecord = async (
   auth0Id: string,
   input: ReportInput,
 ): Promise<ReportRecord | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<ReportRecord[]>`
       insert into reports (
         auth0_id, student_id, report_type, title, period_start, period_end, content_json
@@ -94,13 +111,13 @@ export const createReportRecord = async (
 }
 
 export const deleteReport = async (auth0Id: string, id: string): Promise<boolean> => {
-  const res = await withHistoryStore(async (db) => {
+  const res = await withHistoryStoreOrThrow(async (db) => {
     const rows = await db<{ id: string }[]>`
       delete from reports where auth0_id = ${auth0Id} and id = ${id} returning id;
     `
     return Boolean(rows?.[0])
   })
-  return res ?? false
+  return res
 }
 
 export const updateReportRecord = async (
@@ -114,7 +131,7 @@ export const updateReportRecord = async (
     content_json: Record<string, unknown>
   },
 ): Promise<(ReportRecord & { full_name: string | null }) | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<Array<ReportRecord & { full_name: string | null }>>`
       update reports set
         report_type = ${input.report_type},
@@ -135,6 +152,7 @@ export { getStudentAnalyses, listRecentAnalysisScores } from './orgAnalysisQueri
 export { buildPeriodLabel, buildReportContent } from './orgReportContent'
 export {
   listPerformance,
+  getPerformanceMetric,
   createPerformanceMetric,
   updatePerformanceMetric,
   deletePerformanceMetric,

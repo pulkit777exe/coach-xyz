@@ -14,6 +14,7 @@ import { getUserByAuth0Id } from '../lib/users'
 import { getStudent, listStudents } from '../lib/orgRoster'
 import { getReport } from '../lib/orgReports'
 import { listAttendance } from '../lib/orgAttendance'
+import { listOrgMembers } from '../lib/orgMembers'
 import { serviceGuard } from '../lib/serviceGuard'
 import { auditRoute } from '../lib/audit'
 import { checkEmailLimit } from '../lib/ratelimit'
@@ -61,6 +62,52 @@ const statusColor = (status: string): string => {
   }
 }
 
+const normalizeEmail = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null
+  const email = value.trim().toLowerCase()
+  return isEmail(email) ? email : null
+}
+
+/** A3: pure allowlist computation - owner, active org members, or target student email. */
+export const computeAllowedExportRecipients = (
+  ownerEmail: unknown,
+  memberEmails: Array<{ email: unknown; status: string }>,
+  targetStudentEmail?: unknown,
+): Set<string> => {
+  const allowed = new Set<string>()
+  const owner = normalizeEmail(ownerEmail)
+  if (owner) allowed.add(owner)
+  for (const member of memberEmails) {
+    if (member.status !== 'active') continue
+    const email = normalizeEmail(member.email)
+    if (email) allowed.add(email)
+  }
+  const target = normalizeEmail(targetStudentEmail)
+  if (target) allowed.add(target)
+  return allowed
+}
+
+const allowedExportRecipients = async (
+  auth0Id: string,
+  targetStudentEmail?: string | null,
+): Promise<Set<string>> => {
+  const [owner, members] = await Promise.all([getUserByAuth0Id(auth0Id), listOrgMembers(auth0Id)])
+  return computeAllowedExportRecipients(
+    owner?.email,
+    members.map((m) => ({ email: m.member_email, status: m.status })),
+    targetStudentEmail,
+  )
+}
+
+const recipientForbidden = (set: { status?: number | string }) => {
+  set.status = 403
+  return buildError(
+    'FORBIDDEN',
+    'Recipient must be the org owner, an active org member, or the target student email.',
+    false,
+  )
+}
+
 export default new Elysia()
   .use(serviceGuard)
   // ── Invite players by email ────────────────────────────────────────────
@@ -91,7 +138,7 @@ export default new Elysia()
 
     const batch = validateInviteBatch(emails)
     if (!batch.ok) {
-      return badRequest(batch.message)
+      return badRequest(set, batch.message)
     }
     const addresses = batch.addresses
 
@@ -177,7 +224,7 @@ export default new Elysia()
   // body: { report_id: string, to?: string }  — `to` defaults to the student's email
   .post('/api/email/:auth0Id/report', async ({ params, body, request, set }) => {
     const auth0Id = params.auth0Id as string
-    const authz = await authorizeOrg(request, auth0Id, 'report.read')
+    const authz = await authorizeOrg(request, auth0Id, 'report.export')
     if (!authz.ok) {
       set.status = authz.status
       return authz.body
@@ -211,20 +258,34 @@ export default new Elysia()
       return buildError('NOT_FOUND', 'Report not found.', false)
     }
 
-    let recipient = typeof to === 'string' ? to.trim() : ''
-    let studentName = 'Athlete'
-    if (report.student_id) {
-      const student = await getStudent(auth0Id, report.student_id)
-      if (student) {
-        studentName = escapeHtml(student.full_name)
-        if (!recipient && student.email) recipient = student.email
+    const targetStudent = report.student_id ? await getStudent(auth0Id, report.student_id) : null
+    if (!authz.caller.studentScope.all) {
+      if (
+        !report.student_id ||
+        !targetStudent?.team_id ||
+        !authz.caller.canSeeTeam(targetStudent.team_id)
+      ) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Report not found.', false)
       }
+    }
+
+    let recipient = typeof to === 'string' ? to.trim().toLowerCase() : ''
+    let studentName = 'Athlete'
+    const targetStudentEmail = normalizeEmail(targetStudent?.email)
+    if (targetStudent) {
+      studentName = escapeHtml(targetStudent.full_name)
+      if (!recipient && targetStudentEmail) recipient = targetStudentEmail
     }
     if (!recipient || !isEmail(recipient)) {
       return badRequest(
         set,
         'No valid recipient for this report (student has no email and no `to` given).',
       )
+    }
+    const allowedRecipients = await allowedExportRecipients(auth0Id, targetStudentEmail)
+    if (!allowedRecipients.has(recipient)) {
+      return recipientForbidden(set)
     }
 
     const content = (report.content_json ?? {}) as { summary?: string | null }
@@ -261,7 +322,8 @@ export default new Elysia()
   // body: { student_id?: string, from?: string, to?: string, to?: string }
   .post('/api/email/:auth0Id/attendance', async ({ params, body, request, set }) => {
     const auth0Id = params.auth0Id as string
-    const authz = await authorizeOrg(request, auth0Id, 'attendance.mark')
+    // Exporting an attendance ledger is PII-heavy; require report.export.
+    const authz = await authorizeOrg(request, auth0Id, 'report.export')
     if (!authz.ok) {
       set.status = authz.status
       return authz.body
@@ -292,6 +354,23 @@ export default new Elysia()
 
     if (student_id !== undefined && student_id !== null && typeof student_id !== 'string') {
       return badRequest(set, 'student_id must be a string.')
+    }
+
+    const targetStudent =
+      typeof student_id === 'string' ? await getStudent(auth0Id, student_id) : null
+    if (!authz.caller.studentScope.all) {
+      if (typeof student_id !== 'string') {
+        set.status = 403
+        return buildError(
+          'FORBIDDEN',
+          'Team-scoped coaches must specify a student_id within their team scope.',
+          false,
+        )
+      }
+      if (!targetStudent?.team_id || !authz.caller.canSeeTeam(targetStudent.team_id)) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Student not found', false)
+      }
     }
 
     const records = await listAttendance(auth0Id, {
@@ -325,17 +404,18 @@ export default new Elysia()
 
     const present = records.filter((r) => r.status === 'present').length
 
-    // Resolve recipient: explicit, or student email, else a chosen student, else coach.
-    let address = typeof recipient === 'string' ? recipient.trim() : ''
+    // Resolve recipient: explicit, or student email, else coach. Recipient must be
+    // org owner, an active org member, or the target student (when applicable).
+    let address = normalizeEmail(recipient) ?? ''
     if (!address) {
-      if (typeof student_id === 'string') {
-        const student = await getStudent(auth0Id, student_id)
-        address = student?.email ?? ''
-      }
-      if (!address && owner?.email) address = owner.email
+      address = normalizeEmail(targetStudent?.email) ?? normalizeEmail(owner?.email) ?? ''
     }
     if (!address || !isEmail(address)) {
       return badRequest(set, 'No valid recipient for this attendance sheet.')
+    }
+    const allowedRecipients = await allowedExportRecipients(auth0Id, targetStudent?.email)
+    if (!allowedRecipients.has(address)) {
+      return recipientForbidden(set)
     }
 
     try {
@@ -347,6 +427,13 @@ export default new Elysia()
         records.length,
       )
       const sent = await sendEmail({ to: address, subject, html, text })
+      auditRoute(request, auth0Id, 'attendance.exported', 'attendance', null, {
+        to: address,
+        records: records.length,
+        from: from ?? null,
+        to_date: to ?? null,
+        student_id: typeof student_id === 'string' ? student_id : null,
+      })
       set.status = 200
       return { sent, records: records.length }
     } catch (err) {

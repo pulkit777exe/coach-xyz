@@ -85,6 +85,25 @@ export const saveChatMessage = async (msg: {
   })
 }
 
+/**
+ * Delete one owner's conversation for a job. Scoped by (server_job_id,
+ * auth0_id) so a coach clearing their own chat never touches another
+ * caller's rows. Returns the number of removed messages.
+ */
+export const deleteChatMessages = async (serverJobId: string, auth0Id: string): Promise<number> => {
+  return (
+    (await withHistoryStore(async (db) => {
+      const rows = await db<{ id: string }[]>`
+        delete from chat_messages
+        where server_job_id = ${serverJobId}
+          and auth0_id = ${auth0Id}
+        returning id;
+      `
+      return rows?.length ?? 0
+    })) ?? 0
+  )
+}
+
 export const getChatMessages = async (
   serverJobId: string,
   auth0Id: string,
@@ -99,5 +118,35 @@ export const getChatMessages = async (
     `
       return rows ?? []
     })) ?? []
+  )
+}
+
+export const getChatMessagesPage = async (
+  serverJobId: string,
+  auth0Id: string,
+  opts: { limit?: number; offset?: number } = {},
+): Promise<{ messages: ChatMessageRecord[]; total: number; hasMore: boolean }> => {
+  const limit = Math.max(1, Math.min(Math.floor(opts.limit ?? 100), 200))
+  const offset = Math.max(0, Math.floor(opts.offset ?? 0))
+  return (
+    (await withHistoryStore(async (db) => {
+      const [countRow] = await db<{ count: number | string }[]>`
+        select count(*)::int as count
+        from chat_messages
+        where server_job_id = ${serverJobId}
+          and auth0_id = ${auth0Id};
+      `
+      const total = Number(countRow?.count ?? 0)
+      const rows = await db<ChatMessageRecord[]>`
+        select * from chat_messages
+        where server_job_id = ${serverJobId}
+          and auth0_id = ${auth0Id}
+        order by created_at asc
+        limit ${limit}
+        offset ${offset};
+      `
+      const messages = rows ?? []
+      return { messages, total, hasMore: offset + messages.length < total }
+    })) ?? { messages: [], total: 0, hasMore: false }
   )
 }

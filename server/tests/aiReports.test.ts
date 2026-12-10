@@ -95,6 +95,7 @@ function makeApp(overrides: {
   getJob?: (id: string) => Promise<AiReportJob | null>
   getReportById?: (auth0Id: string, id: string) => Promise<typeof fakeReport | null>
   buildContext?: (auth0Id: string, opts?: unknown) => Promise<Record<string, unknown>>
+  getStudentById?: (auth0Id: string, id: string) => Promise<{ team_id: string | null } | null>
 }) {
   return new Elysia().use(
     aiReportsRoute({
@@ -102,6 +103,7 @@ function makeApp(overrides: {
       getJob: overrides.getJob,
       getReportById: overrides.getReportById ? (overrides.getReportById as never) : undefined,
       buildContext: overrides.buildContext as never,
+      getStudentById: overrides.getStudentById as never,
     }),
   )
 }
@@ -174,6 +176,7 @@ describe('POST /api/org/:auth0Id/reports/ai', () => {
         return defaultContext
       },
       enqueue: async () => 'job-1',
+      getStudentById: async () => ({ team_id: 'team-a' }),
     })
 
     const res = await app.handle(
@@ -197,11 +200,13 @@ describe('POST /api/org/:auth0Id/reports/ai', () => {
       from?: string
       to?: string
       report_type?: string
+      scope?: { all: true } | { all: false; teamIds: string[] }
     }
     expect(opts.student_id).toBe('s1')
     expect(opts.from).toBe('2026-08-01')
     expect(opts.to).toBe('2026-08-31')
     expect(opts.report_type).toBe('performance')
+    expect(opts.scope).toEqual({ all: true })
   })
 
   test('returns 400 for invalid report_type', async () => {

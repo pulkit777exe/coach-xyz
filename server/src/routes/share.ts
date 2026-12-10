@@ -7,29 +7,45 @@
 
 import { Elysia } from 'elysia'
 import { badRequest, buildError } from '../lib/errors'
-import {
-  orgRoleGuard,
-  serviceGuard,
-  serviceGuardEnabled,
-  SERVICE_HEADERS,
-} from '../lib/serviceGuard'
-import { createShareTokenStore } from '../lib/shareTokens'
+import { orgRoleGuard, serviceGuard, serviceGuardEnabled } from '../lib/serviceGuard'
+import { createShareTokenStore, hashShareToken } from '../lib/shareTokens'
 import type { ShareTokenStore } from '../lib/shareTokens'
 import { getAnalysisByServerJobId } from '../lib/analyses'
 import type { DashboardAnalysis } from '../lib/analyses'
+import { redactWellness } from '../lib/permissions'
 import { readRequestMeta } from '../lib/requestMeta'
 import { checkLimit } from '../lib/ratelimit'
+import { auditOrg } from '../lib/orgRoute'
+import { resolveCaller as defaultResolveCaller } from '../lib/caller'
+import { getStudent as defaultGetStudent } from '../lib/orgRoster'
 
 const defaultStore = createShareTokenStore()
 
 export type ShareRouteDeps = {
   store?: ShareTokenStore
   getAnalysis?: (serverJobId: string) => Promise<DashboardAnalysis | null>
+  resolveCaller?: typeof defaultResolveCaller
+  getStudent?: typeof defaultGetStudent
 }
 
 export const orgShareRoute = (deps: ShareRouteDeps = {}) => {
   const store = deps.store ?? defaultStore
   const getAnalysis = deps.getAnalysis ?? getAnalysisByServerJobId
+  const resolveCaller = deps.resolveCaller ?? defaultResolveCaller
+  const getStudent = deps.getStudent ?? defaultGetStudent
+
+  const canAccessAnalysis = async (
+    auth0Id: string,
+    request: Request,
+    analysis: DashboardAnalysis,
+  ): Promise<boolean> => {
+    if (!serviceGuardEnabled()) return true
+    const caller = await resolveCaller(auth0Id, request)
+    if (caller.role === 'owner') return true
+    if (!analysis.student_id) return false
+    const student = await getStudent(auth0Id, analysis.student_id)
+    return Boolean(student?.team_id && caller.canSeeTeam(student.team_id))
+  }
 
   return new Elysia({ name: 'orgShare' })
     .use(serviceGuard)
@@ -46,15 +62,25 @@ export const orgShareRoute = (deps: ShareRouteDeps = {}) => {
         return buildError('NOT_FOUND', 'Analysis not found', false)
       }
 
-      const verifiedAuth0Id = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
-      if (serviceGuardEnabled() && analysis.auth0_id !== verifiedAuth0Id) {
+      // orgRoleGuard already established that the caller is the org owner or
+      // an active coach-role member. The analysis must belong to the org named
+      // by the path — comparing against the *verified* id here would wrongly
+      // block a junior/head coach sharing an analysis owned by the org owner.
+      if (serviceGuardEnabled() && analysis.auth0_id !== auth0Id) {
         set.status = 403
         return buildError('FORBIDDEN', 'Not authorized to share this analysis', false)
+      }
+      if (!(await canAccessAnalysis(auth0Id, request, analysis))) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Analysis not found', false)
       }
 
       const issue = await store.createShareToken({
         auth0_id: auth0Id,
         server_job_id: jobId,
+      })
+      auditOrg(request, auth0Id)('share.created', 'analysis', jobId, {
+        expires_at: issue.expires_at,
       })
       set.status = 201
       return {
@@ -64,21 +90,38 @@ export const orgShareRoute = (deps: ShareRouteDeps = {}) => {
       }
     })
     .delete('/api/org/:auth0Id/share-tokens/:token', async ({ params, request, set }) => {
-      const { token } = params as { auth0Id: string; token: string }
+      const { auth0Id, token } = params as { auth0Id: string; token: string }
       if (!token) {
         return badRequest(set, 'Missing share token')
       }
-      const verifiedAuth0Id = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
       const record = await store.getShareToken(token)
       if (!record) {
         set.status = 404
         return buildError('NOT_FOUND', 'Share link not found', false)
       }
-      if (serviceGuardEnabled() && record.auth0_id !== verifiedAuth0Id) {
+      // Same org-resource rule as minting: staff roles may revoke shares for
+      // analyses owned by the org they administer.
+      if (serviceGuardEnabled() && record.auth0_id !== auth0Id) {
         set.status = 403
         return buildError('FORBIDDEN', 'Not authorized to revoke this share', false)
       }
+      const analysis = await getAnalysis(record.server_job_id)
+      if (analysis) {
+        if (!(await canAccessAnalysis(auth0Id, request, analysis))) {
+          set.status = 404
+          return buildError('NOT_FOUND', 'Share link not found', false)
+        }
+      } else if (serviceGuardEnabled()) {
+        const caller = await resolveCaller(auth0Id, request)
+        if (caller.role !== 'owner') {
+          set.status = 404
+          return buildError('NOT_FOUND', 'Share link not found', false)
+        }
+      }
       await store.deleteShareToken(token)
+      auditOrg(request, auth0Id)('share.revoked', 'share_token', record.server_job_id, {
+        token_hash_prefix: hashShareToken(token).slice(0, 12),
+      })
       set.status = 200
       return { deleted: true }
     })
@@ -133,7 +176,9 @@ export const publicShareRoute = (deps: ShareRouteDeps = {}) => {
         server_job_id: record.server_job_id,
         expires_at: record.expires_at,
         analysis: {
-          summary_json: analysis.summary_json,
+          // Public link = non-medical audience: strip wellness signals from the
+          // shared slice, matching /api/me and the dashboard read path.
+          summary_json: redactWellness(analysis.summary_json),
           display_name: analysis.display_name,
           requested_at: analysis.requested_at,
           model: analysis.model,

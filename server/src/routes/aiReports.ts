@@ -9,7 +9,7 @@ import { Elysia } from 'elysia'
 import { badRequest, buildError } from '../lib/errors'
 import type { CoachAIError } from '../types'
 import { serviceGuard } from '../lib/serviceGuard'
-import { authorizeOrg } from '../lib/orgRoute'
+import { auditOrg, authorizeOrg } from '../lib/orgRoute'
 import { checkAiReportLimit } from '../lib/ratelimit'
 import { REPORT_TYPES } from '../lib/orgEnums'
 import type { ReportType } from '../lib/orgEnums'
@@ -18,8 +18,9 @@ import { buildReportContent, getAiReportJob } from '../lib/aiReportData'
 import type { AiReportJob } from '../lib/aiReportData'
 import { getReport } from '../lib/orgReports'
 import type { ReportRecord } from '../lib/orgReports'
-import { enqueueAiReport } from '../lib/queue'
-import type { AiReportPayload } from '../lib/queue'
+import { getStudent as defaultGetStudent } from '../lib/orgRoster'
+import { enqueueAiReport } from '../lib/workerLifecycle'
+import type { AiReportPayload } from '../lib/workerLifecycle'
 
 const REPORT_TYPE_SET: ReadonlySet<string> = new Set(REPORT_TYPES)
 
@@ -91,6 +92,7 @@ export type AiReportsDeps = {
   enqueue?: (payload: Omit<AiReportPayload, 'report_job_id'>) => Promise<string | null>
   getJob?: (reportJobId: string) => Promise<AiReportJob | null>
   getReportById?: GetReportById
+  getStudentById?: typeof defaultGetStudent
 }
 
 export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
@@ -98,6 +100,7 @@ export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
   const enqueue = deps.enqueue ?? enqueueAiReport
   const getJob = deps.getJob ?? getAiReportJob
   const fetchReport = deps.getReportById ?? getReport
+  const getStudent = deps.getStudentById ?? defaultGetStudent
 
   return new Elysia({ name: 'aiReports' })
     .use(serviceGuard)
@@ -106,7 +109,23 @@ export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
       if (!auth0Id) {
         return badRequest(set, 'Missing auth0Id parameter')
       }
-      const authz = await authorizeOrg(request, auth0Id, 'report.create')
+      const validated = validateAiReportBody(body)
+      if (!validated.ok) {
+        set.status = 400
+        return validated.error
+      }
+      const value = validated.value
+
+      let teamId: string | null = null
+      if (value.student_id) {
+        const student = await getStudent(auth0Id, value.student_id)
+        if (!student) {
+          set.status = 404
+          return buildError('NOT_FOUND', 'Student not found', false)
+        }
+        teamId = student.team_id
+      }
+      const authz = await authorizeOrg(request, auth0Id, 'report.create', { teamId })
       if (!authz.ok) {
         set.status = authz.status
         return authz.body
@@ -121,18 +140,12 @@ export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
         )
       }
 
-      const validated = validateAiReportBody(body)
-      if (!validated.ok) {
-        set.status = 400
-        return validated.error
-      }
-      const value = validated.value
-
       const context = await buildContext(auth0Id, {
         student_id: value.student_id ?? undefined,
         from: value.period_start ?? undefined,
         to: value.period_end ?? undefined,
         report_type: value.report_type,
+        scope: authz.caller.studentScope,
       })
 
       const studentBlock =
@@ -168,6 +181,10 @@ export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
         )
       }
 
+      auditOrg(request, auth0Id)('report.ai_enqueued', 'ai_report_job', reportJobId, {
+        report_type: value.report_type,
+        student_id: value.student_id ?? null,
+      })
       set.status = 201
       return { report_job_id: reportJobId, status: 'queued' }
     })
@@ -194,6 +211,17 @@ export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
 
       if (job.status === 'done' && job.report_id) {
         const report = await fetchReport(auth0Id, job.report_id)
+        if (report && !authz.caller.studentScope.all) {
+          if (!report.student_id) {
+            set.status = 404
+            return buildError('NOT_FOUND', 'Report job not found', false)
+          }
+          const student = await getStudent(auth0Id, report.student_id)
+          if (!student?.team_id || !authz.caller.canSeeTeam(student.team_id)) {
+            set.status = 404
+            return buildError('NOT_FOUND', 'Report job not found', false)
+          }
+        }
         set.status = 200
         return {
           report_job_id: job.report_job_id,

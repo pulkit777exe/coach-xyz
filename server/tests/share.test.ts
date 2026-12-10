@@ -3,6 +3,7 @@ import { Elysia } from 'elysia'
 import {
   createShareTokenStore,
   generateShareToken,
+  hashShareToken,
   DEFAULT_EXPIRES_HOURS,
   type KeyValueLike,
   type ShareTokenRecord,
@@ -90,6 +91,45 @@ describe('share token store', () => {
     const read = await store.getShareToken(created.token)
     expect(read).not.toBeNull()
     expect(read!.auth0_id).toBe('auth-coach-1')
+  })
+
+  test('stores only the SHA-256 hash at rest, never the raw token', async () => {
+    const client = memoryClient()
+    const store = createShareTokenStore(client)
+    const created = await store.createShareToken({
+      auth0_id: 'auth-coach-1',
+      server_job_id: 'job-1',
+    })
+
+    const hash = hashShareToken(created.token)
+    expect(hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(hash).not.toBe(created.token)
+
+    // Stored under the hashed key only.
+    expect(client.map.has(`coachai:share:${hash}`)).toBe(true)
+    expect(client.map.has(`coachai:share:${created.token}`)).toBe(false)
+
+    // No raw token value leaked into stored records.
+    for (const [key, value] of client.map.entries()) {
+      expect(key).not.toContain(created.token)
+      expect(JSON.stringify(value)).not.toContain(created.token)
+    }
+  })
+
+  test('legacy plaintext-keyed records remain readable (backcompat)', async () => {
+    const rawToken = 'legacy-plaintext-token'
+    const client = memoryClient({
+      [`coachai:share:${rawToken}`]: {
+        auth0_id: 'a',
+        server_job_id: 'j',
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      },
+    })
+    const store = createShareTokenStore(client)
+    const record = await store.getShareToken(rawToken)
+    expect(record).not.toBeNull()
+    expect(record!.auth0_id).toBe('a')
   })
 
   test('createShareToken honours custom expiry', async () => {
@@ -245,6 +285,53 @@ describe('POST /api/org/:auth0Id/analyses/:jobId/share-token', () => {
     expect(res.status).toBe(404)
   })
 
+  test('A4: unlinked analysis sharing is owner-only', async () => {
+    const unlinked = { ...FAKE_ANALYSIS, student_id: null }
+    const mkCaller = (role: 'owner' | 'head_coach' | 'junior_coach') => async () =>
+      ({
+        verified: 'auth-coach-1',
+        orgId: 'auth-coach-1',
+        role,
+        grants: [],
+        teamIds: [],
+        studentScope: { all: role === 'owner', teamIds: [] },
+        can: () => role === 'owner',
+        decide: () => ({ allow: role === 'owner', reasons: [] }),
+        canAccessTeam: () => role === 'owner',
+        canSeeTeam: () => role === 'owner',
+      }) as never
+
+    const ownerApp = new Elysia().use(
+      orgShareRoute({
+        store: createShareTokenStore(memoryClient()),
+        getAnalysis: async () => unlinked,
+        resolveCaller: mkCaller('owner'),
+      }),
+    )
+    const ownerRes = await ownerApp.handle(
+      new Request('http://localhost/api/org/auth-coach-1/analyses/job-1/share-token', {
+        method: 'POST',
+        headers: headersFor('auth-coach-1'),
+      }),
+    )
+    expect(ownerRes.status).toBe(201)
+
+    const coachApp = new Elysia().use(
+      orgShareRoute({
+        store: createShareTokenStore(memoryClient()),
+        getAnalysis: async () => unlinked,
+        resolveCaller: mkCaller('junior_coach'),
+      }),
+    )
+    const coachRes = await coachApp.handle(
+      new Request('http://localhost/api/org/auth-coach-1/analyses/job-1/share-token', {
+        method: 'POST',
+        headers: headersFor('auth-coach-1'),
+      }),
+    )
+    expect(coachRes.status).toBe(404)
+  })
+
   test('enforces service identity: wrong or missing headers are rejected', async () => {
     const app = new Elysia().use(
       orgShareRoute({
@@ -310,6 +397,35 @@ describe('GET /api/share/:token', () => {
     expect(body.analysis.display_name).toBe('Serve practice')
     expect(body.analysis.summary_json.form_score).toBe(7.5)
     expect(body.analysis.video_ready).toBe(true)
+  })
+
+  test('redacts wellness signals from the public slice', async () => {
+    const store = createShareTokenStore(memoryClient())
+    const { token } = await store.createShareToken({
+      auth0_id: 'auth-coach-1',
+      server_job_id: 'job-1',
+    })
+    const withWellness: DashboardAnalysis = {
+      ...FAKE_ANALYSIS,
+      summary_json: {
+        ...FAKE_ANALYSIS.summary_json,
+        shot_events: [
+          {
+            timestamp: 1.2,
+            event_type: 'serve',
+            form_score: 7,
+            injury_risk: { level: 'high', note: 'shoulder' },
+          },
+        ],
+      },
+    }
+    const app = new Elysia().use(publicShareRoute({ store, getAnalysis: async () => withWellness }))
+
+    const res = await app.handle(new Request(`http://localhost/api/share/${token}`))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.analysis.summary_json.shot_events[0].injury_risk).toBeUndefined()
+    expect(body.analysis.summary_json.shot_events[0].form_score).toBe(7)
   })
 
   test('404s for an unknown token', async () => {

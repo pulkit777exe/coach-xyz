@@ -99,6 +99,13 @@ export async function checkScanLimit(ip: string): Promise<RateLimitResult> {
   return checkLimit({ key: `rl:scan:${ip}`, limit, windowSec: 60 })
 }
 
+/** Per-IP cap on cheap scan intent creation. Separate from scan limit so
+ *  presigned uploads are not double-counted, but intent spam is bounded. */
+export async function checkScanIntentLimit(ip: string): Promise<RateLimitResult> {
+  const limit = parseInt(process.env.SCAN_INTENT_RATE_LIMIT || '30')
+  return checkLimit({ key: `rl:scanintent:${ip}`, limit, windowSec: 60 })
+}
+
 export async function checkAnalysisLimit(ip: string): Promise<RateLimitResult> {
   const limit = parseInt(process.env.ANALYSIS_RATE_LIMIT || '5')
   return checkLimit({ key: `rl:analysis:${ip}`, limit, windowSec: 3600 })

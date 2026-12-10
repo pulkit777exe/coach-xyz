@@ -109,6 +109,15 @@ export const updateVideoProbe = async (
   })
 }
 
+export const getVideoByStorageKey = async (storageKey: string): Promise<VideoRecord | null> => {
+  return withHistoryStore(async (db: SQL) => {
+    const rows = await db<VideoRecord[]>`
+      select * from videos where storage_key = ${storageKey} limit 1;
+    `
+    return rows?.[0] ?? null
+  })
+}
+
 /**
  * A motion peak is a candidate, not a confirmed sports action. Older results
  * predate `event_state`; keep those for back-compat rather than dropping data.
@@ -119,8 +128,8 @@ export const confirmedEventsOnly = <T extends { event_state?: unknown }>(events:
     return state === undefined || state === null || state === 'confirmed'
   })
 
-/** Materialize an analysis's shot events for timeline/trend queries. */
-export const persistPlayerEvents = async (
+const persistPlayerEventsWithDb = async (
+  db: SQL,
   serverJobId: string,
   orgAuth0Id: string | null,
   studentId: string | null,
@@ -134,14 +143,13 @@ export const persistPlayerEvents = async (
   const rows = confirmedEventsOnly(
     (Array.isArray(events) ? events : []).filter((e) => e && typeof e === 'object'),
   ).slice(0, 200)
-  await withHistoryStore(async (db: SQL) => {
-    await db`delete from player_events where server_job_id = ${serverJobId};`
-    for (const e of rows) {
-      const ts =
-        typeof e.timestamp === 'number' && Number.isFinite(e.timestamp) ? e.timestamp : null
-      const score =
-        typeof e.form_score === 'number' && Number.isFinite(e.form_score) ? e.form_score : null
-      await db`
+  await db`delete from player_events where server_job_id = ${serverJobId};`
+  for (const e of rows) {
+    const ts =
+      typeof e.timestamp === 'number' && Number.isFinite(e.timestamp) ? e.timestamp : null
+    const score =
+      typeof e.form_score === 'number' && Number.isFinite(e.form_score) ? e.form_score : null
+    await db`
         insert into player_events (
           org_auth0_id, server_job_id, student_id, category, event_at_s, form_score
         ) values (
@@ -153,6 +161,30 @@ export const persistPlayerEvents = async (
           ${score}
         );
       `
-    }
-  })
+  }
+}
+
+/** Materialize an analysis's shot events atomically for timeline/trend queries.
+ * When `dbOrTx` is provided the caller owns the transaction boundary. */
+export const persistPlayerEvents = async (
+  serverJobId: string,
+  orgAuth0Id: string | null,
+  studentId: string | null,
+  events: Array<{
+    event_type?: unknown
+    timestamp?: unknown
+    form_score?: unknown
+    event_state?: unknown
+  }>,
+  dbOrTx?: SQL,
+): Promise<void> => {
+  if (dbOrTx) {
+    await persistPlayerEventsWithDb(dbOrTx, serverJobId, orgAuth0Id, studentId, events)
+    return
+  }
+  await withHistoryStore(async (db: SQL) =>
+    db.begin((tx) =>
+      persistPlayerEventsWithDb(tx as unknown as SQL, serverJobId, orgAuth0Id, studentId, events),
+    ),
+  )
 }

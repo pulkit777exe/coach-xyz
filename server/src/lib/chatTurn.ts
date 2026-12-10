@@ -17,18 +17,41 @@ export type ChatTurnInput = {
   summary: Record<string, unknown> | null
   engineJobId: string
   conversationHistory: ChatHistoryMessage[]
+  /**
+   * When provided (including null), controls the system prompt sent to the
+   * engine. When omitted, a prompt is built from `summary` (library surface).
+   * Capability chat omits summary and passes systemPrompt: undefined while
+   * still wanting no fabricated prompt — use `systemPrompt: null` to send none.
+   */
+  systemPrompt?: string | null
+  /** Optional request correlation id forwarded to the engine. */
+  requestId?: string | null
+}
+
+export type EngineChatResult = {
+  reply: string
+  timestampRefs?: number[]
+  eventRefs?: number[]
 }
 
 export type EngineChatFn = (args: {
   engineJobId: string
   message: string
   conversationHistory: ChatHistoryMessage[]
-  systemPrompt: string
-}) => Promise<string | null>
+  systemPrompt: string | null
+  requestId?: string | null
+}) => Promise<EngineChatResult | string | null>
 
 /** Injectable seam for tests (fake engine, no live infra). */
 export type ChatTurnDeps = {
   chatWithEngine?: EngineChatFn
+}
+
+export type ChatTurnResult = {
+  reply: string
+  timestampRefs: number[]
+  eventRefs: number[]
+  source: 'engine' | 'fallback'
 }
 
 const buildChatSystemPrompt = (summary: Record<string, unknown> | null): string => {
@@ -54,6 +77,21 @@ const buildChatSystemPrompt = (summary: Record<string, unknown> | null): string 
       contextParts.push(`Strengths: ${summary.strengths.join('; ')}`)
     }
     if (summary.priority_drill) contextParts.push(`Priority Drill: ${summary.priority_drill}`)
+    if (Array.isArray(summary.drill_cards) && summary.drill_cards.length > 0) {
+      const cards = (summary.drill_cards as Array<Record<string, unknown>>).slice(0, 3)
+      const lines = cards.map((c, i) => {
+        const title = typeof c.title === 'string' ? c.title : 'Drill'
+        const why = typeof c.why === 'string' && c.why ? ` Why: ${c.why}` : ''
+        const cue = typeof c.cue === 'string' && c.cue ? ` Cue: ${c.cue}` : ''
+        const reps = typeof c.reps === 'string' && c.reps ? ` Reps: ${c.reps}` : ''
+        const success =
+          typeof c.success_criteria === 'string' && c.success_criteria
+            ? ` Success: ${c.success_criteria}`
+            : ''
+        return `  ${i + 1}. ${title}.${why}${cue}${reps}${success}`
+      })
+      contextParts.push(`Drill Cards:\n${lines.join('\n')}`)
+    }
     if (summary.shot_events && Array.isArray(summary.shot_events)) {
       const events = summary.shot_events as Array<Record<string, unknown>>
       contextParts.push(`Events (${events.length}):`)
@@ -112,6 +150,17 @@ export const keywordFallback = (
       : "The analysis didn't highlight specific strengths."
   }
   if (q.includes('drill') || q.includes('practice')) {
+    const cards = Array.isArray(summary.drill_cards)
+      ? (summary.drill_cards as Array<Record<string, unknown>>)
+      : []
+    if (cards.length > 0) {
+      const lines = cards.slice(0, 3).map((c, i) => {
+        const title = typeof c.title === 'string' ? c.title : 'Drill'
+        const cue = typeof c.cue === 'string' && c.cue ? ` — ${c.cue}` : ''
+        return `${i + 1}. ${title}${cue}`
+      })
+      return `Recommended drills:\n${lines.join('\n')}`
+    }
     return summary.priority_drill
       ? `Recommended drill: ${summary.priority_drill}`
       : 'No specific drill recommended for this session.'
@@ -147,27 +196,47 @@ export const keywordFallback = (
   return `${summary.summary || "Here's a summary of the analysis."} ${scoreText} Feel free to ask about specific events, tips, strengths, or drills.`
 }
 
+const normalizeEngineReply = (
+  value: EngineChatResult | string | null,
+): EngineChatResult | null => {
+  if (value == null) return null
+  if (typeof value === 'string') {
+    const reply = value.trim()
+    return reply ? { reply } : null
+  }
+  const reply = (value.reply || '').trim()
+  if (!reply) return null
+  return {
+    reply,
+    timestampRefs: Array.isArray(value.timestampRefs) ? value.timestampRefs : undefined,
+    eventRefs: Array.isArray(value.eventRefs) ? value.eventRefs : undefined,
+  }
+}
+
 const defaultChatWithEngine: EngineChatFn = async ({
   engineJobId,
   message,
   conversationHistory,
   systemPrompt,
+  requestId,
 }) => {
   try {
+    const payload: Record<string, unknown> = {
+      job_id: engineJobId,
+      message,
+      conversation_history: conversationHistory,
+    }
+    if (systemPrompt) payload.system_prompt = systemPrompt
+
     const engineRes = await withTimeout(
       `${ENGINE_URL}/chat`,
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...engineServiceHeaders(),
+          ...engineServiceHeaders(requestId),
         },
-        body: JSON.stringify({
-          job_id: engineJobId,
-          message,
-          conversation_history: conversationHistory,
-          system_prompt: systemPrompt,
-        }),
+        body: JSON.stringify(payload),
       },
       30000,
     )
@@ -176,10 +245,64 @@ const defaultChatWithEngine: EngineChatFn = async ({
     const data = (await engineRes.json()) as {
       reply?: string
       message?: string
+      timestamp_refs?: number[]
+      event_refs?: number[]
     }
-    return data.reply || data.message || null
+    const reply = data.reply || data.message || ''
+    if (!reply.trim()) return null
+    return {
+      reply,
+      timestampRefs: Array.isArray(data.timestamp_refs) ? data.timestamp_refs : undefined,
+      eventRefs: Array.isArray(data.event_refs) ? data.event_refs : undefined,
+    }
   } catch {
     return null
+  }
+}
+
+const resolveSystemPrompt = (input: ChatTurnInput): string | null => {
+  if (input.systemPrompt !== undefined) return input.systemPrompt
+  return buildChatSystemPrompt(input.summary)
+}
+
+/**
+ * Run one chat turn: engine reply first, keyword fallback otherwise.
+ * Returns structured result (reply + refs + source) so both chat surfaces
+ * (library and capability) share the same turn/engine/fallback logic.
+ */
+export const runChatTurn = async (
+  input: ChatTurnInput,
+  deps?: ChatTurnDeps,
+): Promise<ChatTurnResult> => {
+  const systemPrompt = resolveSystemPrompt(input)
+  let engineResult: EngineChatResult | null
+  try {
+    const raw = await (deps?.chatWithEngine ?? defaultChatWithEngine)({
+      engineJobId: input.engineJobId,
+      message: input.message,
+      conversationHistory: input.conversationHistory,
+      systemPrompt,
+      requestId: input.requestId,
+    })
+    engineResult = normalizeEngineReply(raw)
+  } catch {
+    engineResult = null
+  }
+
+  if (engineResult) {
+    return {
+      reply: engineResult.reply,
+      timestampRefs: engineResult.timestampRefs ?? [],
+      eventRefs: engineResult.eventRefs ?? [],
+      source: 'engine',
+    }
+  }
+
+  return {
+    reply: keywordFallback(input.message, input.summary),
+    timestampRefs: [],
+    eventRefs: [],
+    source: 'fallback',
   }
 }
 
@@ -188,17 +311,6 @@ export const answerChatTurn = async (
   input: ChatTurnInput,
   deps?: ChatTurnDeps,
 ): Promise<string> => {
-  const systemPrompt = buildChatSystemPrompt(input.summary)
-  let reply: string | null
-  try {
-    reply = await (deps?.chatWithEngine ?? defaultChatWithEngine)({
-      engineJobId: input.engineJobId,
-      message: input.message,
-      conversationHistory: input.conversationHistory,
-      systemPrompt,
-    })
-  } catch {
-    reply = null
-  }
-  return reply || keywordFallback(input.message, input.summary)
+  const result = await runChatTurn(input, deps)
+  return result.reply
 }

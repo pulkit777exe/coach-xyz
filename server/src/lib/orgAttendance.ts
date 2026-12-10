@@ -1,7 +1,7 @@
 // ── Org attendance slice (vertical slice: showing up) ────────────────────────
 // Attendance records (+ summary) and schedule events. Pure move from
 // lib/orgData.ts — all names and signatures are unchanged.
-import { withHistoryStoreOrThrow as withHistoryStore } from './orgStore'
+import { withHistoryStoreOrThrow } from './historyStore'
 import { EVENT_STATUSES, EVENT_TYPES } from './orgEnums'
 import type { AttendanceStatus } from './orgEnums'
 
@@ -33,6 +33,7 @@ export type ScheduleEvent = {
   location: string | null
   description: string | null
   status: (typeof EVENT_STATUSES)[number]
+  team_id?: string | null
   created_at: string
   updated_at: string
 }
@@ -49,23 +50,39 @@ export type AttendanceSummary = {
 // ── Attendance ───────────────────────────────────────────────────────────────
 export const listAttendance = async (
   auth0Id: string,
-  opts: { from?: string; to?: string; studentId?: string } = {},
+  opts: {
+    from?: string
+    to?: string
+    studentId?: string
+    scope?: { all: true } | { all: false; teamIds: string[] }
+  } = {},
 ): Promise<AttendanceWithStudent[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<AttendanceWithStudent[]>`
-        select a.*, s.full_name, s.sport
-        from attendance a
-        join students s on s.id = a.student_id
-        where a.auth0_id = ${auth0Id}
-          and (${opts.from ?? null}::date is null or a.session_date >= ${opts.from ?? null}::date)
-          and (${opts.to ?? null}::date is null or a.session_date <= ${opts.to ?? null}::date)
-          and (${opts.studentId ?? null}::uuid is null or a.student_id = ${opts.studentId ?? null}::uuid)
-        order by a.session_date desc, s.full_name asc;
-      `
-      return rows ?? []
-    })) ?? []
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const scoped = opts.scope !== undefined && !opts.scope.all
+    const scopeIds =
+      opts.scope && !opts.scope.all ? opts.scope.teamIds.filter((t) => t.length > 0) : []
+    const scopeParam = scopeIds.length > 0 ? scopeIds : null
+    const rows = await db<AttendanceWithStudent[]>`
+      select a.*, s.full_name, s.sport
+      from attendance a
+      join students s on s.id = a.student_id
+      where a.auth0_id = ${auth0Id}
+        and (${opts.from ?? null}::date is null or a.session_date >= ${opts.from ?? null}::date)
+        and (${opts.to ?? null}::date is null or a.session_date <= ${opts.to ?? null}::date)
+        and (${opts.studentId ?? null}::uuid is null or a.student_id = ${opts.studentId ?? null}::uuid)
+        and (
+          not ${scoped}
+          or exists (
+            select 1 from students st
+            where st.id = a.student_id
+              and st.auth0_id = ${auth0Id}
+              and st.team_id = any(${scopeParam}::uuid[])
+          )
+        )
+      order by a.session_date desc, s.full_name asc;
+    `
+    return rows ?? []
+  })
 }
 
 export const upsertAttendance = async (
@@ -75,7 +92,7 @@ export const upsertAttendance = async (
   status: AttendanceStatus,
   note?: string | null,
 ): Promise<AttendanceRecord | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<AttendanceRecord[]>`
       insert into attendance (auth0_id, student_id, session_date, status, note)
       values (${auth0Id}, ${studentId}, ${sessionDate}::date, ${status}, ${note || null})
@@ -117,7 +134,7 @@ export const deleteAttendance = async (
   studentId: string,
   sessionDate: string,
 ): Promise<boolean> => {
-  const res = await withHistoryStore(async (db) => {
+  const res = await withHistoryStoreOrThrow(async (db) => {
     const rows = await db<{ id: string }[]>`
       delete from attendance
       where auth0_id = ${auth0Id} and student_id = ${studentId} and session_date = ${sessionDate}::date
@@ -125,70 +142,86 @@ export const deleteAttendance = async (
     `
     return rows?.[0] ? true : false
   })
-  return res ?? false
+  return res
 }
 
 export const attendanceSummary = async (
   auth0Id: string,
-  opts: { from?: string; to?: string; studentId?: string } = {},
+  opts: {
+    from?: string
+    to?: string
+    studentId?: string
+    scope?: { all: true } | { all: false; teamIds: string[] }
+  } = {},
 ): Promise<AttendanceSummary> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<AttendanceSummary[]>`
-        select
-          count(*)::int as total_records,
-          count(*) filter (where status = 'present')::int as present,
-          count(*) filter (where status = 'absent')::int as absent,
-          count(*) filter (where status = 'late')::int as late,
-          count(*) filter (where status = 'excused')::int as excused,
-          case when count(*) = 0 then null
-               else round((count(*) filter (where status in ('present', 'late')) * 100.0) / count(*), 1)::float8
-          end as attendance_rate
-        from attendance
-        where auth0_id = ${auth0Id}
-          and (${opts.from ?? null}::date is null or session_date >= ${opts.from ?? null}::date)
-          and (${opts.to ?? null}::date is null or session_date <= ${opts.to ?? null}::date)
-          and (${opts.studentId ?? null}::uuid is null or student_id = ${opts.studentId ?? null}::uuid);
-      `
-      return (
-        rows?.[0] ?? {
-          total_records: 0,
-          present: 0,
-          absent: 0,
-          late: 0,
-          excused: 0,
-          attendance_rate: null,
-        }
-      )
-    })) ?? {
-      total_records: 0,
-      present: 0,
-      absent: 0,
-      late: 0,
-      excused: 0,
-      attendance_rate: null,
-    }
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const scoped = opts.scope !== undefined && !opts.scope.all
+    const scopeIds =
+      opts.scope && !opts.scope.all ? opts.scope.teamIds.filter((t) => t.length > 0) : []
+    const scopeParam = scopeIds.length > 0 ? scopeIds : null
+    const rows = await db<AttendanceSummary[]>`
+      select
+        count(*)::int as total_records,
+        count(*) filter (where a.status = 'present')::int as present,
+        count(*) filter (where a.status = 'absent')::int as absent,
+        count(*) filter (where a.status = 'late')::int as late,
+        count(*) filter (where a.status = 'excused')::int as excused,
+        case when count(*) = 0 then null
+             else round((count(*) filter (where a.status in ('present', 'late')) * 100.0) / count(*), 1)::float8
+        end as attendance_rate
+      from attendance a
+      where a.auth0_id = ${auth0Id}
+        and (${opts.from ?? null}::date is null or a.session_date >= ${opts.from ?? null}::date)
+        and (${opts.to ?? null}::date is null or a.session_date <= ${opts.to ?? null}::date)
+        and (${opts.studentId ?? null}::uuid is null or a.student_id = ${opts.studentId ?? null}::uuid)
+        and (
+          not ${scoped}
+          or exists (
+            select 1 from students st
+            where st.id = a.student_id
+              and st.auth0_id = ${auth0Id}
+              and st.team_id = any(${scopeParam}::uuid[])
+          )
+        );
+    `
+    return (
+      rows?.[0] ?? {
+        total_records: 0,
+        present: 0,
+        absent: 0,
+        late: 0,
+        excused: 0,
+        attendance_rate: null,
+      }
+    )
+  })
 }
 
 // ── Schedule ─────────────────────────────────────────────────────────────────
 
 export const listSchedule = async (
   auth0Id: string,
-  opts: { from?: string; to?: string } = {},
+  opts: {
+    from?: string
+    to?: string
+    scope?: { all: true } | { all: false; teamIds: string[] }
+  } = {},
 ): Promise<ScheduleEvent[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<ScheduleEvent[]>`
-        select * from schedule_events
-        where auth0_id = ${auth0Id}
-          and (${opts.from ?? null}::timestamptz is null or starts_at >= ${opts.from ?? null}::timestamptz)
-          and (${opts.to ?? null}::timestamptz is null or starts_at <= ${opts.to ?? null}::timestamptz)
-        order by starts_at asc;
-      `
-      return rows ?? []
-    })) ?? []
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const scoped = opts.scope !== undefined && !opts.scope.all
+    const scopeIds =
+      opts.scope && !opts.scope.all ? opts.scope.teamIds.filter((t) => t.length > 0) : []
+    const scopeParam = scopeIds.length > 0 ? scopeIds : null
+    const rows = await db<ScheduleEvent[]>`
+      select * from schedule_events
+      where auth0_id = ${auth0Id}
+        and (${opts.from ?? null}::timestamptz is null or starts_at >= ${opts.from ?? null}::timestamptz)
+        and (${opts.to ?? null}::timestamptz is null or starts_at <= ${opts.to ?? null}::timestamptz)
+        and (not ${scoped} or team_id = any(${scopeParam}::uuid[]))
+      order by starts_at asc;
+    `
+    return rows ?? []
+  })
 }
 
 const scheduleInsertCols = {
@@ -207,7 +240,7 @@ export const createScheduleEvent = async (
   auth0Id: string,
   input: ScheduleInput,
 ): Promise<ScheduleEvent | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const cols = Object.keys(scheduleInsertCols).filter(
       (k) => k in input && input[k] !== undefined && input[k] !== null && input[k] !== '',
     )
@@ -222,12 +255,24 @@ export const createScheduleEvent = async (
   })
 }
 
+export const getScheduleEvent = async (
+  auth0Id: string,
+  id: string,
+): Promise<ScheduleEvent | null> => {
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<ScheduleEvent[]>`
+      select * from schedule_events where auth0_id = ${auth0Id} and id = ${id} limit 1;
+    `
+    return rows?.[0] ?? null
+  })
+}
+
 export const updateScheduleEvent = async (
   auth0Id: string,
   id: string,
   input: ScheduleInput,
 ): Promise<ScheduleEvent | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const cols = Object.keys(scheduleInsertCols).filter((k) => k in input)
     const setClause =
       cols.map((k, i) => `${k} = $${i + 1}::text`).join(', ') + (cols.length ? ', ' : '')
@@ -248,11 +293,11 @@ export const updateScheduleEvent = async (
 }
 
 export const deleteScheduleEvent = async (auth0Id: string, id: string): Promise<boolean> => {
-  const res = await withHistoryStore(async (db) => {
+  const res = await withHistoryStoreOrThrow(async (db) => {
     const rows = await db<{ id: string }[]>`
       delete from schedule_events where auth0_id = ${auth0Id} and id = ${id} returning id;
     `
     return rows?.[0] ? true : false
   })
-  return res ?? false
+  return res
 }

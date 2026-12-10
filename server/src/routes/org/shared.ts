@@ -80,6 +80,7 @@ export const parseScheduleInput = (body: Record<string, unknown>) => {
     'location',
     'description',
     'status',
+    'team_id',
   ]
   for (const field of fields) {
     if (body[field] !== undefined) input[field] = body[field]

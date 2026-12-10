@@ -8,6 +8,7 @@ import { getStudentAnalyses, listRecentAnalysisScores } from './orgAnalysisQueri
 import { getStudentPerformanceSeries } from './orgPerformance'
 import { getOrgOverview } from './orgInsights'
 import type { ReportType } from './orgEnums'
+import type { OrgReadScope } from './orgInsights'
 
 export function buildPeriodLabel(opts: {
   reportType?: ReportType | null
@@ -38,6 +39,7 @@ export const buildReportContent = async (
     from?: string | null
     to?: string | null
     report_type?: ReportType | null
+    scope?: OrgReadScope
   } = {},
 ): Promise<Record<string, unknown>> => {
   const { student_id, from, to, report_type } = opts
@@ -46,6 +48,7 @@ export const buildReportContent = async (
       from: from ?? undefined,
       to: to ?? undefined,
       studentId: student_id ?? undefined,
+      scope: opts.scope,
     }),
     student_id
       ? getStudentPerformanceSeries(auth0Id, student_id, {
@@ -54,8 +57,8 @@ export const buildReportContent = async (
         })
       : Promise.resolve([]),
     student_id
-      ? getStudentAnalyses(auth0Id, student_id, 20)
-      : listRecentAnalysisScores(auth0Id, 20),
+      ? getStudentAnalyses(auth0Id, student_id, 20, opts.scope)
+      : listRecentAnalysisScores(auth0Id, 20, opts.scope),
   ])
 
   const student = student_id ? await getStudent(auth0Id, student_id) : null
@@ -72,7 +75,7 @@ export const buildReportContent = async (
 
   const orgBlock = student_id
     ? null
-    : await getOrgOverview(auth0Id).then((overview) => ({
+    : await getOrgOverview(auth0Id, opts.scope).then((overview) => ({
         student_count: overview.student_count,
         active_students: overview.active_students,
         sessions_this_month: overview.sessions_this_month,

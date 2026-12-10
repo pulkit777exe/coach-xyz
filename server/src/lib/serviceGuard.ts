@@ -299,10 +299,15 @@ const isAuthUserPath = (url: string): boolean => {
   }
 }
 
-const isSelfPath = (url: string): boolean => {
+/**
+ * `/api/me` and `/api/me/...` only. A bare `startsWith('/api/me')` would also
+ * classify a future `/api/members` or `/api/metrics` route as self-scoped and
+ * skip the resource-owner check entirely.
+ */
+export const isSelfPath = (url: string): boolean => {
   try {
     const pathname = new URL(url).pathname
-    return pathname.startsWith('/api/me')
+    return pathname === '/api/me' || pathname.startsWith('/api/me/')
   } catch {
     return false
   }

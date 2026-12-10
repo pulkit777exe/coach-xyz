@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 
-import { MAX_INVITE_BATCH, validateInviteBatch } from '../src/routes/email'
+import {
+  MAX_INVITE_BATCH,
+  computeAllowedExportRecipients,
+  validateInviteBatch,
+} from '../src/routes/email'
 
 describe('validateInviteBatch', () => {
   test('accepts a small batch and normalizes addresses', () => {
@@ -30,5 +34,35 @@ describe('validateInviteBatch', () => {
   test('rejects when no address survives shaping', () => {
     const result = validateInviteBatch(['not-an-email', 42, null])
     expect(result.ok).toBe(false)
+  })
+})
+
+describe('A3 email export recipient allowlist (pure)', () => {
+  test('allows owner, active org members, and target student email only', () => {
+    const allowed = computeAllowedExportRecipients(
+      'Owner@Example.com',
+      [
+        { email: 'coach@example.com', status: 'active' },
+        { email: 'inactive@example.com', status: 'inactive' },
+        { email: 'pending@example.com', status: 'pending' },
+      ],
+      'student@example.com',
+    )
+    expect(allowed.has('owner@example.com')).toBe(true)
+    expect(allowed.has('coach@example.com')).toBe(true)
+    expect(allowed.has('student@example.com')).toBe(true)
+    expect(allowed.has('inactive@example.com')).toBe(false)
+    expect(allowed.has('pending@example.com')).toBe(false)
+    expect(allowed.has('random@example.com')).toBe(false)
+  })
+
+  test('normalizes and ignores invalid emails', () => {
+    const allowed = computeAllowedExportRecipients(
+      'bad-email',
+      [{ email: '  COACH@EXAMPLE.COM ', status: 'active' }],
+      ' ',
+    )
+    expect(allowed.has('coach@example.com')).toBe(true)
+    expect(allowed.size).toBe(1)
   })
 })

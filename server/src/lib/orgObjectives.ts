@@ -2,7 +2,7 @@
 // Training objectives, training plans, and wellness check-ins. Pure move from
 // lib/orgData.ts — all names and signatures are unchanged. Scope guards reuse
 // the roster slice (getStudent) so there is a single student-lookup path.
-import { withHistoryStoreOrThrow as withHistoryStore } from './orgStore'
+import { withHistoryStoreOrThrow } from './historyStore'
 import { getTeam } from './teams'
 import { getStudent } from './orgRoster'
 
@@ -36,22 +36,33 @@ const OBJECTIVE_STATUSES = ['active', 'done', 'archived'] as const
 
 export const listObjectives = async (
   auth0Id: string,
-  opts: { studentId?: string | null; teamId?: string | null; status?: string | null } = {},
+  opts: { studentId?: string | null; teamId?: string | null; status?: string | null; scopeTeamIds?: string[] | null } = {},
 ): Promise<TrainingObjective[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<TrainingObjective[]>`
-      select *
-      from training_objectives
-      where org_auth0_id = ${auth0Id}
-        and (${opts.studentId ?? null}::uuid is null or student_id = ${opts.studentId ?? null}::uuid)
-        and (${opts.teamId ?? null}::uuid is null or team_id = ${opts.teamId ?? null}::uuid)
-        and (${opts.status ?? null}::text is null or status = ${opts.status ?? null})
-      order by created_at desc;
-    `
-      return rows ?? []
-    })) ?? []
+  const scopeIds = (opts.scopeTeamIds ?? []).filter(
+    (t): t is string => typeof t === 'string' && t.length > 0,
   )
+  const scoped = opts.scopeTeamIds !== undefined && opts.scopeTeamIds !== null
+  const scopeParam = scopeIds.length > 0 ? scopeIds : null
+  if (scoped && scopeIds.length === 0) return []
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<TrainingObjective[]>`
+    select *
+    from training_objectives
+    where org_auth0_id = ${auth0Id}
+      and (${opts.studentId ?? null}::uuid is null or student_id = ${opts.studentId ?? null}::uuid)
+      and (${opts.teamId ?? null}::uuid is null or team_id = ${opts.teamId ?? null}::uuid)
+      and (${opts.status ?? null}::text is null or status = ${opts.status ?? null})
+      and (
+        not ${scoped}
+        or team_id = any(${scopeParam}::uuid[])
+        or student_id in (
+          select id from students where auth0_id = ${auth0Id} and team_id = any(${scopeParam}::uuid[])
+        )
+      )
+    order by created_at desc;
+  `
+    return rows ?? []
+  })
 }
 
 export const createObjective = async (
@@ -70,7 +81,7 @@ export const createObjective = async (
     const team = await getTeam(auth0Id, input.team_id)
     if (!team) return null
   }
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<TrainingObjective[]>`
       insert into training_objectives (
         org_auth0_id, student_id, team_id, finding_id, analysis_job_id,
@@ -98,7 +109,7 @@ export const setObjectiveStatus = async (
   status: string,
 ): Promise<TrainingObjective | null> => {
   if (!(OBJECTIVE_STATUSES as readonly string[]).includes(status)) return null
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<TrainingObjective[]>`
       update training_objectives set status = ${status}, updated_at = now()
       where org_auth0_id = ${auth0Id} and id = ${id}
@@ -109,16 +120,14 @@ export const setObjectiveStatus = async (
 }
 
 export const deleteObjective = async (auth0Id: string, id: string): Promise<boolean> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<{ id: string }[]>`
-      delete from training_objectives
-      where org_auth0_id = ${auth0Id} and id = ${id}
-      returning id;
-    `
-      return Boolean(rows?.[0])
-    })) ?? false
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ id: string }[]>`
+    delete from training_objectives
+    where org_auth0_id = ${auth0Id} and id = ${id}
+    returning id;
+  `
+    return Boolean(rows?.[0])
+  })
 }
 
 // ── Training plans ───────────────────────────────────────────────────────────
@@ -138,20 +147,54 @@ export type TrainingPlan = {
 
 export const listTrainingPlans = async (
   auth0Id: string,
-  opts: { teamId?: string | null; studentId?: string | null } = {},
+  opts: { teamId?: string | null; studentId?: string | null; scopeTeamIds?: string[] | null | null } = {},
 ): Promise<TrainingPlan[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<TrainingPlan[]>`
-      select * from training_plans
-      where org_auth0_id = ${auth0Id}
-        and (${opts.teamId ?? null}::uuid is null or team_id = ${opts.teamId ?? null}::uuid)
-        and (${opts.studentId ?? null}::uuid is null or student_id = ${opts.studentId ?? null}::uuid)
-      order by created_at desc;
+  return withHistoryStoreOrThrow(async (db) => {
+    const scopeIds = (opts.scopeTeamIds ?? []).filter(
+      (t): t is string => typeof t === 'string' && t.length > 0,
+    )
+    const scoped = opts.scopeTeamIds !== undefined && opts.scopeTeamIds !== null
+    const scopeParam = scopeIds.length > 0 ? scopeIds : null
+    const rows = await db<TrainingPlan[]>`
+    select * from training_plans
+    where org_auth0_id = ${auth0Id}
+      and (${opts.teamId ?? null}::uuid is null or team_id = ${opts.teamId ?? null}::uuid)
+      and (${opts.studentId ?? null}::uuid is null or student_id = ${opts.studentId ?? null}::uuid)
+      and (
+        not ${scoped}
+        or team_id = any(${scopeParam}::uuid[])
+        or (team_id is null and student_id in (
+          select id from students where auth0_id = ${auth0Id} and team_id = any(${scopeParam}::uuid[])
+        ))
+      )
+    order by created_at desc;
+  `
+    return rows ?? []
+  })
+}
+
+export const getObjective = async (
+  auth0Id: string,
+  id: string,
+): Promise<TrainingObjective | null> => {
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<TrainingObjective[]>`
+      select * from training_objectives where org_auth0_id = ${auth0Id} and id = ${id} limit 1;
     `
-      return rows ?? []
-    })) ?? []
-  )
+    return rows?.[0] ?? null
+  })
+}
+
+export const getTrainingPlan = async (
+  auth0Id: string,
+  id: string,
+): Promise<TrainingPlan | null> => {
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<TrainingPlan[]>`
+      select * from training_plans where org_auth0_id = ${auth0Id} and id = ${id} limit 1;
+    `
+    return rows?.[0] ?? null
+  })
 }
 
 export const createTrainingPlan = async (
@@ -174,7 +217,7 @@ export const createTrainingPlan = async (
     const team = await getTeam(auth0Id, input.team_id)
     if (!team) return null
   }
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<TrainingPlan[]>`
       insert into training_plans (org_auth0_id, team_id, student_id, title, description, created_by)
       values (
@@ -197,7 +240,7 @@ export const setTrainingPlanStatus = async (
   status: string,
 ): Promise<TrainingPlan | null> => {
   if (status !== 'active' && status !== 'done' && status !== 'archived') return null
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<TrainingPlan[]>`
       update training_plans set status = ${status}, updated_at = now()
       where org_auth0_id = ${auth0Id} and id = ${id}
@@ -208,14 +251,12 @@ export const setTrainingPlanStatus = async (
 }
 
 export const deleteTrainingPlan = async (auth0Id: string, id: string): Promise<boolean> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<{ id: string }[]>`
-      delete from training_plans where org_auth0_id = ${auth0Id} and id = ${id} returning id;
-    `
-      return Boolean(rows?.[0])
-    })) ?? false
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ id: string }[]>`
+    delete from training_plans where org_auth0_id = ${auth0Id} and id = ${id} returning id;
+  `
+    return Boolean(rows?.[0])
+  })
 }
 
 // ── Wellness check-ins (health data, §5) ─────────────────────────────────────
@@ -239,17 +280,15 @@ export const listWellness = async (
   limit = 30,
 ): Promise<WellnessCheckin[]> => {
   const capped = Math.min(Math.max(limit, 1), 200)
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<WellnessCheckin[]>`
-      select * from wellness_checkins
-      where org_auth0_id = ${auth0Id} and student_id = ${studentId}::uuid
-      order by created_at desc
-      limit ${capped};
-    `
-      return rows ?? []
-    })) ?? []
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<WellnessCheckin[]>`
+    select * from wellness_checkins
+    where org_auth0_id = ${auth0Id} and student_id = ${studentId}::uuid
+    order by created_at desc
+    limit ${capped};
+  `
+    return rows ?? []
+  })
 }
 
 export const createWellnessCheckin = async (
@@ -276,7 +315,7 @@ export const createWellnessCheckin = async (
     (input.fatigue as number) <= 5
       ? input.fatigue
       : null
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<WellnessCheckin[]>`
       insert into wellness_checkins (
         org_auth0_id, student_id, sleep_hours, fatigue, pain,

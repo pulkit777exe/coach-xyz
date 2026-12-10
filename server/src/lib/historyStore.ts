@@ -3,11 +3,16 @@
 // The schema itself lives in ./dbSchema; this file only owns the connection,
 // reconnect-once retry, and the two error postures callers choose between:
 //
-//   withHistoryStore         → null when disabled or a query fails
-//   withHistoryStoreOrThrow  → throws, for callers that must not lose writes
+//   withHistoryStore         → nullable/best-effort: returns null when disabled
+//                              or when a query fails (caller handles absence)
+//   withHistoryStoreOrThrow  → strict: throws when disabled or on query failure
+//                              (caller must not swallow or add null fallbacks)
 //
 // Both retry exactly once after a dropped connection ("Connection closed"),
-// re-running the idempotent schema init before the second attempt.
+// or a missing-schema error, re-running the idempotent schema init before the
+// second attempt. Call sites must pick one contract and use it consistently —
+// never alias one name to the other.
+import { createHash } from 'node:crypto'
 import { SQL } from 'bun'
 import { logEvent } from './log'
 import { SCHEMA_LEVELS } from './dbSchema'
@@ -24,6 +29,16 @@ const sql = databaseUrl
 let initPromise: Promise<void> | null = null
 let warnedDisabled = false
 
+// When the DB is unreachable, callers like the drain/sweep loops would otherwise
+// hammer it every tick and flood logs. Track a backoff window and throttle
+// operation-failure logs so an outage degrades quietly.
+let dbBackoffUntil = 0
+let dbBackoffMs = 1_000
+const DB_BACKOFF_MAX_MS = 30_000
+let lastFailureLog = 0
+let suppressedFailures = 0
+const FAILURE_LOG_INTERVAL_MS = 30_000
+
 const isEnabled = (): boolean => sql !== null
 
 const messageOf = (error: unknown): string =>
@@ -35,17 +50,88 @@ const warnDisabled = (): void => {
   logEvent('warn', 'history_store_disabled', { message: 'DATABASE_URL not set' })
 }
 
-/** Retry once after the server closed an idle connection. */
+const isConnectionError = (error: unknown): boolean => {
+  const msg = messageOf(error)
+  return (
+    msg.includes('Connection closed') ||
+    msg.includes('Failed to connect') ||
+    msg.includes('ECONNREFUSED') ||
+    msg.includes('ERR_POSTGRES_CONNECTION_REFUSED') ||
+    msg.includes('Connection terminated') ||
+    msg.toLowerCase().includes('timeout')
+  )
+}
+
+const noteDbSuccess = (): void => {
+  dbBackoffMs = 1_000
+  dbBackoffUntil = 0
+}
+
+const noteDbFailure = (error: unknown): void => {
+  // Back off polling on connectivity failures so workers don't spin on a dead DB.
+  if (!isConnectionError(error)) return
+  dbBackoffMs = Math.min(dbBackoffMs * 2, DB_BACKOFF_MAX_MS)
+  dbBackoffUntil = Date.now() + dbBackoffMs
+}
+
+export const isDbBackingOff = (): boolean => dbBackoffUntil > Date.now()
+
+const logOperationFailure = (error: unknown): void => {
+  const now = Date.now()
+  suppressedFailures += 1
+  if (lastFailureLog !== 0 && now - lastFailureLog < FAILURE_LOG_INTERVAL_MS) return
+  const suppressed = suppressedFailures - 1
+  suppressedFailures = 0
+  lastFailureLog = now
+  logEvent('error', 'history_store_operation_failed', {
+    error: messageOf(error),
+    ...(suppressed > 0 ? { suppressed } : {}),
+  })
+}
+
+/**
+ * True for Postgres "undefined table/column" errors. Those mean the schema
+ * levels were never applied (e.g. the DB was unreachable at boot and came up
+ * later) — not a caller bug — so `execute` re-runs the idempotent init once.
+ */
+export const isSchemaMissingError = (error: unknown): boolean => {
+  const message = messageOf(error)
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : ''
+  return (
+    /(?:relation|table|column)\s+"?[^"\s]+"?\s+does not exist/i.test(message) ||
+    /\b(?:42P01|42703)\b/.test(message) ||
+    code === '42P01' ||
+    code === '42703'
+  )
+}
+
+/** Retry once after a dropped connection or a missing-schema failure. */
 const execute = async <T>(fn: (db: SQL) => Promise<T>): Promise<T> => {
+  const run = async (): Promise<T> => {
+    const result = await fn(sql!)
+    noteDbSuccess()
+    return result
+  }
+
   try {
-    return await fn(sql!)
+    return await run()
   } catch (error) {
+    if (isSchemaMissingError(error)) {
+      logEvent('warn', 'history_store_schema_missing', { error: messageOf(error) })
+      initPromise = null
+      await ensureInitialized()
+      return run()
+    }
+
     if (!messageOf(error).includes('Connection closed')) throw error
 
     logEvent('warn', 'history_store_reconnecting')
     initPromise = null
     try {
-      return await fn(sql!)
+      return await run()
     } catch (retryError) {
       logEvent('error', 'history_store_retry_failed', { error: messageOf(retryError) })
       throw retryError
@@ -62,7 +148,8 @@ export const withHistoryStore = async <T>(fn: (db: SQL) => Promise<T>): Promise<
   try {
     return await execute(fn)
   } catch (error) {
-    logEvent('error', 'history_store_operation_failed', { error: messageOf(error) })
+    noteDbFailure(error)
+    logOperationFailure(error)
     return null
   }
 }
@@ -76,8 +163,41 @@ export const withHistoryStoreOrThrow = async <T>(fn: (db: SQL) => Promise<T>): P
   try {
     return await execute(fn)
   } catch (error) {
-    logEvent('error', 'history_store_operation_failed', { error: messageOf(error) })
+    noteDbFailure(error)
+    logOperationFailure(error)
     throw error
+  }
+}
+
+/**
+ * Run `fn` inside a single SQL transaction. Throws on failure (so the
+ * transaction rolls back) and uses the same connection/retry posture as
+ * `withHistoryStoreOrThrow`. Callers must not nest `withHistoryStore*` inside
+ * `fn` — use the provided `tx` for every query in the atomic unit.
+ */
+export const withTransaction = async <T>(fn: (tx: SQL) => Promise<T>): Promise<T> => {
+  return withHistoryStoreOrThrow((db) => db.begin((tx) => fn(tx as unknown as SQL)))
+}
+
+const migrateShareTokensToHash = async (db: SQL): Promise<void> => {
+  // Bounded loop: share tokens are short-lived, but avoid one-shot 500-row cap.
+  for (let batch = 0; batch < 20; batch += 1) {
+    const rows = await db<{ token: string }[]>`
+      select token from share_tokens where token_hash is null limit 500;
+    `
+    if (!rows?.length) return
+    for (const row of rows) {
+      const rawToken = row.token
+      if (!rawToken) continue
+      const tokenHash = createHash('sha256').update(rawToken).digest('hex')
+      // Move PK to hash so no plaintext remains at rest. Idempotent guard.
+      await db`
+        update share_tokens
+        set token_hash = ${tokenHash}, token = ${tokenHash}
+        where token = ${rawToken} and token_hash is null;
+      `
+    }
+    if (rows.length < 500) return
   }
 }
 
@@ -91,6 +211,8 @@ export const ensureInitialized = async (): Promise<void> => {
         for (const level of SCHEMA_LEVELS) {
           await Promise.all(level.map((statement) => sql.unsafe(statement)))
         }
+        // Backfill legacy plaintext share tokens to hash-only storage.
+        await migrateShareTokensToHash(sql)
       } catch (error) {
         // Reset so the next call retries initialization.
         initPromise = null
@@ -103,7 +225,11 @@ export const ensureInitialized = async (): Promise<void> => {
 }
 
 export const initializeHistoryStore = async (): Promise<void> => {
-  await withHistoryStore(async () => {})
+  if (!sql) {
+    warnDisabled()
+    return
+  }
+  await ensureInitialized()
 }
 
 export const historyStoreEnabled = isEnabled

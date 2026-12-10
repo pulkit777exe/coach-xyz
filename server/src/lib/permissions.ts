@@ -22,6 +22,8 @@ export const PERMISSIONS = [
   'team.read',
   'analysis.create',
   'analysis.read',
+  'analysis.manage',
+  'analysis.delete',
   'player.read',
   'player.manage',
   'report.read',
@@ -49,12 +51,15 @@ const HEAD_COACH_PERMISSIONS: readonly Permission[] = [
   'team.read',
   'analysis.create',
   'analysis.read',
+  'analysis.manage',
+  'analysis.delete',
   'player.read',
   'player.manage',
   'report.read',
   'report.create',
   'report.publish',
   'report.delete',
+  'report.export',
   'finding.review',
   'attendance.mark',
   'schedule.manage',
@@ -224,6 +229,8 @@ const TEAM_GATED: ReadonlySet<Permission> = new Set([
   'team.delete',
   'player.manage',
   'analysis.create',
+  'analysis.manage',
+  'analysis.delete',
   'finding.review',
   'report.create',
   'report.publish',
@@ -307,7 +314,11 @@ export function decide(
       reasons.push('Assigned to the team in scope')
     }
   } else if (TEAM_GATED.has(action) && subject.role !== 'owner' && subject.role !== 'player') {
-    reasons.push('Allowed on assigned teams only')
+    return {
+      allow: false,
+      scope,
+      reasons: [...reasons, 'Team scope required for this action'],
+    }
   }
 
   return { allow: true, scope, reasons }

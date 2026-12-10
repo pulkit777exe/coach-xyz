@@ -6,14 +6,25 @@ import type { Caller } from '../src/lib/caller'
 const OWNER = 'auth0|owner-1'
 const MEMBER = 'auth0|member-1'
 
-const callerWith = (verified: string | null, canReview: boolean): Caller => ({
-  verified,
-  role: verified === OWNER ? 'owner' : verified ? 'coach' : null,
-  teamIds: [],
-  studentScope: { all: true },
-  can: () => canReview,
-  canAccessTeam: () => true,
-})
+const callerWith = (verified: string | null, canReview: boolean): Caller => {
+  const role = verified === OWNER ? 'owner' : verified ? 'coach' : null
+  return {
+    verified,
+    orgId: OWNER,
+    role,
+    grants: [],
+    teamIds: [],
+    studentScope: { all: true },
+    can: () => canReview,
+    canAccessTeam: () => true,
+    canSeeTeam: () => true,
+    decide: () => ({
+      allow: canReview,
+      scope: role === 'owner' ? 'org' : 'none',
+      reasons: [],
+    }),
+  }
+}
 
 const stubResolveCaller =
   (caller: Caller) =>

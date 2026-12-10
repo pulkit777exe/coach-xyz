@@ -1,7 +1,6 @@
 // ── Durable job queue (Postgres) ─────────────────────────────────────────────
-// Postgres carries all durable state in this app; Redis was only ever used
-// because BullMQ expects it. A `server_jobs` table with `FOR UPDATE SKIP
-// LOCKED` claims gives the same at-least-once semantics with fewer moving
+// Postgres carries all durable state in this app. A `server_jobs` table with
+// `FOR UPDATE SKIP LOCKED` claims gives at-least-once semantics with fewer moving
 // parts, transactional enqueue, and crash recovery for free.
 //
 // Kinds: 'analysis' (engine submissions) and 'ai_report' (engine report calls).
@@ -49,7 +48,7 @@ export const enqueueDurableJob = async <T extends Record<string, unknown>>(
 ): Promise<void> => {
   const maxAttempts =
     opts.maxAttempts && opts.maxAttempts > 0 ? Math.floor(opts.maxAttempts) : DEFAULT_MAX_ATTEMPTS
-  await withHistoryStore(async (db) => {
+  const result = await withHistoryStore(async (db) => {
     await db`
       insert into server_jobs (kind, key, payload, priority, status, max_attempts, next_attempt_at, created_at, updated_at)
       values (${kind}, ${key}, ${JSON.stringify(payload)}::jsonb, ${opts.priority ?? 0},
@@ -63,7 +62,11 @@ export const enqueueDurableJob = async <T extends Record<string, unknown>>(
         last_error = case when server_jobs.status = 'completed' then server_jobs.last_error else null end,
         updated_at = now();
     `
+    return true as const
   })
+  if (result === null) {
+    throw new Error('QUEUE_UNAVAILABLE')
+  }
 }
 
 /** Claim up to `limit` due jobs atomically. Jobs claimed stay `processing`
@@ -161,6 +164,7 @@ export const reclaimStuckJobs = async (
           where kind = ${kind} and status = 'processing'
             and started_at is not null
             and started_at < now() - (${Math.max(1, olderThanMs)} || ' milliseconds')::interval
+            and attempts < max_attempts
           limit ${Math.max(1, Math.floor(limit))}
           for update skip locked
         )

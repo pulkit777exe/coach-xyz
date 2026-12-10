@@ -1,3 +1,5 @@
+import type { SQL } from 'bun'
+
 import { withHistoryStore } from './historyStore'
 import { applyEvidenceGate, findingNumber, findingText, type ReviewState } from './findingsPolicy'
 
@@ -32,16 +34,18 @@ export type FindingRecord = {
   review_state?: string | null
 }
 
-/** Replace an analysis's findings (idempotent; safe to call per persist). */ export const persistFindings =
-  async (serverJobId: string, findings: FindingRecord[]): Promise<void> => {
-    const rows = (Array.isArray(findings) ? findings : [])
-      .filter((f) => f && typeof f.id === 'string' && f.id.length > 0 && f.id.length <= 200)
-      .map(applyEvidenceGate)
-      .slice(0, 500)
-    await withHistoryStore(async (db) => {
-      await db`delete from findings where server_job_id = ${serverJobId};`
-      for (const f of rows) {
-        await db`
+const persistFindingsWithDb = async (
+  db: SQL,
+  serverJobId: string,
+  findings: FindingRecord[],
+): Promise<void> => {
+  const rows = (Array.isArray(findings) ? findings : [])
+    .filter((f) => f && typeof f.id === 'string' && f.id.length > 0 && f.id.length <= 200)
+    .map(applyEvidenceGate)
+    .slice(0, 500)
+  await db`delete from findings where server_job_id = ${serverJobId};`
+  for (const f of rows) {
+    await db`
         insert into findings (
           id, server_job_id, category, start_ms, end_ms, confidence,
           confidence_band, severity, observation, feedback, form_score,
@@ -65,9 +69,24 @@ export type FindingRecord = {
         )
         on conflict (server_job_id, id) do nothing;
       `
-      }
-    })
   }
+}
+
+/** Replace an analysis's findings atomically (idempotent). When `dbOrTx` is
+ * provided the caller owns the transaction boundary (no nested store calls). */
+export const persistFindings = async (
+  serverJobId: string,
+  findings: FindingRecord[],
+  dbOrTx?: SQL,
+): Promise<void> => {
+  if (dbOrTx) {
+    await persistFindingsWithDb(dbOrTx, serverJobId, findings)
+    return
+  }
+  await withHistoryStore((db) =>
+    db.begin((tx) => persistFindingsWithDb(tx as unknown as SQL, serverJobId, findings)),
+  )
+}
 
 export type FindingsTrendPoint = {
   day: string

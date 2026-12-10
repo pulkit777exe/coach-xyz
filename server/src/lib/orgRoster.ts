@@ -1,4 +1,4 @@
-import { withHistoryStoreOrThrow as withHistoryStore } from './orgStore'
+import { withHistoryStoreOrThrow } from './historyStore'
 import { STUDENT_STATUSES } from './orgEnums'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -38,38 +38,36 @@ export const listStudents = async (
     includeArchived?: boolean
   } = {},
 ): Promise<Student[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const search = opts.search?.trim() ?? ''
-      const teamId = opts.teamId?.trim() ?? ''
-      // Scope filter (coach hierarchy): when teamIds is present, only
-      // students on those teams are visible — even unassigned ones hide.
-      const scopeIds = (opts.teamIds ?? []).filter((t) => typeof t === 'string' && t.length > 0)
-      const scoped = opts.teamIds !== undefined
-      // Bun binds [] as '' which is not a valid uuid[] literal — bind NULL
-      // instead. Unscoped queries short-circuit on `not ${scoped}`; scoped
-      // queries with NULL match nothing (correct: no visible teams).
-      const scopeParam = scopeIds.length > 0 ? scopeIds : null
-      const rows = await db<Student[]>`
-        select *
-        from students
-        where auth0_id = ${auth0Id}
-          and (${search} = '' or full_name ilike ${`%${search}%`}
-               or email ilike ${`%${search}%`} or sport ilike ${`%${search}%`})
-          and (${opts.sport ?? ''} = '' or sport = ${opts.sport ?? null})
-          and (${opts.status ?? ''} = '' or status = ${opts.status ?? null})
-          and (${teamId} = '' or team_id = ${teamId === '' ? null : teamId}::uuid)
-          and (not ${scoped} or team_id = any(${scopeParam}::uuid[]))
-          and (${opts.includeArchived === true || opts.status === 'archived'} or status is distinct from 'archived')
-        order by full_name asc;
-      `
-      return rows ?? []
-    })) ?? []
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const search = opts.search?.trim() ?? ''
+    const teamId = opts.teamId?.trim() ?? ''
+    // Scope filter (coach hierarchy): when teamIds is present, only
+    // students on those teams are visible — even unassigned ones hide.
+    const scopeIds = (opts.teamIds ?? []).filter((t) => typeof t === 'string' && t.length > 0)
+    const scoped = opts.teamIds !== undefined
+    // Bun binds [] as '' which is not a valid uuid[] literal — bind NULL
+    // instead. Unscoped queries short-circuit on `not ${scoped}`; scoped
+    // queries with NULL match nothing (correct: no visible teams).
+    const scopeParam = scopeIds.length > 0 ? scopeIds : null
+    const rows = await db<Student[]>`
+      select *
+      from students
+      where auth0_id = ${auth0Id}
+        and (${search} = '' or full_name ilike ${`%${search}%`}
+             or email ilike ${`%${search}%`} or sport ilike ${`%${search}%`})
+        and (${opts.sport ?? ''} = '' or sport = ${opts.sport ?? null})
+        and (${opts.status ?? ''} = '' or status = ${opts.status ?? null})
+        and (${teamId} = '' or team_id = ${teamId === '' ? null : teamId}::uuid)
+        and (not ${scoped} or team_id = any(${scopeParam}::uuid[]))
+        and (${opts.includeArchived === true || opts.status === 'archived'} or status is distinct from 'archived')
+      order by full_name asc;
+    `
+    return rows ?? []
+  })
 }
 
 export const getStudent = async (auth0Id: string, id: string): Promise<Student | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<Student[]>`
       select * from students where auth0_id = ${auth0Id} and id = ${id} limit 1;
     `
@@ -88,7 +86,7 @@ export type LinkedPlayer = {
  * routes can scope every query to the correct org.
  */
 export const getLinkedPlayer = async (accountAuth0Id: string): Promise<LinkedPlayer | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<Student[]>`
       select * from students where account_auth0_id = ${accountAuth0Id} limit 1;
     `
@@ -120,7 +118,7 @@ export const createStudent = async (
   auth0Id: string,
   input: StudentInput,
 ): Promise<Student | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const cols = Object.keys(studentInsertCols).filter(
       (k) => k in input && input[k] !== undefined && input[k] !== null && input[k] !== '',
     )
@@ -141,7 +139,7 @@ export const updateStudent = async (
   id: string,
   input: StudentInput,
 ): Promise<Student | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const cols = Object.keys(studentInsertCols).filter((k) => k in input)
     const colCasts = {
       jersey_number: '::integer',
@@ -171,26 +169,34 @@ export const updateStudent = async (
 }
 
 export const deleteStudent = async (auth0Id: string, id: string): Promise<boolean> => {
-  const res = await withHistoryStore(async (db) => {
+  const res = await withHistoryStoreOrThrow(async (db) => {
     const rows = await db<{ id: string }[]>`
       delete from students where auth0_id = ${auth0Id} and id = ${id} returning id;
     `
     return rows?.[0] ? true : false
   })
-  return res ?? false
+  return res
 }
 
-export const listStudentSports = async (auth0Id: string): Promise<string[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<{ sport: string | null }[]>`
-        select distinct sport from students
-        where auth0_id = ${auth0Id} and sport is not null
-        order by sport asc;
-      `
-      return (rows ?? []).map((r) => r.sport as string)
-    })) ?? []
-  )
+type OrgReadScope = { all: true } | { all: false; teamIds: string[] }
+
+export const listStudentSports = async (
+  auth0Id: string,
+  scope?: OrgReadScope,
+): Promise<string[]> => {
+  const scoped = Boolean(scope && !scope.all)
+  const scopeIds = scope && !scope.all ? scope.teamIds.filter((t) => t.length > 0) : []
+  const scopeParam = scopeIds.length > 0 ? scopeIds : null
+  if (scoped && scopeIds.length === 0) return []
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ sport: string | null }[]>`
+      select distinct sport from students
+      where auth0_id = ${auth0Id} and sport is not null
+        and (not ${scoped} or team_id = any(${scopeParam}::uuid[]))
+      order by sport asc;
+    `
+    return (rows ?? []).map((r) => r.sport as string)
+  })
 }
 
 // ── Seasons & matches ────────────────────────────────────────────────────────
@@ -217,14 +223,12 @@ export type Match = {
 }
 
 export const listSeasons = async (auth0Id: string): Promise<Season[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<Season[]>`
-      select * from seasons where org_auth0_id = ${auth0Id} order by created_at desc;
-    `
-      return rows ?? []
-    })) ?? []
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<Season[]>`
+    select * from seasons where org_auth0_id = ${auth0Id} order by created_at desc;
+  `
+    return rows ?? []
+  })
 }
 
 export const createSeason = async (
@@ -233,7 +237,7 @@ export const createSeason = async (
 ): Promise<Season | null> => {
   const name = input.name.trim().slice(0, 120)
   if (!name) return null
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<Season[]>`
       insert into seasons (org_auth0_id, name, starts_on, ends_on)
       values (${auth0Id}, ${name}, ${input.starts_on ?? null}::date, ${input.ends_on ?? null}::date)
@@ -243,33 +247,45 @@ export const createSeason = async (
   })
 }
 
-export const deleteSeason = async (auth0Id: string, id: string): Promise<boolean> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<{ id: string }[]>`
-      delete from seasons where org_auth0_id = ${auth0Id} and id = ${id} returning id;
+export const getSeason = async (auth0Id: string, id: string): Promise<Season | null> => {
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<Season[]>`
+      select * from seasons where org_auth0_id = ${auth0Id} and id = ${id} limit 1;
     `
-      return Boolean(rows?.[0])
-    })) ?? false
-  )
+    return rows?.[0] ?? null
+  })
+}
+
+export const deleteSeason = async (auth0Id: string, id: string): Promise<boolean> => {
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ id: string }[]>`
+    delete from seasons where org_auth0_id = ${auth0Id} and id = ${id} returning id;
+  `
+    return Boolean(rows?.[0])
+  })
 }
 
 export const listMatches = async (
   auth0Id: string,
-  opts: { teamId?: string | null; seasonId?: string | null } = {},
+  opts: { teamId?: string | null; seasonId?: string | null; scopeTeamIds?: string[] | null } = {},
 ): Promise<Match[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<Match[]>`
-      select * from matches
-      where org_auth0_id = ${auth0Id}
-        and (${opts.teamId ?? null}::uuid is null or team_id = ${opts.teamId ?? null}::uuid)
-        and (${opts.seasonId ?? null}::uuid is null or season_id = ${opts.seasonId ?? null}::uuid)
-      order by match_on desc nulls last, created_at desc;
-    `
-      return rows ?? []
-    })) ?? []
+  const scopeIds = (opts.scopeTeamIds ?? []).filter(
+    (t): t is string => typeof t === 'string' && t.length > 0,
   )
+  const scoped = opts.scopeTeamIds !== undefined && opts.scopeTeamIds !== null
+  const scopeParam = scopeIds.length > 0 ? scopeIds : null
+  if (scoped && scopeIds.length === 0) return []
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<Match[]>`
+    select * from matches
+    where org_auth0_id = ${auth0Id}
+      and (${opts.teamId ?? null}::uuid is null or team_id = ${opts.teamId ?? null}::uuid)
+      and (${opts.seasonId ?? null}::uuid is null or season_id = ${opts.seasonId ?? null}::uuid)
+      and (not ${scoped} or team_id = any(${scopeParam}::uuid[]))
+    order by match_on desc nulls last, created_at desc;
+  `
+    return rows ?? []
+  })
 }
 
 export const createMatch = async (
@@ -283,7 +299,7 @@ export const createMatch = async (
     result?: string | null
   },
 ): Promise<Match | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<Match[]>`
       insert into matches (org_auth0_id, team_id, season_id, opponent, match_on, location, result)
       values (
@@ -301,15 +317,22 @@ export const createMatch = async (
   })
 }
 
-export const deleteMatch = async (auth0Id: string, id: string): Promise<boolean> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<{ id: string }[]>`
-      delete from matches where org_auth0_id = ${auth0Id} and id = ${id} returning id;
+export const getMatch = async (auth0Id: string, id: string): Promise<Match | null> => {
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<Match[]>`
+      select * from matches where org_auth0_id = ${auth0Id} and id = ${id} limit 1;
     `
-      return Boolean(rows?.[0])
-    })) ?? false
-  )
+    return rows?.[0] ?? null
+  })
+}
+
+export const deleteMatch = async (auth0Id: string, id: string): Promise<boolean> => {
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ id: string }[]>`
+    delete from matches where org_auth0_id = ${auth0Id} and id = ${id} returning id;
+  `
+    return Boolean(rows?.[0])
+  })
 }
 
 // ── Bulk import ────────────────────────────────────────────────────────────
@@ -329,7 +352,7 @@ export const importStudents = async (
   auth0Id: string,
   rows: Array<{ cleaned: Record<string, unknown> }>,
 ): Promise<ImportResult> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const result: ImportResult = {
       imported: 0,
       failed: [],

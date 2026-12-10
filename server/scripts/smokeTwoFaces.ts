@@ -20,7 +20,7 @@ async function fail(msg: string): Promise<never> {
 async function cleanup() {
   if (studentId) await deleteStudent(coachId, studentId).catch(() => {})
   await withHistoryStore(
-    (db) => db`delete from users where auth0_id in (${coachId}, ${playerId});`,
+    (db) => db`delete from coach_users where auth0_id in (${coachId}, ${playerId});`,
   ).catch(() => {})
   console.log('smoke_cleanup_done')
 }

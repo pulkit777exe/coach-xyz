@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { SERVICE_HEADERS, verifyServiceIdentity } from '../src/lib/serviceGuard'
+import { SERVICE_HEADERS, isSelfPath, verifyServiceIdentity } from '../src/lib/serviceGuard'
 
 const TOKEN = 'test-service-token'
 const SUB = 'auth0|user-123'
@@ -84,6 +84,17 @@ describe('verifyServiceIdentity', () => {
   test('reads the expected header names', () => {
     expect(SERVICE_HEADERS.token).toBe('x-service-token')
     expect(SERVICE_HEADERS.verifiedAuth0Id).toBe('x-verified-auth0-id')
+  })
+
+  test('classifies only the /api/me tree as self-scoped', () => {
+    expect(isSelfPath('http://localhost/api/me')).toBe(true)
+    expect(isSelfPath('http://localhost/api/me/')).toBe(true)
+    expect(isSelfPath('http://localhost/api/me/analyses?limit=5')).toBe(true)
+    // Prefix lookalikes must keep the resource-owner check.
+    expect(isSelfPath('http://localhost/api/members')).toBe(false)
+    expect(isSelfPath('http://localhost/api/metrics/org-1')).toBe(false)
+    expect(isSelfPath('http://localhost/api/meevil/org-1')).toBe(false)
+    expect(isSelfPath('not a url')).toBe(false)
   })
 
   test('allows a non-owner with an active org membership (memberRole given)', () => {
