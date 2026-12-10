@@ -7,14 +7,25 @@ import type { ServerJob } from '../src/lib/jobs'
 const OWNER = 'auth0|owner-1'
 const MEMBER = 'auth0|member-1'
 
-const callerWith = (verified: string | null, canReview: boolean): Caller => ({
-  verified,
-  role: verified === OWNER ? 'owner' : verified ? 'coach' : null,
-  teamIds: [],
-  studentScope: { all: true },
-  can: () => canReview,
-  canAccessTeam: () => true,
-})
+const callerWith = (verified: string | null, canReview: boolean): Caller => {
+  const role = verified === OWNER ? 'owner' : verified ? 'coach' : null
+  return {
+    verified,
+    orgId: OWNER,
+    role,
+    grants: [],
+    teamIds: [],
+    studentScope: { all: true },
+    can: () => canReview,
+    canAccessTeam: () => true,
+    canSeeTeam: () => true,
+    decide: () => ({
+      allow: canReview,
+      scope: role === 'owner' ? 'org' : 'none',
+      reasons: [],
+    }),
+  }
+}
 
 const stubResolveCaller =
   (caller: Caller) =>
@@ -73,6 +84,45 @@ describe('authorizeJob', () => {
         message: 'Missing verified identity',
       })
     }
+  })
+
+  test('non-owner uses resource-scoped decide() when resource is provided', async () => {
+    const caller: Caller = {
+      verified: MEMBER,
+      orgId: OWNER,
+      role: 'head_coach',
+      grants: [],
+      teamIds: ['team-a'],
+      studentScope: { all: false, teamIds: ['team-a'] },
+      can: () => true,
+      canAccessTeam: () => true,
+      canSeeTeam: () => true,
+      decide: (_p, resource) => ({
+        allow: resource?.teamId === 'team-a',
+        scope: 'teams',
+        reasons: [],
+      }),
+    }
+    const allowed = await authorizeJob(
+      OWNER,
+      request(),
+      'denied',
+      { resolveCaller: stubResolveCaller(caller) },
+      'analysis.delete',
+      { teamId: 'team-a' },
+    )
+    expect(allowed.ok).toBe(true)
+
+    const denied = await authorizeJob(
+      OWNER,
+      request(),
+      'Team scope denied',
+      { resolveCaller: stubResolveCaller(caller) },
+      'analysis.delete',
+      { teamId: 'team-b' },
+    )
+    expect(denied.ok).toBe(false)
+    if (!denied.ok) expect(denied.error.message).toBe('Team scope denied')
   })
 })
 

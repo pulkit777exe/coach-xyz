@@ -6,6 +6,7 @@ import type { AnalysisSummary } from '@/types'
 // any key the engine emits that the type no longer declares (or a type that
 // gains a required key the engine does not emit) fails here.
 const CANONICAL: AnalysisSummary = {
+  schema_version: 5,
   sport: 'cricket',
   player_name: 'Alice',
   session_date: '2025-01-02',

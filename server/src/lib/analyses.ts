@@ -1,8 +1,12 @@
+import type { SQL } from 'bun'
+
 import type { Player } from '../types'
 import type { RequestMeta } from './requestMeta'
 import { withHistoryStore } from './historyStore'
 import { persistFindings, type FindingRecord } from './findings'
 import { persistPlayerEvents } from './registry'
+import { logEvent } from './log'
+import { inspectDrillCards } from './analysisSummaryTelemetry'
 type VideoConversationRecord = RequestMeta & {
   sessionToken: string
   fileName: string
@@ -25,6 +29,9 @@ type AnalysisStartRecord = RequestMeta & {
   requestedBy?: string | null
   /** Linked student row — scopes the job to a player's record. */
   studentId?: string | null
+  videoKey?: string | null
+  reanalyzedFromJobId?: string | null
+  analysisKind?: 'standard' | 'reanalyze'
 }
 
 type AnalysisStatusRecord = {
@@ -72,6 +79,9 @@ export const ANALYSES_SELECT_COLUMNS = `
   a.display_name,
   a.requested_by,
   a.student_id,
+  a.video_key,
+  a.reanalyzed_from_job_id,
+  a.analysis_kind,
   v.file_name,
   v.file_size_bytes,
   v.player_count
@@ -143,6 +153,9 @@ export const persistAnalysisStart = async (record: AnalysisStartRecord): Promise
         auth0_id,
         requested_by,
         student_id,
+        video_key,
+        reanalyzed_from_job_id,
+        analysis_kind,
         updated_at
       ) values (
         ${record.serverJobId},
@@ -157,6 +170,9 @@ export const persistAnalysisStart = async (record: AnalysisStartRecord): Promise
         ${record.auth0Id || null},
         ${record.requestedBy || null},
         ${record.studentId ?? null}::uuid,
+        ${record.videoKey ?? null},
+        ${record.reanalyzedFromJobId ?? null},
+        ${record.analysisKind ?? 'standard'},
         now()
       )
       on conflict (server_job_id) do update set
@@ -171,6 +187,9 @@ export const persistAnalysisStart = async (record: AnalysisStartRecord): Promise
         auth0_id = coalesce(excluded.auth0_id, analysis_history.auth0_id),
         requested_by = coalesce(analysis_history.requested_by, excluded.requested_by),
         student_id = coalesce(analysis_history.student_id, excluded.student_id),
+        video_key = coalesce(analysis_history.video_key, excluded.video_key),
+        reanalyzed_from_job_id = coalesce(analysis_history.reanalyzed_from_job_id, excluded.reanalyzed_from_job_id),
+        analysis_kind = coalesce(analysis_history.analysis_kind, excluded.analysis_kind),
         updated_at = now();
     `
   })
@@ -180,23 +199,30 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
   const summaryJson = record.status.summary ? JSON.stringify(record.status.summary) : null
   const errorCode = record.status.error_code ?? (record.status.error ? 'ANALYSIS_FAILED' : null)
   const completedAt = record.status.complete ? new Date().toISOString() : null
+  const summary = record.status.summary as {
+    findings?: unknown
+    shot_events?: unknown
+  } | null
+  const shouldPersistFindings = Boolean(record.status.complete && Array.isArray(summary?.findings))
 
-  await withHistoryStore(async (db) => {
-    // A cancelled analysis stays cancelled: late worker completions must not
-    // resurrect it (cancellation is an explicit terminal state).
-    const existing = await db<{ complete: boolean; error_code: string | null }[]>`
+  await withHistoryStore(async (db) =>
+    db.begin(async (tx) => {
+      // A cancelled analysis stays cancelled: late worker completions must not
+      // resurrect it (cancellation is an explicit terminal state).
+      const existing = await tx<{ complete: boolean; error_code: string | null }[]>`
       select complete, error_code from analysis_history
       where server_job_id = ${record.serverJobId}
       limit 1;
     `
-    if (existing?.[0]?.complete && existing[0].error_code === 'ANALYSIS_CANCELLED') {
-      await db`
+      if (existing?.[0]?.complete && existing[0].error_code === 'ANALYSIS_CANCELLED') {
+        await tx`
         update analysis_history set last_polled_at = now()
         where server_job_id = ${record.serverJobId};
       `
-      return
-    }
-    await db`
+        return
+      }
+
+      await tx`
       insert into analysis_history (
         server_job_id,
         engine_job_id,
@@ -255,60 +281,75 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
         completed_at = coalesce(analysis_history.completed_at, excluded.completed_at),
         updated_at = now();
     `
-  })
 
-  // Findings are final only on completion — persist them once (replace any
-  // prior rows for idempotency across the worker + poll double-persist).
-  const summary = record.status.summary as {
-    findings?: unknown
-    shot_events?: unknown
-  } | null
-  if (record.status.complete && Array.isArray(summary?.findings)) {
-    await persistFindings(record.serverJobId, summary.findings as FindingRecord[])
-    // Materialize the event timeline for trend queries (§26).
-    const owner = await getAnalysisOwner(record.serverJobId)
-    await persistPlayerEvents(
-      record.serverJobId,
-      owner?.auth0_id ?? null,
-      owner?.student_id ?? null,
-      Array.isArray(summary?.shot_events)
-        ? (summary?.shot_events as Array<Record<string, unknown>>)
-        : [],
-    )
-  }
+      // Findings are final only on completion — persist them once (replace any
+      // prior rows for idempotency across the worker + poll double-persist).
+      if (shouldPersistFindings) {
+        await persistFindings(record.serverJobId, summary?.findings as FindingRecord[], tx as unknown as SQL)
+        // Materialize the event timeline for trend queries (§26).
+        const owner = await getAnalysisOwner(record.serverJobId, tx as unknown as SQL)
+        await persistPlayerEvents(
+          record.serverJobId,
+          owner?.auth0_id ?? null,
+          owner?.student_id ?? null,
+          Array.isArray(summary?.shot_events)
+            ? (summary?.shot_events as Array<Record<string, unknown>>)
+            : [],
+          tx as unknown as SQL,
+        )
+      }
 
-  // Internal stage history (§13): append only on transition, not per poll.
-  await withHistoryStore(async (db) => {
-    const last = await db<{ stage: number | null }[]>`
+      // Internal stage history (§13): append only on transition, not per poll.
+      const last = await tx<{ stage: number | null }[]>`
       select stage from analysis_stages
       where server_job_id = ${record.serverJobId}
       order by created_at desc limit 1;
     `
-    if (!last?.[0] || last[0].stage !== record.status.stage) {
-      await db`
+      if (!last?.[0] || last[0].stage !== record.status.stage) {
+        await tx`
         insert into analysis_stages (server_job_id, stage, stage_name)
         values (${record.serverJobId}, ${record.status.stage}, ${record.status.stage_name});
       `
+      }
+    }),
+  )
+
+  try {
+    if (
+      record.status.complete &&
+      record.status.summary &&
+      typeof record.status.summary === 'object'
+    ) {
+      const telemetry = inspectDrillCards(record.status.summary)
+      logEvent('info', 'analysis_summary_drill_cards', {
+        jobId: record.serverJobId,
+        ...telemetry,
+      })
     }
-  })
+  } catch {
+    // observe-only telemetry; never block persistence
+  }
 }
 
 export const deleteAnalysis = async (auth0Id: string, serverJobId: string): Promise<boolean> => {
   return (
-    (await withHistoryStore(async (db) => {
-      const owned = await db<{ server_job_id: string }[]>`
+    (await withHistoryStore(async (db) =>
+      db.begin(async (tx) => {
+        const owned = await tx<{ server_job_id: string }[]>`
       select server_job_id from analysis_history
       where auth0_id = ${auth0Id} and server_job_id = ${serverJobId}
       limit 1;
     `
-      if (!owned?.[0]) return false
-      await db`delete from findings where server_job_id = ${serverJobId};`
-      await db`delete from clips where server_job_id = ${serverJobId};`
-      await db`delete from player_events where server_job_id = ${serverJobId};`
-      await db`delete from chat_messages where server_job_id = ${serverJobId};`
-      await db`delete from analysis_history where server_job_id = ${serverJobId};`
-      return true
-    })) ?? false
+        if (!owned?.[0]) return false
+        await tx`delete from findings where server_job_id = ${serverJobId};`
+        await tx`delete from clips where server_job_id = ${serverJobId};`
+        await tx`delete from player_events where server_job_id = ${serverJobId};`
+        await tx`delete from chat_messages where server_job_id = ${serverJobId};`
+        await tx`delete from analysis_stages where server_job_id = ${serverJobId};`
+        await tx`delete from analysis_history where server_job_id = ${serverJobId};`
+        return true
+      }),
+    )) ?? false
   )
 }
 
@@ -398,6 +439,9 @@ export type DashboardAnalysis = {
   file_size_bytes: number | null
   player_count: number | null
   student_id: string | null
+  video_key: string | null
+  reanalyzed_from_job_id: string | null
+  analysis_kind: string | null
 }
 
 export type DashboardStats = {
@@ -408,26 +452,71 @@ export type DashboardStats = {
   total_downloads: number
 }
 
+export type AnalysisListStatus = 'complete' | 'failed' | 'active'
+
+export type GetUserAnalysesOpts = {
+  unlinked?: boolean
+  q?: string
+  status?: AnalysisListStatus
+  sport?: string
+  dateFrom?: string
+  dateTo?: string
+}
+
 export const getUserAnalyses = async (
   auth0Id: string,
   limit = 20,
   offset = 0,
-  opts: { unlinked?: boolean } = {},
-): Promise<DashboardAnalysis[]> => {
+  opts: GetUserAnalysesOpts = {},
+): Promise<{ analyses: DashboardAnalysis[]; total: number }> => {
   return (
     (await withHistoryStore(async (db) => {
-      const unlinkedFilter = opts.unlinked ? 'and a.student_id is null' : ''
-      const rows = await db<DashboardAnalysis[]>`
-      select ${db.unsafe(ANALYSES_SELECT_COLUMNS)}
-      from analysis_history a
-      left join video_conversations v on a.session_token = v.session_token
-      where a.auth0_id = ${auth0Id}
-        ${db.unsafe(unlinkedFilter)}
-      order by a.requested_at desc
-      limit ${limit} offset ${offset};
-    `
-      return rows ?? []
-    })) ?? []
+      const unlinkedFilter = opts.unlinked ? db`and a.student_id is null` : db``
+      const q = typeof opts.q === 'string' ? opts.q.trim().slice(0, 120) : ''
+      const qFilter = q
+        ? db`and (a.display_name ilike ${'%' + q + '%'} or a.file_name ilike ${'%' + q + '%'})`
+        : db``
+      const status = opts.status
+      const statusFilter =
+        status === 'complete'
+          ? db`and a.complete = true and a.error_code is null`
+          : status === 'failed'
+            ? db`and a.error_code is not null`
+            : status === 'active'
+              ? db`and a.complete = false and a.error_code is null`
+              : db``
+      const sport = typeof opts.sport === 'string' ? opts.sport.trim().slice(0, 64) : ''
+      const sportFilter = sport ? db`and a.summary_json->>'sport' = ${sport}` : db``
+      const dateFrom =
+        typeof opts.dateFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(opts.dateFrom)
+          ? opts.dateFrom
+          : ''
+      const dateTo =
+        typeof opts.dateTo === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(opts.dateTo)
+          ? opts.dateTo
+          : ''
+      const dateFromFilter = dateFrom ? db`and a.requested_at >= ${dateFrom}::date` : db``
+      const dateToFilter = dateTo
+        ? db`and a.requested_at < (${dateTo}::date + interval '1 day')`
+        : db``
+      const where = db`where a.auth0_id = ${auth0Id} ${unlinkedFilter} ${qFilter} ${statusFilter} ${sportFilter} ${dateFromFilter} ${dateToFilter}`
+      const [rows, countRows] = await Promise.all([
+        db<DashboardAnalysis[]>`
+          select ${db.unsafe(ANALYSES_SELECT_COLUMNS)}
+          from analysis_history a
+          left join video_conversations v on a.session_token = v.session_token
+          ${where}
+          order by a.requested_at desc
+          limit ${limit} offset ${offset};
+        `,
+        db<{ total: number | string }[]>`
+          select count(*)::int as total
+          from analysis_history a
+          ${where};
+        `,
+      ])
+      return { analyses: rows ?? [], total: Number(countRows?.[0]?.total ?? 0) }
+    })) ?? { analyses: [], total: 0 }
   )
 }
 
@@ -466,12 +555,13 @@ export const getAnalysisByServerJobId = async (
 /// Used on hot paths (status polls, event materialization). */
 export const getAnalysisOwner = async (
   serverJobId: string,
+  dbOrTx?: SQL,
 ): Promise<{
   auth0_id: string | null
   requested_by: string | null
   student_id: string | null
 } | null> => {
-  return withHistoryStore(async (db) => {
+  const run = async (db: SQL) => {
     const rows = await db<
       {
         auth0_id: string | null
@@ -484,7 +574,9 @@ export const getAnalysisOwner = async (
       limit 1;
     `
     return rows?.[0] ?? null
-  })
+  }
+  if (dbOrTx) return run(dbOrTx)
+  return withHistoryStore(run)
 }
 
 export const getUserStats = async (auth0Id: string): Promise<DashboardStats> => {

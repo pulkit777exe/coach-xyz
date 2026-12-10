@@ -85,10 +85,13 @@ export function weekStartOffset(date: Date, mondayFirst: boolean): number {
 export default function ScheduleClient({
   auth0Id,
   initialEvents,
+  initialLoadFailed = false,
   canWrite = true,
 }: {
   auth0Id: string
   initialEvents: ScheduleEvent[]
+  /** True when the server-side initial fetch failed; shows an honest error state. */
+  initialLoadFailed?: boolean
   /** attendance.write — false renders the calendar read-only (analyst/medical). */
   canWrite?: boolean
 }) {
@@ -116,8 +119,10 @@ export default function ScheduleClient({
    * keying on the month instead of holding a boolean: a bare flag cannot say which read it
    * belongs to and survives the very navigation that made it wrong.
    */
-  const [eventsMonth, setEventsMonth] = useState<string | null>(toISODate(month))
-  const [monthFailed, setMonthFailed] = useState(false)
+  const [eventsMonth, setEventsMonth] = useState<string | null>(
+    initialLoadFailed ? null : toISODate(month),
+  )
+  const [monthFailed, setMonthFailed] = useState(initialLoadFailed)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingEvent, setEditingEvent] = useState<ScheduleEvent | null>(null)
   const [initialDate, setInitialDate] = useState<string | undefined>(undefined)
@@ -568,7 +573,9 @@ export default function ScheduleClient({
           className="mt-4 rounded-[6px] border border-border bg-muted px-3 py-2 text-meta text-muted-foreground"
         >
           {monthFailed
-            ? `${monthLabel} failed to load, so the events below are from a different month.`
+            ? events.length > 0
+              ? `${monthLabel} failed to load, so the events below are from a different month.`
+              : `${monthLabel} failed to load. Check your connection and try again.`
             : `Loading ${monthLabel}…`}
         </p>
       )}

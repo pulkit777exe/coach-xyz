@@ -38,15 +38,54 @@ def test_result_build_quality_needs_review_and_provenance_consistency_mixed_case
         source="model",
         sport="basketball",
         verdicts={
-            0: {"is_event": True, "state": "confirmed", "type": "three_pointer", "result": "made", "feedback": "ok", "confidence": 0.8, "ratings": {}, "tags": [], "pressure": "unknown"},
-            1: {"is_event": True, "state": "candidate", "type": "three_pointer", "result": "unknown", "feedback": "not shown", "confidence": 0.0, "ratings": {}, "tags": ["unreviewed"], "pressure": "unknown"},
+            0: {
+                "is_event": True,
+                "state": "confirmed",
+                "type": "three_pointer",
+                "result": "made",
+                "feedback": "ok",
+                "confidence": 0.8,
+                "ratings": {},
+                "tags": [],
+                "pressure": "unknown",
+            },
+            1: {
+                "is_event": True,
+                "state": "candidate",
+                "type": "three_pointer",
+                "result": "unknown",
+                "feedback": "not shown",
+                "confidence": 0.0,
+                "ratings": {},
+                "tags": ["unreviewed"],
+                "pressure": "unknown",
+            },
         },
         model="fake",
         prompt_hash="ph",
         judged_at="2026-01-01T00:00:00Z",
-        failures=[{"code": "F07_MISSED_CANDIDATE", "stage": "judge", "message": "x", "detail": {"unseen_candidates": [1], "unseen_candidate_times": [1.0]}}],
+        failures=[
+            {
+                "code": "F07_MISSED_CANDIDATE",
+                "stage": "judge",
+                "message": "x",
+                "detail": {"unseen_candidates": [1], "unseen_candidate_times": [1.0]},
+            }
+        ],
     )
-    out = result.build("job-q", {"angle": "side"}, pack, tr, _media(), cands, judgement, [], angle="side", angle_source="declared", failures_list=list(judgement.failures))
+    out = result.build(
+        "job-q",
+        {"angle": "side"},
+        pack,
+        tr,
+        _media(),
+        cands,
+        judgement,
+        [],
+        angle="side",
+        angle_source="declared",
+        failures_list=list(judgement.failures),
+    )
     assert out["quality"]["needs_review"] is True
     assert out["needs_review"] is True
     assert "unconfirmed_candidate_events" in out["quality"]["issues"]
@@ -76,25 +115,58 @@ def test_result_build_nonfinite_and_malformed_numeric_fields_do_not_crash_or_fab
         source="model",
         sport="basketball",
         verdicts={
-            0: {"is_event": True, "state": "confirmed", "type": "three_pointer", "result": "made", "feedback": " ", "confidence": float("nan"), "ratings": {}, "tags": [None, 1], "pressure": "unknown"},
+            0: {
+                "is_event": True,
+                "state": "confirmed",
+                "type": "three_pointer",
+                "result": "made",
+                "feedback": " ",
+                "confidence": float("nan"),
+                "ratings": {},
+                "tags": [None, 1],
+                "pressure": "unknown",
+            },
         },
         failures=[],
     )
-    out = result.build("job-n", {"angle": "side"}, pack, tr, _media(), cands, judgement, [], angle="side", angle_source="declared", failures_list=[])
+    out = result.build(
+        "job-n",
+        {"angle": "side"},
+        pack,
+        tr,
+        _media(),
+        cands,
+        judgement,
+        [],
+        angle="side",
+        angle_source="declared",
+        failures_list=[],
+    )
     assert np.isfinite(float(out["summary"]["pose_confidence"]))
     assert np.isfinite(float(out["summary"]["confidence"]))
     assert out["summary"]["confidence_kind"] == "event"
     assert len(out["events"]) == 1
     assert out["events"][0]["t"] == 0.0
     assert np.isfinite(float(out["events"][0]["confidence"]))
-    assert out["events"][0]["score"] is None or np.isfinite(float(out["events"][0]["score"]))
+    assert out["events"][0]["score"] is None or np.isfinite(
+        float(out["events"][0]["score"])
+    )
     assert out["findings"][0]["start_ms"] == 0
     assert out["findings"][0]["end_ms"] >= out["findings"][0]["start_ms"]
 
 
 def test_result_composite_and_score_nullability_edge_cases():
     # no applicable measurable criteria -> reason and null value coherence
-    composite = result._composite([{"score": None, "coverage": 0.0, "coverage_detail": {"applicable_weight": 0.0}}], None)
+    composite = result._composite(
+        [
+            {
+                "score": None,
+                "coverage": 0.0,
+                "coverage_detail": {"applicable_weight": 0.0},
+            }
+        ],
+        None,
+    )
     assert composite["value"] is None
     assert composite["status"] == "not_available"
     assert composite["scored_events"] == 0
@@ -142,20 +214,60 @@ def test_exports_handle_nonfinite_and_wrong_typed_nested_values():
         "provenance": {},
         "events": [
             {
-                "id": "e1", "index": 1, "type": "x", "t": float("inf"), "result": "unknown",
-                "event_state": "confirmed", "confirmed": True, "score": float("nan"),
-                "score_source": "pose", "coverage": "bad", "confidence": "bad",
-                "pressure": 1, "tags": "bad", "feedback": 123,
-                "measurements": [{"key": "k", "ideal": "bad", "source_frames": "bad", "source_t": "bad", "value": float("nan")}],
+                "id": "e1",
+                "index": 1,
+                "type": "x",
+                "t": float("inf"),
+                "result": "unknown",
+                "event_state": "confirmed",
+                "confirmed": True,
+                "score": float("nan"),
+                "score_source": "pose",
+                "coverage": "bad",
+                "confidence": "bad",
+                "pressure": 1,
+                "tags": "bad",
+                "feedback": 123,
+                "measurements": [
+                    {
+                        "key": "k",
+                        "ideal": "bad",
+                        "source_frames": "bad",
+                        "source_t": "bad",
+                        "value": float("nan"),
+                    }
+                ],
                 "metrics": [{"key": "m", "ideal": "bad", "value": "bad"}],
-                "matchup": {"opponent": {"metrics": [{"key": "o", "ideal": None, "value": None}] }},
+                "matchup": {
+                    "opponent": {
+                        "metrics": [{"key": "o", "ideal": None, "value": None}]
+                    }
+                },
             }
         ],
-        "findings": [{"id": "f1", "start_ms": "bad", "end_ms": None, "confidence": "bad"}],
+        "findings": [
+            {"id": "f1", "start_ms": "bad", "end_ms": None, "confidence": "bad"}
+        ],
         "session_metrics": [{"key": "s", "value": float("inf")}],
-        "stats": {"groups": [{"label": "G", "stats": [{"key": "k", "label": "L", "value": float("nan")}]}], "trend": {"delta": "bad"}, "unavailable": [{"label": "u", "reason": 1}]},
+        "stats": {
+            "groups": [
+                {
+                    "label": "G",
+                    "stats": [{"key": "k", "label": "L", "value": float("nan")}],
+                }
+            ],
+            "trend": {"delta": "bad"},
+            "unavailable": [{"label": "u", "reason": 1}],
+        },
     }
-    for fn in (exports.events_csv, exports.measurements_csv, exports.findings_csv, exports.session_csv, exports.metrics_csv, exports.stats_csv):
+    for fn in (
+        exports.events_csv,
+        exports.measurements_csv,
+        exports.findings_csv,
+        exports.session_csv,
+        exports.metrics_csv,
+        exports.stats_csv,
+    ):
         text = fn(r)
         assert isinstance(text, str) and "job_id" in text.splitlines()[0]
 
@@ -172,7 +284,9 @@ def test_render_helpers_handle_malformed_summary_quality_failures_and_events():
         "session_metrics": "bad",
     }
     # reason/end cards should not crash on malformed summary/quality/failures
-    reason = render._reason_card(frame, res, pack, 0.4, "No confirmed actions were detected in this clip.")
+    reason = render._reason_card(
+        frame, res, pack, 0.4, "No confirmed actions were detected in this clip."
+    )
     end = render._end_card(frame, res, pack, 0.4)
     assert reason.shape == frame.shape and end.shape == frame.shape
     # HUD with malformed events container coerced via caller expectation? _hud takes events list
@@ -180,9 +294,18 @@ def test_render_helpers_handle_malformed_summary_quality_failures_and_events():
     assert hud[0].shape[1] == 120
 
     bad_event = {
-        "index": "x", "type": 1, "result": 2, "score": "bad", "event_state": 3,
-        "confirmed": "no", "confidence": "bad", "confidence_kind": 4, "feedback": 5,
-        "quality": "bad", "metrics": "bad", "matchup": "bad",
+        "index": "x",
+        "type": 1,
+        "result": 2,
+        "score": "bad",
+        "event_state": 3,
+        "confirmed": "no",
+        "confidence": "bad",
+        "confidence_kind": 4,
+        "feedback": 5,
+        "quality": "bad",
+        "metrics": "bad",
+        "matchup": "bad",
     }
     sprite, alpha = render._banner(bad_event, 140, 0.4, max_h=120)
     assert sprite.shape[1] == 140 and alpha.shape[:2] == sprite.shape[:2]
@@ -223,8 +346,14 @@ def test_judge_rules_and_event_feedback_remain_honest_for_empty_candidates():
 
 
 def test_result_event_detection_missing_failures_container_and_malformed_entries():
-    ed = result._event_detection([], Judgement(source="rules", sport="basketball"), failures_list=None)
+    ed = result._event_detection(
+        [], Judgement(source="rules", sport="basketball"), failures_list=None
+    )
     assert ed["candidate_count"] == 0
     assert ed["partial_review"] is False
-    ed2 = result._event_detection([], Judgement(source="rules", sport="basketball"), failures_list=[None, "x", {"code": "F07_MISSED_CANDIDATE", "detail": "bad"}])
+    ed2 = result._event_detection(
+        [],
+        Judgement(source="rules", sport="basketball"),
+        failures_list=[None, "x", {"code": "F07_MISSED_CANDIDATE", "detail": "bad"}],
+    )
     assert ed2["candidate_count"] == 0

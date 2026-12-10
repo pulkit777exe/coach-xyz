@@ -53,6 +53,13 @@ const sections = [
     ],
   },
   {
+    title: 'Newsroom',
+    body: [
+      'The Newsroom displays headlines and links from publishers whose terms allow commercial display. Headlines are fetched by our server from the publisher’s RSS feed; that request does not send the publisher your CoachXYZ identity or analytics.',
+      'We do not display publisher images or modified summaries unless a licence explicitly permits them. Clicking a headline opens the publisher’s site under that publisher’s privacy policy.',
+    ],
+  },
+  {
     title: 'Cookies',
     body: [
       'We use strictly necessary cookies for sign-in sessions and minimal analytics. We do not run third-party advertising trackers on the site.',
@@ -80,7 +87,7 @@ export default function PrivacyPage() {
             Privacy Policy
           </h1>
           <p className="mt-3 text-body leading-5 text-muted-foreground tabular-nums">
-            Last updated: September 26, 2026
+            Last updated: December 3, 2026
           </p>
         </div>
       </section>

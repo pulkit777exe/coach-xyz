@@ -31,7 +31,7 @@ async function main() {
 
     const roleDistribution = await db`
       select role, count(*)::int as n
-      from users
+      from coach_users
       group by role
       order by role;
     `

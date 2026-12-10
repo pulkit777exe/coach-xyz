@@ -249,14 +249,14 @@ def build_proxy(
     step, next_t = 1.0 / fps, 0.0
     segments: list[Segment] = []
     writer = None
-    kept = -1
+    current_window = None
     i = -1
     try:
         while cap.grab():
             i += 1
             t = i / src_fps
             window = _window_index(windows, t)
-            if window is None or t + 1e-6 < next_t:
+            if window is None or (window == current_window and t + 1e-6 < next_t):
                 continue
             ok, frame = cap.retrieve()
             if not ok:
@@ -266,16 +266,18 @@ def build_proxy(
                 k = min(1.0, max_side / max(h, w))
                 size = (max(2, int(w * k) // 2 * 2), max(2, int(h * k) // 2 * 2))
                 writer = FFmpegWriter(dst, size[0], size[1], fps, crf=28)
-                next_t = t
-            if kept < 0 or window != _window_index(windows, segments[-1].src_start):
+            if window != current_window:
                 segments.append(Segment(src_start=t, reel_start=writer.frames / fps))
-            kept += 1
+                current_window = window
+                next_t = t
+            if t - next_t >= step:
+                next_t = t
             next_t += step
             small = cv2.resize(frame, writer.size, interpolation=cv2.INTER_AREA)
             _annotate(small, frame.shape, t, box_at(t), marks)
             writer.write(small)
             segments[-1].duration = t - segments[-1].src_start
-            if kept % 50 == 0:
+            if writer.frames % 50 == 1:
                 cancelled()
     except BaseException:
         if writer:
@@ -316,17 +318,20 @@ def _annotate(img, src_shape, t: float, box, marks) -> None:
             1,
             cv2.LINE_AA,
         )
-    for a, b, label in marks:
-        if a <= t <= b:
-            cv2.rectangle(img, (4, 4), (62, 30), (0, 0, 0), -1)
-            cv2.putText(
-                img,
-                label,
-                (8, 25),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (0, 255, 255),
-                2,
-                cv2.LINE_AA,
-            )
-            break
+    active = min(
+        ((a, b, label) for a, b, label in marks if a <= t <= b),
+        key=lambda mark: abs(t - (mark[0] + mark[1]) / 2),
+        default=None,
+    )
+    if active:
+        cv2.rectangle(img, (4, 4), (62, 30), (0, 0, 0), -1)
+        cv2.putText(
+            img,
+            active[2],
+            (8, 25),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0, 255, 255),
+            2,
+            cv2.LINE_AA,
+        )

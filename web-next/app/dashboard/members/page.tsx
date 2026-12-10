@@ -1,14 +1,12 @@
 import type { Metadata } from 'next'
-import { getSession } from '@/lib/session'
-import { redirect } from 'next/navigation'
-import { getOrgContext, orgInvites, orgMembers } from '@/lib/serverData'
+import { loadPage } from '../_shell'
+import { orgInvites, orgMembers } from '@/lib/serverData'
 import AccessDenied from '@/components/AccessDenied'
 import MembersSection from '@/components/org/MembersSection'
 import InvitesClient from '@/components/org/InvitesClient'
 import PageHeader from '@/components/org/PageHeader'
 import { MEMBERS_NAV_ROLES } from '@/lib/nav'
 import { MEMBER_INVITE_ROLES } from '@/lib/permissions'
-import { unstable_noStore as noStore } from 'next/cache'
 
 export const metadata: Metadata = {
   title: 'Members | CoachXYZ',
@@ -16,10 +14,7 @@ export const metadata: Metadata = {
 }
 
 export default async function MembersPage() {
-  noStore()
-  const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
-  if (!session) redirect('/auth/login')
-  const { auth0Id, role } = orgCtx
+  const { auth0Id, role } = await loadPage('org')
   if (!MEMBERS_NAV_ROLES.includes(role)) {
     return <AccessDenied page="Members" allowedRoles={MEMBERS_NAV_ROLES} />
   }

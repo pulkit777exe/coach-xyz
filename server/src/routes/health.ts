@@ -26,10 +26,11 @@ export const healthRoute = new Elysia({ prefix: '/health' })
     let dbLatency = 0
     try {
       const t = Date.now()
-      await withHistoryStore(async (db) => {
+      const result = await withHistoryStore(async (db) => {
         await db`select 1`
+        return true as const
       })
-      dbOk = true
+      dbOk = result === true
       dbLatency = Date.now() - t
     } catch (err) {
       console.warn(
@@ -93,7 +94,7 @@ export const healthRoute = new Elysia({ prefix: '/health' })
       checks: {
         database: { ok: dbOk, latency_ms: dbLatency },
         engine: { ok: engineOk, latency_ms: engineLatency },
-        queue: { ok: true, waiting, failed },
+        queue: { ok: dbOk, waiting, failed },
       },
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),

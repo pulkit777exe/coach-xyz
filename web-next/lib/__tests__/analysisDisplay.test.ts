@@ -5,6 +5,7 @@ import {
   formatConfidencePercent,
   formatCoveragePercent,
   formatFormScore,
+  formatMetric,
   formatRatePercent,
   formatScore10,
   getEventDetectionCounts,
@@ -30,6 +31,13 @@ describe('analysisDisplay formatting', () => {
     expect(formatConfidencePercent(null)).toBe('—')
     expect(formatRatePercent('0.5' as unknown as number)).toBe('—')
   })
+
+  it('formats measured metrics with compact unit suffix', () => {
+    expect(formatMetric(9.94, 'm/s')).toBe('9.9m/s')
+    expect(formatMetric(12.34, '°')).toBe('12°')
+    expect(formatMetric(-12.34, '°')).toBe('-12°')
+    expect(formatMetric(0, 's')).toBe('0.0s')
+  })
 })
 
 function formatSuccessRateCompat(v: number | null | undefined) {
@@ -43,6 +51,14 @@ describe('event detection counts and labels', () => {
         summary_json: { event_detection: { confirmed: 3, candidate: 2, uncertain: 1 } },
       }),
     ).toEqual({ confirmed: 3, candidate: 2, uncertain: 1 })
+  })
+
+  it('reads event_detection counts from a JSON string summary_json', () => {
+    expect(
+      getEventDetectionCounts({
+        summary_json: JSON.stringify({ event_detection: { confirmed: 2, candidate: 1, uncertain: 0 } }),
+      }),
+    ).toEqual({ confirmed: 2, candidate: 1, uncertain: 0 })
   })
 
   it('falls back to total_events then shot_events for confirmed count', () => {

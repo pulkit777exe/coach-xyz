@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 from . import geometry as g
 from .config import ROOT
 from .sports import Pack
+from .summary_contract import resolve_internal_result, resolve_internal_summary
 from .track import Track
 from .video import FFmpegWriter, Media
 
@@ -139,7 +140,14 @@ def _cap_drawn_lines(
         else:
             kept.append((f, _fit_px(text, f, inner), color, min(lh, avail)))
         break
-    return kept or [(drawn[0][0], _fit_px(drawn[0][1], drawn[0][0], inner), drawn[0][2], min(max(1, int(drawn[0][3])), avail))]
+    return kept or [
+        (
+            drawn[0][0],
+            _fit_px(drawn[0][1], drawn[0][0], inner),
+            drawn[0][2],
+            min(max(1, int(drawn[0][3])), avail),
+        )
+    ]
 
 
 def _sprite(
@@ -350,9 +358,18 @@ def _banner(
     extreme = (max_h is not None and max_h < 110 * max(k, 0.35)) or width < 150
     honesty_lines = []
     if state != "confirmed":
-        label = "Unreviewed candidate" if state == "candidate" else str(state).replace("_", " ").title()
+        label = (
+            "Unreviewed candidate"
+            if state == "candidate"
+            else str(state).replace("_", " ").title()
+        )
         honesty_lines.append(
-            (_fit_px(f"Review: {label}", _font(max(9, int(14 * k)), True), inner), max(9, int(14 * k)), True, (255, 190, 0))
+            (
+                _fit_px(f"Review: {label}", _font(max(9, int(14 * k)), True), inner),
+                max(9, int(14 * k)),
+                True,
+                (255, 190, 0),
+            )
         )
     conf = e.get("confidence")
     conf_kind = e.get("confidence_kind")
@@ -370,17 +387,38 @@ def _banner(
             elif conf_kind == "event":
                 c_label = "Event confidence"
             honesty_lines.append(
-                (_fit_px(f"{c_label} {conf_f:.0%}", _font(max(8, int(13 * k)), False), inner), max(8, int(13 * k)), False, MUTED)
+                (
+                    _fit_px(
+                        f"{c_label} {conf_f:.0%}",
+                        _font(max(8, int(13 * k)), False),
+                        inner,
+                    ),
+                    max(8, int(13 * k)),
+                    False,
+                    MUTED,
+                )
             )
     quality = e.get("quality") if isinstance(e.get("quality"), dict) else {}
     if quality.get("needs_review"):
-        honesty_lines.append(("Needs review", max(8, int(13 * k)), False, (255, 190, 0)))
+        honesty_lines.append(
+            ("Needs review", max(8, int(13 * k)), False, (255, 190, 0))
+        )
 
     title_size = max(10 if extreme else 11, int((18 if extreme else 22) * k))
     score_size = max(9 if extreme else 10, int((14 if extreme else 17) * k))
     lines = [
-        (_fit_px(title, _font(title_size, True), inner), title_size, True, (255, 255, 255)),
-        (_fit_px(score, _font(score_size, False), inner), score_size, False, (255, 205, 60)),
+        (
+            _fit_px(title, _font(title_size, True), inner),
+            title_size,
+            True,
+            (255, 255, 255),
+        ),
+        (
+            _fit_px(score, _font(score_size, False), inner),
+            score_size,
+            False,
+            (255, 205, 60),
+        ),
         *honesty_lines,
     ]
 
@@ -388,7 +426,11 @@ def _banner(
     match = e.get("matchup") if isinstance(e.get("matchup"), dict) else {}
     roles = match.get("roles") if isinstance(match.get("roles"), dict) else {}
     primary = match.get("primary") if isinstance(match.get("primary"), dict) else {}
-    raw_metrics = primary.get("metrics") if isinstance(primary.get("metrics"), list) else e.get("metrics")
+    raw_metrics = (
+        primary.get("metrics")
+        if isinstance(primary.get("metrics"), list)
+        else e.get("metrics")
+    )
     metrics_list = raw_metrics if isinstance(raw_metrics, list) else []
     shown = []
     for m in metrics_list:
@@ -413,16 +455,26 @@ def _banner(
             m_score_f = float(m_score) if m_score is not None else None
         except Exception:  # noqa: BLE001
             m_score_f = None
-        note = "" if m_score_f is None or not np.isfinite(m_score_f) else f" ({m_score_f:.0%})"
+        note = (
+            ""
+            if m_score_f is None or not np.isfinite(m_score_f)
+            else f" ({m_score_f:.0%})"
+        )
         prefix = f"{roles.get('primary')}: " if roles.get("primary") else ""
         label = m.get("label") or m.get("key") or "Metric"
-        txt = _fit_px(f"{prefix}{label} {value}{note}", _font(max(8, int(15 * k)), False), inner)
+        txt = _fit_px(
+            f"{prefix}{label} {value}{note}", _font(max(8, int(15 * k)), False), inner
+        )
         lines.append((txt, max(8, int(15 * k)), False, _metric_color(m)))
         detail_budget -= 1
 
     if not dense and detail_budget > 0:
-        opponent = match.get("opponent") if isinstance(match.get("opponent"), dict) else {}
-        opp_raw = opponent.get("metrics") if isinstance(opponent.get("metrics"), list) else []
+        opponent = (
+            match.get("opponent") if isinstance(match.get("opponent"), dict) else {}
+        )
+        opp_raw = (
+            opponent.get("metrics") if isinstance(opponent.get("metrics"), list) else []
+        )
         opp_metrics = []
         for m in opp_raw:
             if not isinstance(m, dict) or m.get("value") is None:
@@ -441,9 +493,22 @@ def _banner(
             )
             opp_role = opponent.get("role") or "Opponent"
             lines.append(
-                (_fit_px(f"{opp_role}: {values}", _font(max(8, int(14 * k)), False), inner), max(8, int(14 * k)), False, (150, 205, 255))
+                (
+                    _fit_px(
+                        f"{opp_role}: {values}",
+                        _font(max(8, int(14 * k)), False),
+                        inner,
+                    ),
+                    max(8, int(14 * k)),
+                    False,
+                    (150, 205, 255),
+                )
             )
-        separation = match.get("separation") if isinstance(match.get("separation"), dict) else None
+        separation = (
+            match.get("separation")
+            if isinstance(match.get("separation"), dict)
+            else None
+        )
         if separation and separation.get("distance") is not None:
             try:
                 dist = float(separation.get("distance"))
@@ -519,8 +584,7 @@ def _draw_wrapped(
 
 def _end_card(last: np.ndarray, result: dict, pack: Pack, k: float) -> np.ndarray:
     r = result if isinstance(result, dict) else {}
-    s = r.get("summary")
-    s = s if isinstance(s, dict) else {}
+    s = resolve_internal_summary(r)
     quality = r.get("quality")
     quality = quality if isinstance(quality, dict) else {}
     img = Image.fromarray(last[:, :, ::-1]).convert("RGB")
@@ -529,7 +593,11 @@ def _end_card(last: np.ndarray, result: dict, pack: Pack, k: float) -> np.ndarra
     x = int(img.width * 0.06) if img.width < 260 else int(img.width * 0.08)
     y = int(img.height * 0.08) if img.height < 260 else int(img.height * 0.12)
     max_w = float(max(24, img.width - x - x))
-    bottom = img.height - max(10, int(img.height * 0.06)) if img.height < 260 else img.height - int(img.height * 0.08)
+    bottom = (
+        img.height - max(10, int(img.height * 0.06))
+        if img.height < 260
+        else img.height - int(img.height * 0.08)
+    )
     summary = f"{s.get('events', 0)} moments"
     if s.get("made") or s.get("missed"):
         summary += f"   {s.get('made', 0)} made / {s.get('missed', 0)} missed"
@@ -556,14 +624,20 @@ def _end_card(last: np.ndarray, result: dict, pack: Pack, k: float) -> np.ndarra
                 label = "Pose confidence"
                 if conf_kind == "event":
                     label = "Event confidence"
-                elif conf_kind == "tracking" or s.get("events", 0) == 0 or s.get("average_score") is None:
+                elif (
+                    conf_kind == "tracking"
+                    or s.get("events", 0) == 0
+                    or s.get("average_score") is None
+                ):
                     label = "Tracking confidence"
                 rows.append((f"{label} {conf_f:.0%}", 17, False, MUTED))
                 if pose is not None and conf_kind == "event":
                     try:
                         pose_f = float(pose)
                         if np.isfinite(pose_f) and abs(pose_f - conf_f) > 0.01:
-                            rows.append((f"Pose confidence {pose_f:.0%}", 16, False, MUTED))
+                            rows.append(
+                                (f"Pose confidence {pose_f:.0%}", 16, False, MUTED)
+                            )
                     except Exception:  # noqa: BLE001, S110
                         pass
         except Exception:  # noqa: BLE001, S110
@@ -595,7 +669,9 @@ def _end_card(last: np.ndarray, result: dict, pack: Pack, k: float) -> np.ndarra
                     text_msg = text_msg[:87].rstrip() + "..."
                 msgs.append(text_msg)
         if msgs:
-            rows.append((f"Details: {'; '.join(msgs)}", 14 if dense_card else 15, False, MUTED))
+            rows.append(
+                (f"Details: {'; '.join(msgs)}", 14 if dense_card else 15, False, MUTED)
+            )
     metrics = []
     session_metrics = r.get("session_metrics")
     session_metrics = session_metrics if isinstance(session_metrics, list) else []
@@ -629,13 +705,40 @@ def _end_card(last: np.ndarray, result: dict, pack: Pack, k: float) -> np.ndarra
         rows.append(("Focus", 19, True, (255, 205, 60)))
         focus = s.get("focus_areas")
         focus = focus if isinstance(focus, list) else []
-        rows += [(f"-  {f}", 17, False, (225, 225, 230)) for f in focus[:3] if f is not None]
+        rows += [
+            (f"-  {f}", 17, False, (225, 225, 230)) for f in focus[:3] if f is not None
+        ]
+    drill_cards = s.get("drill_cards")
+    drill_cards = drill_cards if isinstance(drill_cards, list) else []
+    if drill_cards:
+        rows.append(("Drills", 19, True, (255, 205, 60)))
+        for card in drill_cards[:2]:
+            if not isinstance(card, dict):
+                continue
+            title = str(card.get("title") or "").strip()
+            if not title:
+                continue
+            rows.append((f"-  {title}", 17, False, (225, 225, 230)))
+            cue = str(card.get("cue") or "").strip()
+            if cue:
+                rows.append((f"   Cue: {cue}", 15, False, (200, 200, 205)))
     rows.append((f"CoachXYZ  |  {pack.label} pack v{pack.version}", 15, False, MUTED))
     for i, (text, size, bold, color) in enumerate(rows):
         if y > bottom:
             break
         size_px = int(size * k)
-        y = _draw_wrapped(d, text, x, y, size_px, bold, color, max_w, bottom=bottom, last=i == len(rows) - 1)
+        y = _draw_wrapped(
+            d,
+            text,
+            x,
+            y,
+            size_px,
+            bold,
+            color,
+            max_w,
+            bottom=bottom,
+            last=i == len(rows) - 1,
+        )
     return np.asarray(img)[:, :, ::-1].copy()
 
 
@@ -680,10 +783,11 @@ def _role_tag(frame: np.ndarray, lm, text: str, color, k: float) -> None:
     )
 
 
-def _reason_card(frame: np.ndarray, result: dict, pack: Pack, k: float, reason: str) -> np.ndarray:
+def _reason_card(
+    frame: np.ndarray, result: dict, pack: Pack, k: float, reason: str
+) -> np.ndarray:
     r = result if isinstance(result, dict) else {}
-    s = r.get("summary")
-    s = s if isinstance(s, dict) else {}
+    s = resolve_internal_summary(r)
     quality = r.get("quality")
     quality = quality if isinstance(quality, dict) else {}
     img = Image.fromarray(frame[:, :, ::-1]).convert("RGB")
@@ -692,7 +796,11 @@ def _reason_card(frame: np.ndarray, result: dict, pack: Pack, k: float, reason: 
     x = int(img.width * 0.06) if img.width < 260 else int(img.width * 0.08)
     y = int(img.height * 0.08) if img.height < 260 else int(img.height * 0.14)
     max_w = float(max(24, img.width - x - x))
-    bottom = img.height - max(10, int(img.height * 0.06)) if img.height < 260 else img.height - int(img.height * 0.08)
+    bottom = (
+        img.height - max(10, int(img.height * 0.06))
+        if img.height < 260
+        else img.height - int(img.height * 0.08)
+    )
     # Prioritize honesty notes, failure reasons and confidence labels before metadata.
     rows = [
         ("Session summary", 38, True, (255, 255, 255)),
@@ -738,13 +846,26 @@ def _reason_card(frame: np.ndarray, result: dict, pack: Pack, k: float, reason: 
                 text_msg = text_msg[:87].rstrip() + "..."
             msgs.append(text_msg)
         if msgs:
-            rows.append((f"Details: {'; '.join(msgs)}", 14 if dense_card else 15, False, MUTED))
+            rows.append(
+                (f"Details: {'; '.join(msgs)}", 14 if dense_card else 15, False, MUTED)
+            )
     rows.append((f"CoachXYZ  |  {pack.label} pack v{pack.version}", 15, False, MUTED))
     for i, (text, size, bold, color) in enumerate(rows):
         if y > bottom:
             break
         size_px = int(size * k)
-        y = _draw_wrapped(d, text, x, y, size_px, bold, color, max_w, bottom=bottom, last=i == len(rows) - 1)
+        y = _draw_wrapped(
+            d,
+            text,
+            x,
+            y,
+            size_px,
+            bold,
+            color,
+            max_w,
+            bottom=bottom,
+            last=i == len(rows) - 1,
+        )
     return np.asarray(img)[:, :, ::-1].copy()
 
 
@@ -757,6 +878,7 @@ def render_empty(
     *,
     reason: str = "No confirmed actions were detected in this clip.",
 ) -> list[str]:
+    result = resolve_internal_result(result)
     cap = cv2.VideoCapture(src)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     ok, first = cap.read()
@@ -788,6 +910,7 @@ def render(
     progress=lambda f: None,
     cancelled=lambda: None,
 ) -> list[str]:
+    result = resolve_internal_result(result)
     cap = cv2.VideoCapture(src)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
@@ -805,9 +928,7 @@ def render(
     events = result["events"]
     banner_w = int(min(size[0] * 0.94, 780 * k))
     banner_max_h = max(int(90 * k), size[1] - int(120 * k))
-    sprites = {
-        e["id"]: _banner(e, banner_w, k, max_h=banner_max_h) for e in events
-    }
+    sprites = {e["id"]: _banner(e, banner_w, k, max_h=banner_max_h) for e in events}
     hud_w = int(min(size[0] - 32 * k, 660 * k))
     hud_key: tuple[int, int] | None = None
     hud = None

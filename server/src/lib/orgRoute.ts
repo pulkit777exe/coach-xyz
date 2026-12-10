@@ -39,8 +39,9 @@ export const auditOrg = (request: Request, orgAuth0Id: string) => {
     id?: string | null,
     meta?: Record<string, unknown> | null,
     actorOverride?: string | null,
+    correlationId?: string | null,
   ): void => {
-    auditRoute(request, orgAuth0Id, action, entity, id, meta, actorOverride)
+    auditRoute(request, orgAuth0Id, action, entity, id, meta, actorOverride, correlationId)
   }
 }
 

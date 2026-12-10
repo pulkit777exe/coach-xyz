@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
 import {
   ArrowRight,
   CalendarDays,
@@ -11,11 +10,9 @@ import {
   Users,
 } from 'lucide-react'
 
-import { getSession } from '@/lib/session'
-import { unstable_noStore as noStore } from 'next/cache'
+import { loadPage } from '../_shell'
 import {
   getMyOrgsCached,
-  getOrgContext,
   getUserProfile,
   orgMembers,
   orgOverview,
@@ -81,11 +78,8 @@ async function read<T>(p: Promise<T>): Promise<Read<T>> {
 }
 
 export default async function OrgPage() {
-  noStore()
-  const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
-  if (!session) redirect('/auth/login')
+  const { session, auth0Id, role } = await loadPage('org')
   const ownAuth0Id = session.user.sub
-  const { auth0Id, role } = orgCtx
 
   const [profileRes, overviewRes, membersRead, subscriptionRead, orgsRes] = await Promise.all([
     getUserProfile(ownAuth0Id).catch(() => null),

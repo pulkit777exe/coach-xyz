@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   CalendarIcon,
@@ -19,12 +19,8 @@ import PageHeader from '@/components/org/PageHeader'
 import StatusPill, { type StatusTone } from '@/components/org/StatusPill'
 import { Button } from '@/components/9ui/ui/button'
 import type { CoachAIError } from '@/lib/data/errors'
-import { getJobStatus } from '@/lib/scan'
 import { meStartAnalysis } from '@/lib/playerUpload'
-import { useScanFlow } from '@/lib/useScanFlow'
-import { startAnalysisStatus } from '@/lib/analysisEvents'
-import type { JobPollingController } from '@/lib/jobPolling'
-import { toCoachAIError } from '@/lib/errors'
+import { usePipeline } from '@/lib/usePipeline'
 import type { ScanResult } from '@/types'
 import {
   getMyProfile,
@@ -150,7 +146,18 @@ export default function PlayerHub() {
   if (state.status === 'error') {
     return (
       <div className="p-8">
-        <p className="text-body leading-5 text-destructive">{state.message}</p>
+        <div className="mx-auto max-w-[1080px] rounded-[6px] border border-border bg-card p-6">
+          <p className="text-body font-medium text-foreground">Couldn&apos;t load your hub</p>
+          <p className="mt-1 text-meta text-muted-foreground">{state.message}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-4"
+            onClick={() => window.location.reload()}
+          >
+            Retry
+          </Button>
+        </div>
       </div>
     )
   }
@@ -479,10 +486,10 @@ const STAGE_LABELS: Partial<Record<string, string>> = {
 }
 
 /**
- * Player-side upload + analysis kickoff. Shares the coach flow's scan-phase
- * module (useScanFlow: validate → upload → SSE → select → angles) but kicks
- * off through /api/me/analyze so the server attributes it to this player
- * (requested_by) while keeping it visible to the coach in their history.
+ * Player-side upload + analysis kickoff. Thin adapter over the deep pipeline
+ * module (usePipeline → useScanFlow) that injects player services:
+ * meStartAnalysis kickoff, toasts, and analyses refresh on completion. No
+ * navigation — the result appears in the player's Analyses list below.
  */
 function AnalyzeVideoCard({
   auth0Id,
@@ -492,139 +499,65 @@ function AnalyzeVideoCard({
   onCompleted: () => void
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const pollRef = useRef<JobPollingController | null>(null)
-  const liveRef = useRef(true)
-
-  const [finished, setFinished] = useState(false)
   const [fileName, setFileName] = useState<string | null>(null)
-  const [percent, setPercent] = useState(0)
-  const [localError, setLocalError] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
 
-  useEffect(() => {
-    return () => {
-      liveRef.current = false
-      pollRef.current?.stop()
-    }
-  }, [])
-
-  const flowResetRef = useRef(() => {})
-  const lastToastKey = useRef<string | null>(null)
-
-  const toastOnce = useCallback((code: string, message: string) => {
-    const key = `${code}:${message}`
-    if (lastToastKey.current === key) return
-    lastToastKey.current = key
-    toast.error(message)
-  }, [])
-
-  const runAnalysis = useCallback(
-    async (scan: ScanResult, playerIndex: number) => {
-      setFinished(false)
-      setLocalError(null)
-      setPercent(0)
-
-      const kickoff = async () => {
-        try {
-          const { job_id } = await meStartAnalysis({
-            session_token: scan.session_token,
-            player_index: playerIndex,
-            video_key: scan.video_key,
-            angle: scan.angle ?? null,
-          })
-          if (!liveRef.current) return
-          pollRef.current?.stop()
-          pollRef.current = startAnalysisStatus({
-            jobId: job_id,
-            fetchStatus: getJobStatus,
-            isComplete: (status) => status.complete,
-            timeoutMs: 12 * 60 * 1000,
-            onStatus: (status) => {
-              if (!liveRef.current) return
-              setPercent(Math.min(status.progress, 99))
-            },
-            onComplete: (status) => {
-              if (!liveRef.current) return
-              if (status.error) {
-                setLocalError(status.error)
-                flowResetRef.current()
-                toastOnce('ANALYSIS_FAILED', status.error)
-              } else {
-                setFinished(true)
-                toast.success('Analysis complete — check your analyses below.')
-                onCompleted()
-              }
-            },
-            onError: (failure) => {
-              if (!liveRef.current) return
-              setLocalError(failure.error.message)
-              flowResetRef.current()
-              toastOnce(failure.error.code, failure.error.message)
-            },
-          })
-        } catch (e: unknown) {
-          const err = toCoachAIError(e)
-          if (!liveRef.current) return
-          setLocalError(err.message)
-          flowResetRef.current()
-          toastOnce(err.code, err.message)
-        }
-      }
-      await kickoff()
-    },
-    [onCompleted, toastOnce],
+  const startAnalysisImpl = useCallback(
+    (scan: ScanResult, playerIndex: number) =>
+      meStartAnalysis({
+        session_token: scan.session_token,
+        player_index: playerIndex,
+        video_key: scan.video_key,
+        angle: scan.angle ?? null,
+      }),
+    [],
   )
 
-  const flow = useScanFlow({ auth0Id: auth0Id ?? null, onAnalyze: runAnalysis })
+  const notify = useMemo(
+    () => ({
+      success: (message: string) => {
+        toast.success(message)
+      },
+      error: (_code: string, message: string) => {
+        toast.error(message)
+      },
+    }),
+    [],
+  )
 
-  // Keep a stable reset that also clears card-local state.
+  const { snapshot, send } = usePipeline(auth0Id ?? null, null, {
+    startAnalysisImpl,
+    notify,
+    onCompleted,
+  })
+  const stage = snapshot.phase
+  const shownFileName = stage === 'idle' ? null : fileName
+
+  // Keep job-phase errors visible so the user can see what happened and retry.
+  // The pipeline already toasts; inline context prevents a "nothing happened" UX.
+
   const reset = useCallback(() => {
-    pollRef.current?.stop()
-    pollRef.current = null
-    flow.reset()
-    setFinished(false)
     setFileName(null)
-    setPercent(0)
-    setLocalError(null)
-    lastToastKey.current = null
-  }, [flow])
-
-  useEffect(() => {
-    flowResetRef.current = reset
-  }, [reset])
-
-  // Surface flow errors inline; toast everything except client-side
-  // validation (which stays inline-only, as before — no toast spam for a
-  // wrong file pick). toastOnce dedupes against the analyze-path toasts.
-  const flowError = flow.errorStatus
-  useEffect(() => {
-    if (!flowError || !liveRef.current) return
-    setLocalError(flowError.message)
-    if (flowError.layer !== 'client') toastOnce(flowError.code, flowError.message)
-  }, [flowError, toastOnce])
-
-  const activeScan =
-    flow.angleScans.find((s) => (s.angle ?? 'primary') === flow.activeAngle) ?? flow.scanResult
+    send({ type: 'reset' })
+  }, [send])
 
   const pick = useCallback(
     (file?: File) => {
       if (!file) return
-      setFinished(false)
-      setLocalError(null)
-      lastToastKey.current = null
       setFileName(file.name)
-      flow.handleFileSelected(file)
+      send({ type: 'file', file })
     },
-    [flow],
+    [send],
   )
 
   const open = useCallback(() => fileInputRef.current?.click(), [])
 
-  const stage = finished ? 'finished' : flow.phase
-  const error = localError ?? flow.errorStatus?.message ?? null
+  const activeScan =
+    snapshot.angleScans.find((s) => (s.angle ?? 'primary') === snapshot.activeAngle) ??
+    snapshot.scanResult
   const scanPlayers = activeScan?.players ?? []
-  // Upload/scan percent comes from the flow; analyzing percent from polling.
-  const displayPercent = stage === 'analyzing' ? percent : (flow.uploadProgress?.percent ?? percent)
+  const displayPercent = snapshot.progress
+  const error = stage === 'error' ? (snapshot.error?.message ?? 'Analysis failed.') : null
 
   if (stage === 'uploading' || stage === 'scanning' || stage === 'analyzing') {
     return (
@@ -632,7 +565,7 @@ function AnalyzeVideoCard({
         <Spinner />
         <div className="min-w-0 flex-1">
           <ProgressBar
-            value={displayPercent > 0 ? Math.min(displayPercent, 99) : null}
+            value={displayPercent > 0 ? displayPercent : null}
             label={STAGE_LABELS[stage] ?? 'Working'}
             pendingLabel="Starting"
             completeLabel="Analysis complete"
@@ -660,7 +593,7 @@ function AnalyzeVideoCard({
               key={player.player_index}
               variant="outline"
               size="sm"
-              onClick={() => flow.handlePlayerSelected(player.player_index)}
+              onClick={() => send({ type: 'player', index: player.player_index })}
             >
               Player {player.player_index} · {formatConfidencePercent(player.confidence)}
             </Button>
@@ -677,15 +610,31 @@ function AnalyzeVideoCard({
 
   return (
     <div>
-      {stage === 'finished' && (
+      {stage === 'completed' && (
         <p className="mb-3 text-body text-success">
           Analysis complete — it&apos;s in your Analyses list below and in your coach&apos;s
           history.
         </p>
       )}
-      {error && <p className="mb-3 text-meta text-destructive">{error}</p>}
+      {error && (
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-[6px] border border-destructive/20 bg-destructive/5 px-3 py-2">
+          <p className="text-meta text-destructive">{error}</p>
+          <Button variant="outline" size="sm" onClick={reset}>
+            Try again
+          </Button>
+        </div>
+      )}
       <div
+        role="button"
+        tabIndex={0}
+        aria-label="Choose video file for analysis"
         onClick={open}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            open()
+          }
+        }}
         onDragOver={(e) => {
           e.preventDefault()
           setIsDragging(true)
@@ -711,26 +660,24 @@ function AnalyzeVideoCard({
           accept="video/*"
           aria-label="Choose video file"
           className="hidden"
-          onChange={(e) => pick(e.target.files?.[0])}
+          onChange={(e) => {
+            pick(e.target.files?.[0])
+            e.target.value = ''
+          }}
         />
         <div className="grid size-11 place-items-center rounded-full bg-primary/10 text-primary">
           <VideoIcon className="size-5" aria-hidden="true" />
         </div>
         <p className="mt-3 text-body font-medium text-foreground">
-          {fileName || 'Drop video or click to browse'}
+          {shownFileName || 'Drop video or click to browse'}
         </p>
         <p className="mt-1 text-meta text-muted-foreground">MP4, MOV, AVI · 500 MB max</p>
-        <Button
-          type="button"
-          size="sm"
-          className="mt-3"
-          onClick={(e) => {
-            e.stopPropagation()
-            open()
-          }}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none mt-3 inline-flex h-8 items-center justify-center rounded-[6px] bg-primary px-3 text-meta font-medium text-primary-foreground"
         >
           Choose video
-        </Button>
+        </span>
       </div>
       <p className="mt-3 text-meta text-muted-foreground">
         Your coach will see the result in their dashboard history, attributed to you.

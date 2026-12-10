@@ -4,10 +4,15 @@
 // (`share_tokens`), not Redis — the app already requires the history store,
 // and a durable row survives restarts with no eviction surprises.
 //
+// Tokens are stored only as SHA-256 hashes at rest. The raw token is returned
+// once on creation and never persisted. Lookups hash the presented token;
+// legacy plaintext rows (pre-migration) are accepted on read and migrated to
+// hash-only storage on first access.
+//
 // The store is a factory (`createShareTokenStore`) so tests can inject an
 // in-memory Redis-like client; the default client is Postgres-backed.
 
-import { randomBytes } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 
 import { withHistoryStore } from './historyStore'
 
@@ -51,8 +56,14 @@ export function generateShareToken(): string {
   return randomBytes(24).toString('hex')
 }
 
+/** SHA-256 hex digest for share-token at-rest storage and lookup. */
+export function hashShareToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
+
 type ShareRow = {
   token: string
+  token_hash: string | null
   auth0_id: string
   server_job_id: string
   created_at: Date | string
@@ -61,6 +72,24 @@ type ShareRow = {
 
 const stripPrefix = (key: string): string =>
   key.startsWith(KEY_PREFIX) ? key.slice(KEY_PREFIX.length) : key
+
+const isSha256Hex = (value: string): boolean => /^[0-9a-f]{64}$/i.test(value)
+
+/**
+ * Resolve a client key to a token hash. The store passes hash-keyed tokens;
+ * accept raw tokens too for backcompat and direct client use.
+ */
+const resolveTokenHash = (
+  key: string,
+): { rawToken: string; tokenHash: string; hashedKey: boolean } => {
+  const rawToken = stripPrefix(key)
+  const hashedKey = isSha256Hex(rawToken)
+  return {
+    rawToken,
+    tokenHash: hashedKey ? rawToken.toLowerCase() : hashShareToken(rawToken),
+    hashedKey,
+  }
+}
 
 const rowToRecord = (row: ShareRow): ShareTokenRecord => ({
   auth0_id: row.auth0_id,
@@ -95,21 +124,51 @@ const recordFromValue = (raw: unknown): ShareTokenRecord | null => {
   }
 }
 
+/**
+ * Migrate a legacy plaintext row to hash-only storage. Updates the PK from the
+ * raw token to its SHA-256 hash so no plaintext remains at rest. Idempotent:
+ * only rows with token_hash IS NULL are touched.
+ */
+async function migrateLegacyShareRow(rawToken: string, tokenHash: string): Promise<void> {
+  await withHistoryStore(async (db) => {
+    await db`
+      update share_tokens
+      set token_hash = ${tokenHash}, token = ${tokenHash}
+      where token = ${rawToken} and token_hash is null;
+    `
+  })
+}
+
 /** Postgres-backed client with the same shape the store factory expects. */
 const pgShareClient: KeyValueLike = {
   async get(key) {
-    const token = stripPrefix(key)
-    const rows = await withHistoryStore(
+    const { rawToken, tokenHash, hashedKey } = resolveTokenHash(key)
+    const hashedRows = await withHistoryStore(
       (db) =>
         db<ShareRow[]>`
-          select token, auth0_id, server_job_id, created_at, expires_at
-          from share_tokens where token = ${token} limit 1;
+          select token, token_hash, auth0_id, server_job_id, created_at, expires_at
+          from share_tokens where token_hash = ${tokenHash} limit 1;
         `,
     )
-    return rows?.[0] ? rowToRecord(rows[0]) : null
+    if (hashedRows?.[0]) return rowToRecord(hashedRows[0])
+
+    // Backcompat: accept legacy plaintext rows and migrate them on first access.
+    // Only possible when the caller presented the raw token (not a hash).
+    if (hashedKey) return null
+    const legacyRows = await withHistoryStore(
+      (db) =>
+        db<ShareRow[]>`
+          select token, token_hash, auth0_id, server_job_id, created_at, expires_at
+          from share_tokens where token = ${rawToken} and token_hash is null limit 1;
+        `,
+    )
+    const legacy = legacyRows?.[0]
+    if (!legacy) return null
+    await migrateLegacyShareRow(rawToken, tokenHash)
+    return rowToRecord(legacy)
   },
   async set(key, value) {
-    const token = stripPrefix(key)
+    const { tokenHash } = resolveTokenHash(key)
     const record = recordFromValue(value)
     if (!record) return
     const createdMs = Date.parse(record.created_at)
@@ -118,13 +177,14 @@ const pgShareClient: KeyValueLike = {
       // Expired rows are dead weight; prune them on every write.
       await db`delete from share_tokens where expires_at <= now();`
       await db`
-        insert into share_tokens (token, auth0_id, server_job_id, created_at, expires_at)
+        insert into share_tokens (token, token_hash, auth0_id, server_job_id, created_at, expires_at)
         values (
-          ${token}, ${record.auth0_id}, ${record.server_job_id},
+          ${tokenHash}, ${tokenHash}, ${record.auth0_id}, ${record.server_job_id},
           ${Number.isFinite(createdMs) ? new Date(createdMs) : new Date()}::timestamptz,
           ${Number.isFinite(expiresMs) ? new Date(expiresMs) : new Date(Date.now() + 72 * 3600e3)}::timestamptz
         )
         on conflict (token) do update set
+          token_hash = excluded.token_hash,
           auth0_id = excluded.auth0_id,
           server_job_id = excluded.server_job_id,
           expires_at = excluded.expires_at;
@@ -132,10 +192,15 @@ const pgShareClient: KeyValueLike = {
     })
   },
   async del(key) {
-    const token = stripPrefix(key)
+    const { rawToken, tokenHash, hashedKey } = resolveTokenHash(key)
     const rows = await withHistoryStore(
       (db) =>
-        db<{ token: string }[]>`delete from share_tokens where token = ${token} returning token;`,
+        db<{ token: string }[]>`
+          delete from share_tokens
+          where token_hash = ${tokenHash}
+             or (${!hashedKey} and token = ${rawToken} and token_hash is null)
+          returning token;
+        `,
     )
     return rows?.length ?? 0
   },
@@ -164,6 +229,7 @@ export function createShareTokenStore(client: KeyValueLike = pgShareClient): Sha
   return {
     async createShareToken({ auth0_id, server_job_id, expiresInHours = DEFAULT_EXPIRES_HOURS }) {
       const token = generateShareToken()
+      const tokenHash = hashShareToken(token)
       const now = Date.now()
       const created_at = new Date(now).toISOString()
       const expires_at = new Date(now + expiresInHours * 60 * 60 * 1000).toISOString()
@@ -173,12 +239,17 @@ export function createShareTokenStore(client: KeyValueLike = pgShareClient): Sha
         created_at,
         expires_at,
       }
-      await client.set(keyFor(token), record, { ex: expiresInHours * 60 * 60 })
+      // Store by hash only; the raw token is returned to the caller once.
+      await client.set(keyFor(tokenHash), record, { ex: expiresInHours * 60 * 60 })
       return { ...record, token }
     },
 
     async getShareToken(token) {
       if (!token) return null
+      const tokenHash = hashShareToken(token)
+      const hashed = asRecord(await client.get(keyFor(tokenHash)))
+      if (hashed) return hashed
+      // Backcompat: legacy plaintext-keyed rows/clients.
       return asRecord(await client.get(keyFor(token)))
     },
 
@@ -190,7 +261,11 @@ export function createShareTokenStore(client: KeyValueLike = pgShareClient): Sha
     },
 
     async deleteShareToken(token) {
-      await client.del(keyFor(token))
+      if (!token) return
+      const tokenHash = hashShareToken(token)
+      await client.del(keyFor(tokenHash))
+      // Backcompat: also remove legacy plaintext-keyed entries.
+      if (tokenHash !== token) await client.del(keyFor(token))
     },
   }
 }

@@ -4,6 +4,7 @@ import { CalendarDays, ChevronRight, ClipboardCheck, Shield, Users } from 'lucid
 import {
   EmptyCard,
   ErrorBanner,
+  FirstRunCard,
   GreetingHeader,
   ListRow,
   ListShell,
@@ -156,9 +157,9 @@ export default function CoachHome({
       {showsOrgSection(role) && overview !== null ? <OrgSection overview={overview} /> : null}
 
       {!overview && !error ? (
-        <p className="mt-6 rounded-[6px] border border-border bg-card p-6 text-center text-body text-muted-foreground">
-          No organization data yet — add students to get started.
-        </p>
+        <div className="mt-6">
+          <FirstRunCard canInvite={role === 'owner' || role === 'head_coach'} />
+        </div>
       ) : null}
 
       <RecentList analyses={analyses} limit={10} showHistoryLink={showHistoryLink} />

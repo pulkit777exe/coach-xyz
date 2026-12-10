@@ -112,10 +112,10 @@ async function cleanup() {
     if (ids.length) {
       await db`delete from students where id = any(${ids}::uuid[]);`.catch(() => {})
     }
-    await db`delete from users where auth0_id in (${coachId}, ${playerId});`.catch(() => {})
+    await db`delete from coach_users where auth0_id in (${coachId}, ${playerId});`.catch(() => {})
     // cascade leftovers (metrics/reports/events/attendance) by coach scope
     await db`delete from performance_metrics where auth0_id = ${coachId};`.catch(() => {})
-    await db`delete from reports where auth0_id = ${coachId};`.catch(() => {})
+    await db`delete from coach_reports where auth0_id = ${coachId};`.catch(() => {})
     await db`delete from schedule_events where auth0_id = ${coachId};`.catch(() => {})
     await db`delete from attendance where auth0_id = ${coachId};`.catch(() => {})
   }).catch(() => {})

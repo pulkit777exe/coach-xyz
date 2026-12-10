@@ -258,45 +258,55 @@ export default function PlayerSelector({
               read.
             </p>
             <div className="flex gap-2">
-              <Select
-                items={Object.fromEntries(ANGLE_SUGGESTIONS.map((a) => [a, a]))}
-                value={ANGLE_SUGGESTIONS.includes(newAngle) ? newAngle : nextSuggestion}
-                onValueChange={(value) => {
-                  if (typeof value === 'string') setNewAngle(value)
-                }}
-              >
-                <SelectTrigger aria-label="Camera angle label" className="flex-1 capitalize">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ANGLE_SUGGESTIONS.map((a) => (
-                    <SelectItem key={a} value={a} disabled={existingAngles.has(a)}>
-                      <span className="capitalize">
-                        {a}
-                        {existingAngles.has(a) ? ' (added)' : ''}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                variant="outline"
-                className="h-10 rounded-[6px] font-medium"
-                onClick={() => fileRef.current?.click()}
-              >
-                Upload
-              </Button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="video/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) onAddAngle(file, newAngle)
-                  e.target.value = ''
-                }}
-              />
+              {(() => {
+                const selectedAngle =
+                  ANGLE_SUGGESTIONS.includes(newAngle) && !existingAngles.has(newAngle)
+                    ? newAngle
+                    : nextSuggestion
+                return (
+                  <>
+                    <Select
+                      items={Object.fromEntries(ANGLE_SUGGESTIONS.map((a) => [a, a]))}
+                      value={selectedAngle}
+                      onValueChange={(value) => {
+                        if (typeof value === 'string') setNewAngle(value)
+                      }}
+                    >
+                      <SelectTrigger aria-label="Camera angle label" className="flex-1 capitalize">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ANGLE_SUGGESTIONS.map((a) => (
+                          <SelectItem key={a} value={a} disabled={existingAngles.has(a)}>
+                            <span className="capitalize">
+                              {a}
+                              {existingAngles.has(a) ? ' (added)' : ''}
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      variant="outline"
+                      className="h-10 rounded-[6px] font-medium"
+                      onClick={() => fileRef.current?.click()}
+                    >
+                      Upload
+                    </Button>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept="video/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file) onAddAngle(file, selectedAngle)
+                        e.target.value = ''
+                      }}
+                    />
+                  </>
+                )
+              })()}
             </div>
           </div>
         </div>

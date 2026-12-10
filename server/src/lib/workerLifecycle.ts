@@ -1,6 +1,6 @@
 // ── Worker lifecycle ─────────────────────────────────────────────────────────
-// The durable queue is Postgres (`server_jobs`, SKIP-LOCKED claims). No Redis,
-// no BullMQ: boot starts a bounded drain loop, sweeps and signal handlers via
+// The durable queue is Postgres (`server_jobs`, SKIP-LOCKED claims). No Redis
+// queue broker: boot starts a bounded drain loop, sweeps and signal handlers via
 // ONE explicit bootWorkers() call from index.ts. Enqueue must work before
 // boot, so the drain timer only starts during boot while stores are usable.
 //
@@ -50,6 +50,8 @@ import {
   reclaimStuckJobs,
   retryDelayMs,
 } from './serverJobsStore'
+import { isDbBackingOff } from './historyStore'
+import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
 import type { AiReportPayload, AnalysisPayload } from './workerJobs'
 
 export * from './workerJobs'
@@ -61,6 +63,8 @@ const TERMINAL_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 let drainTimer: ReturnType<typeof setInterval> | null = null
 let shuttingDown = false
+let analysisInFlight = 0
+let reportInFlight = 0
 
 // ── Enqueue paths ────────────────────────────────────────────────────────────
 
@@ -93,16 +97,19 @@ export const enqueueAiReport = async (
   payload: Omit<AiReportPayload, 'report_job_id'>,
 ): Promise<string | null> => {
   const reportJobId = randomUUID()
-  await initAiReportJob({ report_job_id: reportJobId, auth0_id: payload.auth0_id })
-  await enqueueDurableJob(
-    'ai_report',
-    reportJobId,
-    { ...payload, report_job_id: reportJobId },
-    {
-      maxAttempts: 3,
-    },
-  )
-  return reportJobId
+  try {
+    await initAiReportJob({ report_job_id: reportJobId, auth0_id: payload.auth0_id })
+    await enqueueDurableJob(
+      'ai_report',
+      reportJobId,
+      { ...payload, report_job_id: reportJobId },
+      { maxAttempts: 3 },
+    )
+    return reportJobId
+  } catch (error) {
+    if (error instanceof Error && error.message === 'QUEUE_UNAVAILABLE') return null
+    throw error
+  }
 }
 
 // ── Job processing ───────────────────────────────────────────────────────────
@@ -163,12 +170,13 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
       permanent,
     })
     if (status === 'failed') {
-      await notifyFailure(
-        payload,
-        `${mapped.code}: ${mapped.message}`,
-        job.attempts,
-        job.max_attempts,
-      )
+      // Preserve the UnrecoverableError marker for permanent failures so the
+      // handler persists terminal status on attempt 1 (D6) and keeps the
+      // retryable=false/code semantics.
+      const reason = permanent
+        ? `UnrecoverableError: ${mapped.code}: ${mapped.message}`
+        : `${mapped.code}: ${mapped.message}`
+      await notifyFailure(payload, reason, job.attempts, job.max_attempts)
       logEvent('error', 'analysis_job_failed', {
         engine_job_id: payload.engine_job_id,
         code: mapped.code,
@@ -220,31 +228,45 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
 }
 
 async function drain(): Promise<void> {
-  if (shuttingDown) return
-  const analysisBatch = Math.max(1, Math.min(ANALYSIS_DRAIN_BATCH, getAnalysisWorkerConcurrency()))
-  const reportBatch = Math.max(1, Math.min(REPORT_DRAIN_BATCH, getReportWorkerConcurrency()))
+  if (shuttingDown || isDbBackingOff()) return
+  const analysisCapacity = Math.max(0, getAnalysisWorkerConcurrency() - analysisInFlight)
+  const reportCapacity = Math.max(0, getReportWorkerConcurrency() - reportInFlight)
+  const analysisBatch = Math.max(0, Math.min(ANALYSIS_DRAIN_BATCH, analysisCapacity))
+  const reportBatch = Math.max(0, Math.min(REPORT_DRAIN_BATCH, reportCapacity))
+  if (analysisBatch === 0 && reportBatch === 0) return
+
   const [claimedAnalysis, claimedReports] = await Promise.all([
-    claimDueJobs<AnalysisPayload>('analysis', analysisBatch),
-    claimDueJobs<AiReportPayload>('ai_report', reportBatch),
+    analysisBatch > 0
+      ? claimDueJobs<AnalysisPayload>('analysis', analysisBatch)
+      : Promise.resolve([] as Awaited<ReturnType<typeof claimDueJobs<AnalysisPayload>>>),
+    reportBatch > 0
+      ? claimDueJobs<AiReportPayload>('ai_report', reportBatch)
+      : Promise.resolve([] as Awaited<ReturnType<typeof claimDueJobs<AiReportPayload>>>),
   ])
-  await Promise.allSettled([
-    ...claimedAnalysis.map((job) =>
-      processAnalysisJob({
-        key: job.key,
-        payload: job.payload,
-        attempts: job.attempts,
-        max_attempts: job.max_attempts,
-      }),
-    ),
-    ...claimedReports.map((job) =>
-      processReportJob({
-        key: job.key,
-        payload: job.payload,
-        attempts: job.attempts,
-        max_attempts: job.max_attempts,
-      }),
-    ),
-  ])
+  if (claimedAnalysis.length === 0 && claimedReports.length === 0) return
+
+  analysisInFlight += claimedAnalysis.length
+  reportInFlight += claimedReports.length
+  for (const job of claimedAnalysis) {
+    void processAnalysisJob({
+      key: job.key,
+      payload: job.payload,
+      attempts: job.attempts,
+      max_attempts: job.max_attempts,
+    }).finally(() => {
+      analysisInFlight = Math.max(0, analysisInFlight - 1)
+    })
+  }
+  for (const job of claimedReports) {
+    void processReportJob({
+      key: job.key,
+      payload: job.payload,
+      attempts: job.attempts,
+      max_attempts: job.max_attempts,
+    }).finally(() => {
+      reportInFlight = Math.max(0, reportInFlight - 1)
+    })
+  }
 }
 
 function startDrainTimer(): void {
@@ -264,6 +286,7 @@ function startDrainTimer(): void {
 let sweeps: { stop: () => void } | null = null
 
 const runStuckRecovery = async () => {
+  if (isDbBackingOff()) return
   let reclaimed = 0
   for (const kind of ['analysis', 'ai_report'] as const) {
     reclaimed += (await reclaimStuckJobs(kind, STUCK_TIMEOUT_MS)).length
@@ -312,7 +335,23 @@ const doBootReal = async () => {
       void runStuckRecovery()
     },
     () => {
+      if (isDbBackingOff()) return
       void pruneOldAnalyses()
+      if (process.env.AUDIT_PRUNE_ENABLED === 'true') {
+        void pruneAuditLogs(AUDIT_RETENTION_DAYS)
+          .then((pruned) => {
+            if (pruned > 0)
+              logEvent('info', 'audit_retention_pruned', {
+                rows: pruned,
+                retention_days: AUDIT_RETENTION_DAYS,
+              })
+          })
+          .catch((err) => {
+            logEvent('error', 'audit_retention_prune_error', {
+              error: err instanceof Error ? err.message : String(err),
+            })
+          })
+      }
     },
   )
   registerSignalHandlers()

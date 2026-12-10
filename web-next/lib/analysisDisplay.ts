@@ -1,4 +1,4 @@
-import { getShotEvents, summaryNumber, type SummaryCarrier } from './analysis'
+import { getShotEvents, readSummaryRecord, summaryNumber, type SummaryCarrier } from './analysis'
 
 export type EventDetectionCounts = {
   confirmed: number | null
@@ -27,16 +27,14 @@ function toNonNegativeInt(value: unknown, fallback = 0): number {
 }
 
 function readEventDetection(blob: unknown): EventDetectionLike | null {
-  if (!blob || typeof blob !== 'object') return null
-  const ed = (blob as Record<string, unknown>).event_detection
-  return ed && typeof ed === 'object' ? (ed as EventDetectionLike) : null
+  const rec = readSummaryRecord(blob)
+  if (!rec) return null
+  const ed = rec.event_detection
+  return ed && typeof ed === 'object' && !Array.isArray(ed) ? (ed as EventDetectionLike) : null
 }
 
 export function getSummaryBlob(analysis: SummaryCarrier): Record<string, unknown> | null {
-  const blob = analysis?.summary_json
-  return blob && typeof blob === 'object' && !Array.isArray(blob)
-    ? (blob as Record<string, unknown>)
-    : null
+  return readSummaryRecord(analysis?.summary_json)
 }
 
 /** Confirmed/candidate/uncertain counts with fallbacks to total_events/shot_events. */
@@ -56,6 +54,12 @@ export function getEventDetectionCounts(analysis: SummaryCarrier): EventDetectio
     candidate: detection ? toNonNegativeInt(detection.candidate, 0) : 0,
     uncertain: detection ? toNonNegativeInt(detection.uncertain, 0) : 0,
   }
+}
+
+/** Format a measured metric value with its unit (e.g. "12.3m/s", "95%"). */
+export function formatMetric(value: number, unit: string): string {
+  const rounded = Math.abs(value) >= 10 ? value.toFixed(0) : value.toFixed(1)
+  return `${rounded}${unit}`
 }
 
 export function formatCount(value: number | null | undefined): string {

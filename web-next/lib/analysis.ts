@@ -2,6 +2,28 @@
  *  reading fields out of a job's optional `summary_json` blob. */
 export type SummaryCarrier = { summary_json?: unknown } | null | undefined
 
+/**
+ * Normalize an unknown summary value to a plain record.
+ *
+ * Accepts a JSON string (legacy/stored payloads) or an object. Returns null for
+ * arrays, primitives, empty/invalid strings, and parse failures. This is the
+ * single read boundary for raw summary_json blobs so callers don't each invent
+ * their own string-vs-object handling.
+ */
+export function readSummaryRecord(value: unknown): Record<string, unknown> | null {
+  let v: unknown = value
+  if (typeof v === 'string') {
+    const trimmed = v.trim()
+    if (!trimmed) return null
+    try {
+      v = JSON.parse(trimmed)
+    } catch {
+      return null
+    }
+  }
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+}
+
 export function analysisScore(analysis: SummaryCarrier): number | null {
   // Delegates rather than re-deciding: this used to answer `typeof score === 'number'`,
   // which is TRUE for `NaN` and `Infinity`, so it returned `NaN` where the `summaryNumber`
@@ -12,9 +34,9 @@ export function analysisScore(analysis: SummaryCarrier): number | null {
 }
 
 export function getShotEvents(analysis: SummaryCarrier): Array<Record<string, unknown>> {
-  const s = analysis?.summary_json
-  if (!s || typeof s !== 'object' || !('shot_events' in s)) return []
-  const events = (s as { shot_events: unknown }).shot_events
+  const s = readSummaryRecord(analysis?.summary_json)
+  if (!s || !('shot_events' in s)) return []
+  const events = s.shot_events
   return Array.isArray(events) ? (events as Array<Record<string, unknown>>) : []
 }
 
@@ -33,7 +55,8 @@ export function getShotEvents(analysis: SummaryCarrier): Array<Record<string, un
  * answer the same question: is it a finite number?
  */
 export function summaryNumber(blob: unknown, key: string): number | null {
-  if (!blob || typeof blob !== 'object') return null
-  const v = (blob as Record<string, unknown>)[key]
+  const rec = readSummaryRecord(blob)
+  if (!rec) return null
+  const v = rec[key]
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }

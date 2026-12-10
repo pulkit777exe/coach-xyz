@@ -1,6 +1,6 @@
 """Sport packs: what to look for, what counts as a good result, which ranges are ideal.
 
-Packs are JSON files in `sports/`. Older packs that use `form_criteria` /
+Packs are JSON files in `engine/sports/`. Older packs that use `form_criteria` /
 `ideal_range` / `events` are read as well.
 """
 

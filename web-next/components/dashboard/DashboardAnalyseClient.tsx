@@ -24,9 +24,11 @@ const ResultsSummary = dynamic(() => import('@/components/ResultsSummary'), {
 function UploadProgressView({
   state,
   percent,
+  onCancel,
 }: {
   state: 'uploading' | 'scanning'
   percent: number
+  onCancel?: () => void
 }) {
   const messages =
     state === 'uploading'
@@ -63,6 +65,13 @@ function UploadProgressView({
         <div className="mt-4 text-caption text-muted-foreground text-center leading-5">
           {messages[index]}
         </div>
+        {onCancel && (
+          <div className="mt-6 flex justify-center">
+            <Button variant="outline" size="sm" onClick={onCancel}>
+              Cancel
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -129,7 +138,13 @@ export default function DashboardAnalyzeClient({ auth0Id }: { auth0Id: string | 
 
     case 'uploading':
     case 'scanning':
-      return <UploadProgressView state={pipelineState} percent={uploadProgress?.percent ?? 0} />
+      return (
+        <UploadProgressView
+          state={pipelineState}
+          percent={uploadProgress?.percent ?? 0}
+          onCancel={handleReset}
+        />
+      )
 
     case 'selecting':
       if (!activeScan) {

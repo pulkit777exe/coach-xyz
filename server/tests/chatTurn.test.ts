@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 
-import { answerChatTurn } from '../src/lib/chatTurn'
+import { answerChatTurn, runChatTurn } from '../src/lib/chatTurn'
 
 const summary = {
   sport: 'Tennis',
@@ -196,5 +196,55 @@ describe('answerChatTurn', () => {
       conversationHistory: history,
     })
     expect(reply).toContain('8/10')
+  })
+
+  test('runChatTurn returns structured refs and source', async () => {
+    const result = await runChatTurn(
+      { message: 'How did I do?', summary, engineJobId: 'eng-1', conversationHistory: history },
+      {
+        chatWithEngine: async () => ({
+          reply: 'Engine says: solid session.',
+          timestampRefs: [1, 2.5],
+          eventRefs: [3],
+        }),
+      },
+    )
+    expect(result).toEqual({
+      reply: 'Engine says: solid session.',
+      timestampRefs: [1, 2.5],
+      eventRefs: [3],
+      source: 'engine',
+    })
+  })
+
+  test('runChatTurn falls back with empty refs when engine unavailable', async () => {
+    const result = await runChatTurn(
+      { message: 'score?', summary: null, engineJobId: 'eng-1', conversationHistory: [] },
+      { chatWithEngine: async () => null },
+    )
+    expect(result.source).toBe('fallback')
+    expect(result.timestampRefs).toEqual([])
+    expect(result.eventRefs).toEqual([])
+    expect(result.reply).toContain("don't have the analysis details")
+  })
+
+  test('runChatTurn omits system_prompt when explicitly null (capability surface)', async () => {
+    globalThis.fetch = mock(() =>
+      Promise.resolve(new Response(JSON.stringify({ reply: 'ok' }), { status: 200 })),
+    ) as typeof fetch
+
+    await runChatTurn({
+      message: 'hi',
+      summary: null,
+      engineJobId: 'eng-1',
+      conversationHistory: [],
+      systemPrompt: null,
+    })
+
+    const fetchMock = globalThis.fetch as ReturnType<typeof mock>
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const body = JSON.parse(init.body as string) as Record<string, unknown>
+    expect(body.system_prompt).toBeUndefined()
+    expect(body).toMatchObject({ job_id: 'eng-1', message: 'hi' })
   })
 })

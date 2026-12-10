@@ -114,6 +114,7 @@ export type AuditLog = {
   resource_type: string
   resource_id: string | null
   result: string | null
+  correlation_id: string | null
   meta: Record<string, unknown>
   client_ip: string | null
   created_at: string

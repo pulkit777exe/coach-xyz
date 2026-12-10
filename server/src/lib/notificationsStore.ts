@@ -33,7 +33,7 @@ export async function createNotificationRow(
 ): Promise<NotificationRow | null> {
   return withHistoryStore(async (db) => {
     const rows = await db<NotificationRow[]>`
-      insert into notifications (auth0_id, type, title, body, data)
+      insert into coach_notifications (auth0_id, type, title, body, data)
       values (
         ${input.auth0Id},
         ${input.type},
@@ -56,7 +56,7 @@ export async function listNotifications(
   return (
     (await withHistoryStore(async (db) => {
       return db<NotificationRow[]>`
-      select * from notifications
+      select * from coach_notifications
       where auth0_id = ${auth0Id}
         ${db.unsafe(unreadFilter)}
       order by created_at desc
@@ -72,7 +72,7 @@ export async function markNotificationRead(
 ): Promise<NotificationRow | null> {
   return withHistoryStore(async (db) => {
     const rows = await db<NotificationRow[]>`
-      update notifications set read = true
+      update coach_notifications set read = true
       where id = ${id} and auth0_id = ${auth0Id}
       returning *;
     `
@@ -83,7 +83,7 @@ export async function markNotificationRead(
 export async function markAllRead(auth0Id: string): Promise<void> {
   await withHistoryStore(async (db) => {
     await db`
-      update notifications set read = true
+      update coach_notifications set read = true
       where auth0_id = ${auth0Id} and read = false;
     `
   })
@@ -92,7 +92,7 @@ export async function markAllRead(auth0Id: string): Promise<void> {
 export async function unreadCount(auth0Id: string): Promise<number> {
   const result = await withHistoryStore(async (db) => {
     const rows = await db<{ count: number }[]>`
-      select count(*)::int as count from notifications
+      select count(*)::int as count from coach_notifications
       where auth0_id = ${auth0Id} and read = false;
     `
     return rows?.[0]?.count ?? 0

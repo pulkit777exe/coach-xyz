@@ -31,12 +31,11 @@ depth, seam, adapter, leverage, locality).
 - **scoring** — the engine module owning criterion + weighted-composite form scoring (`engine/core/scoring.py`).
 - **biomechanics** — the engine module owning nearest-track metric attach + injury-risk delegation (`engine/core/biomechanics.py`).
 - **storage backend** — the engine seam with Local/S3 adapters behind capability methods (`engine/core/storage.py`).
-- **crud list** — the shared web hook owning the load → create → setStatus → remove loop (`web-next/lib/useOrgCrudList.ts`).
-- **route kernel (engine)** — shared JSON-route preambles in `engine/main.py` + `engine/core/errors.py` (content guard, body parse, job lookup, summary check, Gemini map, timestamp refs).
+- **analysis summary read model** — the deep web module normalizing `summary_json` into a typed semantic view for analysis surfaces (`web-next/lib/analysisSummary.ts`); `analysisDisplay.ts` remains formatting-only.- **route kernel (engine)** — shared JSON-route preambles in `engine/main.py` + `engine/core/errors.py` (content guard, body parse, job lookup, summary check, Gemini map, timestamp refs).
 - **curation policy** — pure findings/clips rules in `server/src/lib/findingsPolicy.ts` + `clipsPolicy.ts`, split from the persistence seam (single-transaction `createClip`).
 - **notifications split** — store (`notificationsStore.ts`) vs fan-out (`notificationsEvents.ts`); the worker calls `notifyAnalysisOutcome()` directly and SSE listens on an in-process EventEmitter.
 - **profile data** — `web-next/lib/useStudentProfileData.ts` owning StudentProfile's server-data states + loaders.
 - **month navigator** — `web-next/lib/useMonthNavigator.ts` owning the calendar loop (AI-report polling crosses the shared `jobPolling` core).
-- **pack tables** — validator + stats vocabularies derived from `sports/*.json` via `sport_outcomes`/`sport_stat_keys` (`engine/core/sport_config.py`); neutral outcomes live in the packs.
+- **sport pack** — per-sport JSON config under `engine/sports/`, loaded by `engine/core/sports.py` (action signal, event/result vocabularies, criteria ranges, camera gates, phases, key metrics, fallback policy).
 - **org kernel** — validators, forbid, and audit binder in `server/src/lib/orgRoute.ts` (guard topology untouched).
 - **conversation merge** — one Postgres home for both chat surfaces (`server/src/lib/chatMessages.ts`); the old Redis `conversation.ts` is deleted.

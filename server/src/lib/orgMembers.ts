@@ -1,6 +1,6 @@
 import { SQL } from 'bun'
 
-import { withHistoryStoreOrThrow as withHistoryStore } from './historyStore'
+import { withHistoryStoreOrThrow } from './historyStore'
 
 export const ORG_MEMBER_ROLES = ['owner', 'head_coach', 'junior_coach', 'player'] as const
 export type OrgMemberRole = (typeof ORG_MEMBER_ROLES)[number]
@@ -72,7 +72,7 @@ const hydrateMember = (row: MemberRow): OrgMember => ({
 })
 
 export const ensureOrgOwner = async (auth0Id: string): Promise<void> => {
-  await withHistoryStore(async (db) => {
+  await withHistoryStoreOrThrow(async (db) => {
     await db`
       insert into org_members (org_auth0_id, member_auth0_id, member_email, role, status)
       select ${auth0Id}, ${auth0Id}, u.email, 'owner', 'active'
@@ -99,32 +99,30 @@ const loadMemberById = async (
 }
 
 export const listOrgMembers = async (orgAuth0Id: string): Promise<OrgMember[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      await db`
-      insert into org_members (org_auth0_id, member_auth0_id, member_email, role, status)
-      select ${orgAuth0Id}, ${orgAuth0Id}, u.email, 'owner', 'active'
-      from (select 1) src
-      left join users u on u.auth0_id = ${orgAuth0Id}
-      on conflict (org_auth0_id, member_auth0_id) do nothing;
-    `
-      const rows = await db<MemberRow[]>`
-      select ${db.unsafe(MEMBER_SELECT_COLUMNS)}
-      from org_members m
-      left join users u on u.auth0_id = m.member_auth0_id
-      where m.org_auth0_id = ${orgAuth0Id}
-      order by
-        case m.role
-          when 'owner' then 0
-          when 'head_coach' then 1
-          when 'junior_coach' then 2
-          else 3
-        end,
-        coalesce(u.name, m.member_email) asc nulls last;
-    `
-      return (rows ?? []).map(hydrateMember)
-    })) ?? []
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    await db`
+    insert into org_members (org_auth0_id, member_auth0_id, member_email, role, status)
+    select ${orgAuth0Id}, ${orgAuth0Id}, u.email, 'owner', 'active'
+    from (select 1) src
+    left join users u on u.auth0_id = ${orgAuth0Id}
+    on conflict (org_auth0_id, member_auth0_id) do nothing;
+  `
+    const rows = await db<MemberRow[]>`
+    select ${db.unsafe(MEMBER_SELECT_COLUMNS)}
+    from org_members m
+    left join users u on u.auth0_id = m.member_auth0_id
+    where m.org_auth0_id = ${orgAuth0Id}
+    order by
+      case m.role
+        when 'owner' then 0
+        when 'head_coach' then 1
+        when 'junior_coach' then 2
+        else 3
+      end,
+      coalesce(u.name, m.member_email) asc nulls last;
+  `
+    return (rows ?? []).map(hydrateMember)
+  })
 }
 
 export type OrgMembership = {
@@ -134,43 +132,39 @@ export type OrgMembership = {
 }
 
 export const listMembershipsForUser = async (memberAuth0Id: string): Promise<OrgMembership[]> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      await db`
-      insert into org_members (org_auth0_id, member_auth0_id, member_email, role, status)
-      select ${memberAuth0Id}, ${memberAuth0Id}, u.email, 'owner', 'active'
-      from users u where u.auth0_id = ${memberAuth0Id}
-      on conflict (org_auth0_id, member_auth0_id) do nothing;
-    `
-      const rows = await db<OrgMembership[]>`
-      select
-        m.org_auth0_id,
-        m.role,
-        coalesce(u.name, u.nickname, m.member_email, m.org_auth0_id) as display_name
-      from org_members m
-      left join users u on u.auth0_id = m.org_auth0_id
-      where m.member_auth0_id = ${memberAuth0Id}
-        and m.status = 'active'
-      order by
-        case m.role when 'owner' then 0 else 1 end,
-        m.created_at asc;
-    `
-      return (rows ?? [])
-        .map((row) => {
-          const role = canonicalizeOrgRole(row.role)
-          return role ? { ...row, role } : null
-        })
-        .filter((row): row is OrgMembership => row !== null)
-    })) ?? []
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    await db`
+    insert into org_members (org_auth0_id, member_auth0_id, member_email, role, status)
+    select ${memberAuth0Id}, ${memberAuth0Id}, u.email, 'owner', 'active'
+    from users u where u.auth0_id = ${memberAuth0Id}
+    on conflict (org_auth0_id, member_auth0_id) do nothing;
+  `
+    const rows = await db<OrgMembership[]>`
+    select
+      m.org_auth0_id,
+      m.role,
+      coalesce(u.name, u.nickname, m.member_email, m.org_auth0_id) as display_name
+    from org_members m
+    left join users u on u.auth0_id = m.org_auth0_id
+    where m.member_auth0_id = ${memberAuth0Id}
+      and m.status = 'active'
+    order by
+      case m.role when 'owner' then 0 else 1 end,
+      m.created_at asc;
+  `
+    return (rows ?? [])
+      .map((row) => {
+        const role = canonicalizeOrgRole(row.role)
+        return role ? { ...row, role } : null
+      })
+      .filter((row): row is OrgMembership => row !== null)
+  })
 }
 
 export const getOrgMember = async (orgAuth0Id: string, id: string): Promise<OrgMember | null> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      return loadMemberById(db, orgAuth0Id, id)
-    })) ?? null
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    return loadMemberById(db, orgAuth0Id, id)
+  })
 }
 
 export const getMemberRole = async (
@@ -191,37 +185,36 @@ export const getMemberAccess = async (
   memberAuth0Id: string,
 ): Promise<MemberAccess | null> => {
   if (memberAuth0Id === orgAuth0Id) return { role: 'owner', grants: [] }
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<{ role: string; grants: unknown }[]>`
-      select role, coalesce(grants, '{}') as grants from org_members
-      where org_auth0_id = ${orgAuth0Id}
-        and member_auth0_id = ${memberAuth0Id}
-        and status = 'active'
-      limit 1;
-    `
-      const row = rows?.[0]
-      if (!row) return null
-      const role = canonicalizeOrgRole(row.role)
-      if (!role) return null
-      return {
-        role,
-        grants: Array.isArray(row.grants)
-          ? row.grants.filter((g): g is string => typeof g === 'string')
-          : [],
-      }
-    })) ?? null
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ role: string; grants: unknown }[]>`
+    select role, coalesce(grants, '{}') as grants from org_members
+    where org_auth0_id = ${orgAuth0Id}
+      and member_auth0_id = ${memberAuth0Id}
+      and status = 'active'
+    limit 1;
+  `
+    const row = rows?.[0]
+    if (!row) return null
+    const role = canonicalizeOrgRole(row.role)
+    if (!role) return null
+    return {
+      role,
+      grants: Array.isArray(row.grants)
+        ? row.grants.filter((g): g is string => typeof g === 'string')
+        : [],
+    }
+  })
 }
 
 export const inviteOrgMember = async (
   orgAuth0Id: string,
   inviterAuth0Id: string,
   input: { email: string; role: OrgMemberInviteRole },
+  dbOrTx?: unknown,
 ): Promise<OrgMember | null> => {
   const email = input.email.trim().toLowerCase()
   if (!email) return null
-  return withHistoryStore(async (db) => {
+  const run = async (db: any) => {
     const account = await db<{ auth0_id: string }[]>`
       select auth0_id from users where lower(email) = ${email} limit 1;
     `
@@ -257,7 +250,9 @@ export const inviteOrgMember = async (
     `
     if (!created?.[0]) return null
     return loadMemberById(db, orgAuth0Id, created[0].id)
-  })
+  }
+  if (dbOrTx) return run(dbOrTx as any)
+  return withHistoryStoreOrThrow(run)
 }
 
 export const setOrgMemberRole = async (
@@ -265,7 +260,7 @@ export const setOrgMemberRole = async (
   memberId: string,
   role: OrgMemberRole,
 ): Promise<OrgMember | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const target = await db<{ role: string }[]>`
       select role from org_members
       where org_auth0_id = ${orgAuth0Id} and id = ${memberId}
@@ -296,7 +291,7 @@ export const setOrgMemberGrants = async (
   grants: readonly string[],
 ): Promise<OrgMember | null> => {
   const unique = [...new Set(grants)]
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<{ id: string }[]>`
       update org_members set grants = ${unique}::text[], updated_at = now()
       where org_auth0_id = ${orgAuth0Id} and id = ${memberId}
@@ -308,14 +303,12 @@ export const setOrgMemberGrants = async (
 }
 
 export const removeOrgMember = async (orgAuth0Id: string, memberId: string): Promise<boolean> => {
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<{ id: string }[]>`
-      delete from org_members
-      where org_auth0_id = ${orgAuth0Id} and id = ${memberId}
-      returning id;
-    `
-      return Boolean(rows?.[0])
-    })) ?? false
-  )
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ id: string }[]>`
+    delete from org_members
+    where org_auth0_id = ${orgAuth0Id} and id = ${memberId}
+    returning id;
+  `
+    return Boolean(rows?.[0])
+  })
 }

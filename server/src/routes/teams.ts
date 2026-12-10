@@ -12,23 +12,25 @@ import {
   renameTeam,
 } from '../lib/teams'
 import { orgRoleGuard, serviceGuard } from '../lib/serviceGuard'
-import { ORG_MEMBER_ROLES } from '../lib/orgMembers'
-import { UUID_RE, auditOrg, forbidOrg } from '../lib/orgRoute'
-import { type Permission } from '../lib/permissions'
-import { resolveCaller, type Caller } from '../lib/caller'
+import { getMemberAccess, ORG_MEMBER_ROLES } from '../lib/orgMembers'
+import { getStudent } from '../lib/orgData'
+import { UUID_RE, auditOrg, authorizeOrg } from '../lib/orgRoute'
+import { resolveCaller } from '../lib/caller'
 
 /** Guard: membership + permission + (for team-scoped routes) team scope. */
 const guard = async (
   orgAuth0Id: string,
   request: Request,
   set: { status?: number | string },
-  permission: Permission,
+  permission: Parameters<typeof authorizeOrg>[2],
   teamId?: string,
-): Promise<{ caller: Caller } | ReturnType<typeof buildError>> => {
-  const caller = await resolveCaller(orgAuth0Id, request)
-  const decision = caller.decide(permission, { teamId: teamId ?? null })
-  if (!decision.allow) return forbidOrg(set)
-  return { caller }
+) => {
+  const auth = await authorizeOrg(request, orgAuth0Id, permission, { teamId: teamId ?? null })
+  if (!auth.ok) {
+    set.status = auth.status
+    return auth.body
+  }
+  return { caller: auth.caller }
 }
 
 // Team management routes. orgRoleGuard keeps every route member-scoped;
@@ -43,8 +45,12 @@ export default new Elysia()
         if (!auth0Id) {
           return badRequest(set, 'Missing auth0Id parameter')
         }
-        const caller = await resolveCaller(auth0Id, request)
-        if (!caller.can('team.read')) return forbidOrg(set)
+        const auth = await authorizeOrg(request, auth0Id, 'team.read')
+        if (!auth.ok) {
+          set.status = auth.status
+          return auth.body
+        }
+        const caller = auth.caller
         const all = await listTeams(auth0Id)
         if (caller.role === 'owner') {
           set.status = 200
@@ -185,6 +191,24 @@ export default new Elysia()
         if (role !== undefined && role !== 'coach' && role !== 'player') {
           return badRequest(set, 'role must be coach or player')
         }
+        if (typeof student_id === 'string' && UUID_RE.test(student_id)) {
+          const student = await getStudent(auth0Id, student_id)
+          if (!student) {
+            set.status = 404
+            return buildError('NOT_FOUND', 'Student not found in this organization', false)
+          }
+        }
+        if (typeof member_auth0_id === 'string' && member_auth0_id.trim()) {
+          const memberId = member_auth0_id.trim()
+          if (memberId !== auth0Id) {
+            // member_auth0_id is an Auth0 subject, not an org_members row UUID.
+            const orgMember = await getMemberAccess(auth0Id, memberId)
+            if (!orgMember) {
+              set.status = 404
+              return buildError('NOT_FOUND', 'Org member not found', false)
+            }
+          }
+        }
         const member = await addTeamMember(teamId, {
           memberAuth0Id: typeof member_auth0_id === 'string' ? member_auth0_id : null,
           studentId: typeof student_id === 'string' ? student_id : null,
@@ -215,6 +239,11 @@ export default new Elysia()
           }
           const g = await guard(auth0Id, request, set, 'team.manage_members', teamId)
           if (!('caller' in g)) return g
+          const team = await getTeam(auth0Id, teamId)
+          if (!team) {
+            set.status = 404
+            return buildError('NOT_FOUND', 'Team not found', false)
+          }
           const removed = await removeTeamMember(teamId, membershipId)
           if (!removed) {
             set.status = 404

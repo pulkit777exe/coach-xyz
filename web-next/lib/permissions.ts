@@ -22,6 +22,8 @@ export const PERMISSIONS = [
   'team.read',
   'analysis.create',
   'analysis.read',
+  'analysis.manage',
+  'analysis.delete',
   'player.read',
   'player.manage',
   'report.read',
@@ -47,6 +49,8 @@ const HEAD_COACH_PERMISSIONS: readonly Permission[] = [
   'team.read',
   'analysis.create',
   'analysis.read',
+  'analysis.manage',
+  'analysis.delete',
   'player.read',
   'player.manage',
   'report.read',
@@ -130,13 +134,15 @@ export const AUTH_USER_ALLOWED_MEMBER_ROLES: readonly OrgMemberRole[] = [
 export type AnalysisDetailCapabilities = {
   canShareTokens: boolean
   canLinkToStudent: boolean
+  canManageAnalysis: boolean
+  canDeleteAnalysis: boolean
 }
 
 /**
  * UI capability decision for the org-owned analysis detail action bar. Sharing
  * reuses the report/share floor; linking an analysis to a student is roster
- * management. Deletion is intentionally absent because its server decision is
- * resource-ownership/identity-based rather than a role-management capability.
+ * management. Analysis mutations use dedicated analysis capabilities (A2):
+ * manage covers cancel/rename/reanalyze; delete is a separate destructive capability.
  */
 export function analysisDetailCapabilities(
   role: OrgMemberRole | null | undefined,
@@ -144,6 +150,8 @@ export function analysisDetailCapabilities(
   return {
     canShareTokens: role != null && REPORT_SEND_ROLES.includes(role),
     canLinkToStudent: hasPermission(role, 'player.manage'),
+    canManageAnalysis: hasPermission(role, 'analysis.manage'),
+    canDeleteAnalysis: hasPermission(role, 'analysis.delete'),
   }
 }
 

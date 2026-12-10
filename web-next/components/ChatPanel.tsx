@@ -13,7 +13,7 @@ import { ChatMessageBubble } from './ChatMessage'
 import { ChatInput } from './ChatInput'
 import { ChatTyping } from './ChatTyping'
 import { QuickActions } from './QuickActions'
-import { getConversation } from '@/lib/chat'
+import { clearConversation, getConversation } from '@/lib/chat'
 import type { JobStatus } from '@/types'
 
 const STREAMING_MESSAGE_AT = Math.floor(Date.now() / 1000)
@@ -28,6 +28,9 @@ interface ChatPanelProps {
 export default function ChatPanel({ jobId, jobStatus, onSeekTo }: ChatPanelProps) {
   const [isTyping, setIsTyping] = useState(false)
   const [streamingText, setStreamingText] = useState('')
+  const [isClearing, setIsClearing] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
   const {
     messages,
     setMessages,
@@ -35,12 +38,22 @@ export default function ChatPanel({ jobId, jobStatus, onSeekTo }: ChatPanelProps
     hasError: historyError,
     messagesEndRef,
   } = useChatThread({
-    scopeKey: jobId,
+    scopeKey: `${jobId}:${reloadKey}`,
     load: () => getConversation(jobId).then((res) => res.messages),
     onError: (err) => console.error('Failed to load chat history:', err),
     scrollKey: `${isTyping}:${streamingText}`,
   })
   const abortRef = useRef<AbortController | null>(null)
+
+  // Reset clear-confirmation when the chat target changes. Render-phase
+  // adjustment (React docs' "adjusting state when props change") instead of a
+  // synchronous setState inside an effect; no behaviour change, no cascading
+  // render, and no one-paint window where a stale confirmation shows.
+  const [prevJobId, setPrevJobId] = useState(jobId)
+  if (prevJobId !== jobId) {
+    setPrevJobId(jobId)
+    setConfirmClear(false)
+  }
 
   useEffect(() => {
     return () => {
@@ -112,6 +125,29 @@ export default function ChatPanel({ jobId, jobStatus, onSeekTo }: ChatPanelProps
     [handleSend],
   )
 
+  const handleClear = useCallback(async () => {
+    if (isClearing || isTyping || messages.length === 0) return
+    if (!confirmClear) {
+      setConfirmClear(true)
+      return
+    }
+    abortRef.current?.abort()
+    setIsClearing(true)
+    setConfirmClear(false)
+    try {
+      await clearConversation(jobId)
+      setMessages([])
+      setStreamingText('')
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        makeErrorMessage('Failed to clear conversation. Please try again.'),
+      ])
+    } finally {
+      setIsClearing(false)
+    }
+  }, [confirmClear, isClearing, isTyping, jobId, messages.length, setMessages])
+
   const sport = jobStatus?.summary?.sport as string | undefined
 
   const sportEmoji = useMemo(() => {
@@ -123,16 +159,51 @@ export default function ChatPanel({ jobId, jobStatus, onSeekTo }: ChatPanelProps
       {/* Header */}
       <div className="flex items-center gap-3 border-b border-border px-4 py-3">
         <span className="text-xl">{sportEmoji}</span>
-        <div>
+        <div className="min-w-0 flex-1">
           <h3 className="text-body font-semibold text-foreground">AI Coach Chat</h3>
           <p className="text-meta text-muted-foreground">
             Ask questions about your {sport || 'form'} analysis
           </p>
         </div>
+        {confirmClear ? (
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={isClearing || isTyping}
+              className="rounded-[6px] border border-destructive/40 px-2.5 py-1.5 text-meta text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-disabled"
+            >
+              {isClearing ? 'Clearing…' : 'Confirm clear'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmClear(false)}
+              disabled={isClearing}
+              className="rounded-[6px] border border-border px-2.5 py-1.5 text-meta text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-disabled"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleClear}
+            disabled={isClearing || isTyping || isLoadingHistory || messages.length === 0}
+            className="shrink-0 rounded-[6px] border border-border px-2.5 py-1.5 text-meta text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-disabled"
+          >
+            Clear
+          </button>
+        )}
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+      <div
+        className="flex-1 overflow-y-auto px-4 py-4 space-y-4"
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-label="Chat messages"
+      >
         {isLoadingHistory && (
           <div className="flex items-center justify-center py-8 text-meta text-muted-foreground">
             Loading chat history...
@@ -141,7 +212,14 @@ export default function ChatPanel({ jobId, jobStatus, onSeekTo }: ChatPanelProps
 
         {historyError && (
           <div className="rounded-[6px] border border-destructive/20 bg-destructive/10 p-3 text-meta text-destructive">
-            Failed to load previous messages
+            <p>Failed to load previous messages.</p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="mt-2 text-meta font-medium underline underline-offset-2"
+            >
+              Retry
+            </button>
           </div>
         )}
 

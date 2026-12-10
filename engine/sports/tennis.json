@@ -4,7 +4,8 @@
   "action": {
     "signal": "wrist_speed",
     "min_gap_s": 1.2,
-    "floor": 4.0
+    "floor": 4.0,
+    "id": "tennis_stroke"
   },
   "event_types": [
     "serve",
@@ -47,7 +48,27 @@
       ],
       "weight": 0.3,
       "look_for": "arm extended out in front at contact",
-      "drill": "Hit at a target with a full extension, freeze at contact."
+      "drill": "Hit at a target with a full extension, freeze at contact.",
+      "criterion_id": "TN01",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side"
+      ],
+      "phase_scope": [
+        "forward_swing",
+        "contact"
+      ],
+      "implementation_note": "Single-window image-plane elbow angle; not a 3D contact-point reconstruction.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "balance",
@@ -63,7 +84,28 @@
       ],
       "weight": 0.25,
       "look_for": "balanced body, no falling away from the shot",
-      "drill": "Shadow swings and hold the finish for two seconds."
+      "drill": "Shadow swings and hold the finish for two seconds.",
+      "criterion_id": "TN02",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side",
+        "front"
+      ],
+      "phase_scope": [
+        "preparation",
+        "follow_through"
+      ],
+      "implementation_note": "Image-plane trunk lean, not whole-body balance or centre-of-mass displacement.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "legs",
@@ -79,7 +121,27 @@
       ],
       "weight": 0.25,
       "look_for": "knees loaded and driving into the ball",
-      "drill": "Split-step then load: ten forehands with a deliberate knee bend."
+      "drill": "Split-step then load: ten forehands with a deliberate knee bend.",
+      "criterion_id": "TN03",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side"
+      ],
+      "phase_scope": [
+        "preparation",
+        "forward_swing"
+      ],
+      "implementation_note": "Single-window image-plane knee angle, not a loading trajectory.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "contact_height",
@@ -95,7 +157,27 @@
       ],
       "weight": 0.2,
       "look_for": "contact at a comfortable height, arm not cramped",
-      "drill": "Ball-feed drills at varying heights."
+      "drill": "Ball-feed drills at varying heights.",
+      "criterion_id": "TN04",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side",
+        "front"
+      ],
+      "phase_scope": [
+        "contact"
+      ],
+      "implementation_note": "Image-plane shoulder angle as a proxy for contact height; the ball and racket are not tracked.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     }
   ],
   "key_metrics": [
@@ -143,5 +225,55 @@
     }
   ],
   "display_s": 2.5,
-  "coaching_note": "Judge the stroke: preparation, contact point, balance, finish."
+  "coaching_note": "Judge the stroke: preparation, contact point, balance, finish.",
+  "pack_version": "0.1.0",
+  "validation_status": "proposed",
+  "scope_note": "Product-only pack for the serve and groundstroke families. It is not part of the research protocol and has no paper-derived criteria; criterion IDs are engine-local. Ranges are provisional product heuristics, not validated coaching standards.",
+  "phases": [
+    {
+      "id": "preparation",
+      "label": "Preparation",
+      "definition": "Split-step, grip and body turn before the stroke."
+    },
+    {
+      "id": "backswing",
+      "label": "Backswing",
+      "definition": "Racket and arm travel behind the contact point."
+    },
+    {
+      "id": "forward_swing",
+      "label": "Forward swing",
+      "definition": "Racket accelerates toward the ball."
+    },
+    {
+      "id": "contact",
+      "label": "Contact",
+      "definition": "Racket meets the ball."
+    },
+    {
+      "id": "follow_through",
+      "label": "Follow-through",
+      "definition": "Racket finishes across the body."
+    },
+    {
+      "id": "recovery",
+      "label": "Recovery",
+      "definition": "Balance is regained for the next shot."
+    }
+  ],
+  "objects": [],
+  "paper_criteria": [],
+  "aggregation": "disabled_until_validated",
+  "fallback": {
+    "permitted": [
+      "valid measured criteria",
+      "candidate intervals",
+      "deterministic rule outputs labelled as candidates"
+    ],
+    "restricted_states": [
+      "confirmed events",
+      "qualitative VLM observations"
+    ],
+    "note": "degraded mode reports only what pose measurements support; motion peaks stay candidates and no VLM qualitative interpretation is produced"
+  }
 }

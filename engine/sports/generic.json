@@ -4,7 +4,8 @@
   "action": {
     "signal": "wrist_speed",
     "min_gap_s": 1.5,
-    "floor": 4.0
+    "floor": 4.0,
+    "id": "generic_action"
   },
   "event_types": [
     "action"
@@ -35,7 +36,28 @@
       ],
       "weight": 0.4,
       "look_for": "controlled posture through the action, no falling away",
-      "drill": "Slow repetitions, holding the finish for two seconds."
+      "drill": "Slow repetitions, holding the finish for two seconds.",
+      "criterion_id": "GN01",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side",
+        "front"
+      ],
+      "phase_scope": [
+        "preparation",
+        "execution"
+      ],
+      "implementation_note": "Image-plane trunk lean, not whole-body balance or centre-of-mass displacement.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "extension",
@@ -51,7 +73,26 @@
       ],
       "weight": 0.35,
       "look_for": "the working arm extends through the action",
-      "drill": "Shadow reps: freeze at full extension and check the arm line."
+      "drill": "Shadow reps: freeze at full extension and check the arm line.",
+      "criterion_id": "GN02",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side"
+      ],
+      "phase_scope": [
+        "execution"
+      ],
+      "implementation_note": "Single-window image-plane elbow angle; any implement is not tracked.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "base",
@@ -67,7 +108,27 @@
       ],
       "weight": 0.25,
       "look_for": "stable base with the knees loading and driving",
-      "drill": "Load-and-drive repetitions with a deliberate knee bend."
+      "drill": "Load-and-drive repetitions with a deliberate knee bend.",
+      "criterion_id": "GN03",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side"
+      ],
+      "phase_scope": [
+        "preparation",
+        "execution"
+      ],
+      "implementation_note": "Single-window image-plane knee angle, not a loading trajectory.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     }
   ],
   "key_metrics": [
@@ -98,5 +159,45 @@
     }
   ],
   "display_s": 2.5,
-  "coaching_note": "Describe the athletic action shown and judge technique conservatively."
+  "coaching_note": "Describe the athletic action shown and judge technique conservatively.",
+  "pack_version": "0.1.0",
+  "validation_status": "proposed",
+  "scope_note": "Product-only fallback pack for actions without a dedicated sport pack. It is not part of the research protocol and has no paper-derived criteria; criterion IDs are engine-local. Ranges are provisional product heuristics, not validated coaching standards.",
+  "phases": [
+    {
+      "id": "preparation",
+      "label": "Preparation",
+      "definition": "The athlete sets up before the action."
+    },
+    {
+      "id": "execution",
+      "label": "Execution",
+      "definition": "The main action is performed."
+    },
+    {
+      "id": "follow_through",
+      "label": "Follow-through",
+      "definition": "The action is completed."
+    },
+    {
+      "id": "recovery",
+      "label": "Recovery",
+      "definition": "The athlete returns to a stable position."
+    }
+  ],
+  "objects": [],
+  "paper_criteria": [],
+  "aggregation": "disabled_until_validated",
+  "fallback": {
+    "permitted": [
+      "valid measured criteria",
+      "candidate intervals",
+      "deterministic rule outputs labelled as candidates"
+    ],
+    "restricted_states": [
+      "confirmed events",
+      "qualitative VLM observations"
+    ],
+    "note": "degraded mode reports only what pose measurements support; motion peaks stay candidates and no VLM qualitative interpretation is produced"
+  }
 }

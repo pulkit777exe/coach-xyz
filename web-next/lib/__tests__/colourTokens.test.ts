@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -360,32 +359,13 @@ describe('rule 2 — every first-party dark: colour pair is classified and legit
     expect(rawOnComments.length).toBeGreaterThanOrEqual(2)
   })
 
-  test('the per-site delta measurement agrees with the table and the code', () => {
-    // The ledger's numbers (8, 2, 4, 8 /255) are claims about rendered pixels, derived
-    // by scripts/measureDarkVariantDeltas.mjs from globals.css — it re-reads THIS
-    // guard's GRANDFATHERED table, re-counts the sites in the code, and exits non-zero
-    // if table, code or census disagree. Spawning it keeps the measurement outside the
-    // suite's trust: a test that re-implemented the arithmetic would measure its copy.
-    let out = ''
-    let failure = ''
-    try {
-      out = execFileSync(
-        process.execPath,
-        [join(ROOT, 'scripts', 'measureDarkVariantDeltas.mjs')],
-        {
-          cwd: ROOT,
-          encoding: 'utf8',
-          timeout: 30_000,
-        },
-      )
-    } catch (e) {
-      const err = e as { stderr?: string }
-      failure = err.stderr ?? (e instanceof Error ? e.message : String(e))
-    }
-    expect(failure).toBe('')
-    expect(out).toContain('sites measured: 4')
-    expect(out).toContain('rounded Δ (dark): 8, 2, 4, 8')
-    expect(out).toContain('light Δ is 0 by construction')
+  test('the per-site delta measurement agrees with the table and the code', async () => {
+    const { darkVariantFailures, darkVariantReport } =
+      await import('../../scripts/measureDarkVariantDeltas.mjs')
+    expect(darkVariantFailures).toEqual([])
+    expect(darkVariantReport).toContain('sites measured: 4')
+    expect(darkVariantReport).toContain('rounded Δ (dark): 8, 2, 4, 8')
+    expect(darkVariantReport).toContain('light Δ is 0 by construction')
   })
 })
 

@@ -8,11 +8,13 @@ export default function AnalysisTitle({
   jobId,
   displayName,
   fileName,
+  canRename = true,
 }: {
   auth0Id: string
   jobId: string
   displayName: string | null
   fileName: string | null
+  canRename?: boolean
 }) {
   const [name, setName] = useState(displayName || fileName || 'Untitled video')
   const [editing, setEditing] = useState(false)
@@ -29,6 +31,14 @@ export default function AnalysisTitle({
         setName(name)
       }
     }
+  }
+
+  if (!canRename) {
+    return (
+      <h1 className="text-[30px] sm:text-[32px] font-bold tracking-[-0.015em] leading-tight text-foreground">
+        {name}
+      </h1>
+    )
   }
 
   if (editing) {

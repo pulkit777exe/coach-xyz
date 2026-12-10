@@ -47,7 +47,12 @@ export type Caller = {
   canSeeTeam: (teamId: string) => boolean
 }
 
-export async function resolveCaller(orgAuth0Id: string, request: Request): Promise<Caller> {
+// Request-scoped memoization: the same Request may be authorized several times
+// (service/role guards + route handler). Cache the resolved Caller per
+// (request, org) so membership/team lookups run once.
+const callerCache = new WeakMap<Request, Map<string, Promise<Caller>>>()
+
+async function resolveCallerUncached(orgAuth0Id: string, request: Request): Promise<Caller> {
   const verified = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
   const access =
     !verified || !orgAuth0Id
@@ -86,4 +91,17 @@ export async function resolveCaller(orgAuth0Id: string, request: Request): Promi
     canAccessTeam: (teamId) => canAccessTeam(role, teamIds, teamId),
     canSeeTeam: (teamId) => canSeeTeam(role, teamIds, teamId),
   }
+}
+
+export async function resolveCaller(orgAuth0Id: string, request: Request): Promise<Caller> {
+  let byOrg = callerCache.get(request)
+  const cached = byOrg?.get(orgAuth0Id)
+  if (cached) return cached
+  const promise = resolveCallerUncached(orgAuth0Id, request)
+  if (!byOrg) {
+    byOrg = new Map()
+    callerCache.set(request, byOrg)
+  }
+  byOrg.set(orgAuth0Id, promise)
+  return promise
 }

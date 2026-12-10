@@ -44,4 +44,14 @@ describe('partitionAnalyses', () => {
   it('returns empty lists for empty input', () => {
     expect(partitionAnalyses([], 'stu-1')).toEqual({ linked: [], unlinked: [] })
   })
+
+  it('treats only null-student analyses as unlinked', () => {
+    const rows = [
+      analysis({ server_job_id: 'a', student_id: 'stu-2' }),
+      analysis({ server_job_id: 'b', student_id: 'stu-3' }),
+    ]
+    const { linked, unlinked } = partitionAnalyses(rows, 'stu-1')
+    expect(linked).toEqual([])
+    expect(unlinked).toEqual([])
+  })
 })

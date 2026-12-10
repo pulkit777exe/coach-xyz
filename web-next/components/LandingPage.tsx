@@ -49,24 +49,28 @@ const FEATURE_BLOCKS = [
     title: 'Ship video analysis faster, without losing control',
     bullets: ['Govern every analysis', 'Custom sport configs', 'Policy-aware sharing'],
     cta: 'Explore pipeline',
+    href: '/features',
   },
   {
     eyebrow: 'ONBOARDING',
     title: 'Drive adoption with frictionless upload',
     bullets: ['Drag & drop 500 MB', 'Auto player detection', 'Shareable Links'],
     cta: 'See upload flow',
+    href: '#analyze',
   },
   {
     eyebrow: 'ENTERPRISE',
     title: 'Build academy-ready workflows without the headache',
     bullets: ['Roster & attendance', 'Schedule & reports', 'Player hub'],
     cta: 'Discover org tools',
+    href: '/features',
   },
   {
     eyebrow: 'SCALE',
     title: 'Secure machine reviews at scale',
     bullets: ['Role-based access', 'Audit-ready exports', 'Private video URLs'],
     cta: 'View security',
+    href: '/privacy',
   },
 ]
 
@@ -188,15 +192,12 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
             >
               Start analyzing for free
             </Button>
-            <Button
-              variant="outline"
-              onClick={() =>
-                document.getElementById('analyze')?.scrollIntoView({ behavior: 'smooth' })
-              }
-              className="h-10 rounded-[6px] border-input bg-transparent px-6 text-body leading-5 font-medium text-link hover:bg-muted"
+            <Link
+              href="/contact"
+              className="inline-flex h-10 items-center rounded-[6px] border border-input bg-transparent px-6 text-body leading-5 font-medium text-link hover:bg-muted transition-colors"
             >
               Talk to an expert
-            </Button>
+            </Link>
           </div>
 
           {/* product mock — hairline bordered container */}
@@ -302,12 +303,12 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
               </div>
             </div>
             <div className="mt-6 flex justify-center">
-              <Button
-                onClick={open}
-                className="h-9 rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
+              <Link
+                href="/features"
+                className="inline-flex h-9 items-center rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover transition-colors"
               >
                 Explore pipeline
-              </Button>
+              </Link>
             </div>
           </div>
         </div>
@@ -375,13 +376,12 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
                     </li>
                   ))}
                 </ul>
-                <Button
-                  variant="outline"
-                  onClick={open}
-                  className="mt-5 h-9 rounded-[6px] border-input bg-transparent px-4 text-body leading-5 font-medium text-link hover:bg-muted"
+                <Link
+                  href={f.href}
+                  className="mt-5 inline-flex h-9 items-center gap-2 rounded-[6px] border border-input bg-transparent px-4 text-body leading-5 font-medium text-link hover:bg-muted transition-colors"
                 >
                   {f.cta} <ArrowRight className="size-3.5" />
-                </Button>
+                </Link>
               </div>
               <div className={`rounded-[8px] border p-3 ${hairline} ${band}`}>
                 <div
@@ -593,7 +593,10 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
               // the same defect class as the pointer-only rename affordance and the
               // unnamed dialog that previously shipped through here.
               aria-label="Upload a video to analyse"
-              onChange={(e) => pick(e.target.files?.[0])}
+              onChange={(e) => {
+                pick(e.target.files?.[0])
+                e.target.value = ''
+              }}
             />
             <div className="grid size-12 place-items-center rounded-full bg-primary text-primary-foreground">
               <Play className="size-5 translate-x-[1px]" />
@@ -788,20 +791,14 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
           >
             <div className="flex flex-wrap items-center gap-4 text-meta text-muted-foreground">
               <span>© {new Date().getFullYear()} CoachXYZ, Inc.</span>
-              <button
-                type="button"
-                className={`rounded-[6px] transition-colors duration-[var(--dur-fast)] hover:text-primary hover:underline ${focusRing}`}
-              >
-                Cookie settings
-              </button>
+              <span className="text-muted-foreground">Cookie settings</span>
             </div>
-            <button
-              type="button"
-              className={`inline-flex h-8 items-center gap-1.5 rounded-full border bg-background px-3 text-meta font-medium text-foreground transition-colors duration-150 hover:bg-muted dark:bg-transparent ${hairline} ${focusRing}`}
+            <span
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full border bg-background px-3 text-meta font-medium text-foreground dark:bg-transparent ${hairline}`}
             >
               <Globe className="size-3.5" aria-hidden />
               English
-            </button>
+            </span>
           </div>
         </div>
       </footer>

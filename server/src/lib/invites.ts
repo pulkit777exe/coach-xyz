@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
+import type { SQL } from 'bun'
 
-import { withHistoryStoreOrThrow as withHistoryStore } from './historyStore'
+import { withHistoryStoreOrThrow } from './historyStore'
 import { inviteOrgMember, type OrgMemberInviteRole } from './orgMembers'
 
 // ── Organization invitations (§7) ───────────────────────────────────────────
@@ -32,7 +33,7 @@ export const mintInvite = async (
   const email = input.email.trim().toLowerCase()
   if (!email) return null
   const token = randomBytes(32).toString('hex')
-  const created = await withHistoryStore(async (db) => {
+  const created = await withHistoryStoreOrThrow(async (db) => {
     const rows = await db<OrgInvite[]>`
       insert into org_invites (org_auth0_id, email, role, token_hash, created_by, expires_at)
       values (
@@ -54,7 +55,7 @@ export const mintInvite = async (
 
 export const listInvites = async (orgAuth0Id: string): Promise<OrgInvite[]> => {
   return (
-    (await withHistoryStore(async (db) => {
+    (await withHistoryStoreOrThrow(async (db) => {
       const rows = await db<OrgInvite[]>`
       select id, org_auth0_id, email, role, created_by, expires_at,
         accepted_at, revoked_at, created_at
@@ -69,7 +70,7 @@ export const listInvites = async (orgAuth0Id: string): Promise<OrgInvite[]> => {
 
 export const revokeInvite = async (orgAuth0Id: string, inviteId: string): Promise<boolean> => {
   return (
-    (await withHistoryStore(async (db) => {
+    (await withHistoryStoreOrThrow(async (db) => {
       const rows = await db<{ id: string }[]>`
       update org_invites set revoked_at = now()
       where org_auth0_id = ${orgAuth0Id}
@@ -86,10 +87,18 @@ export const revokeInvite = async (orgAuth0Id: string, inviteId: string): Promis
 export type AcceptInviteResult =
   { ok: true; orgAuth0Id: string; role: OrgMemberInviteRole } | { ok: false; error: string }
 
+class InviteLinkError extends Error {
+  constructor() {
+    super('invite_link_failed')
+    this.name = 'InviteLinkError'
+  }
+}
+
 /**
  * Redeem an invite token for the verified caller. Single-use: the row is
- * marked accepted before linking, and expired/revoked/consumed tokens are
- * rejected without revealing which (uniform "invalid or expired").
+ * marked accepted and the member link is created in the same transaction so a
+ * link failure rolls the token back (it is not consumed without membership).
+ * Expired/revoked/consumed tokens are rejected uniformly.
  */
 export const acceptInvite = async (
   token: string,
@@ -97,9 +106,10 @@ export const acceptInvite = async (
 ): Promise<AcceptInviteResult> => {
   if (!token || typeof token !== 'string')
     return { ok: false, error: 'Invalid or expired invitation' }
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<OrgInvite[]>`
+  try {
+    return await withHistoryStoreOrThrow(async (db) =>
+      db.begin(async (tx) => {
+        const rows = await tx<OrgInvite[]>`
       update org_invites set accepted_at = now()
       where token_hash = ${hashToken(token)}
         and accepted_at is null
@@ -107,18 +117,33 @@ export const acceptInvite = async (
         and expires_at > now()
       returning org_auth0_id, email, role, created_by;
     `
-      const invite = rows?.[0]
-      if (!invite) return { ok: false, error: 'Invalid or expired invitation' }
-      // Link the caller's account (matches by users.email like direct invites).
-      await inviteOrgMember(invite.org_auth0_id, invite.created_by ?? callerAuth0Id, {
-        email: invite.email,
-        role: invite.role as OrgMemberInviteRole,
-      })
-      return {
-        ok: true,
-        orgAuth0Id: invite.org_auth0_id,
-        role: invite.role as OrgMemberInviteRole,
-      }
-    })) ?? { ok: false, error: 'Invitation service unavailable' }
-  )
+        const invite = rows?.[0]
+        if (!invite) return { ok: false as const, error: 'Invalid or expired invitation' }
+        // Link the caller's account (matches by users.email like direct invites).
+        const linked = await inviteOrgMember(
+          invite.org_auth0_id,
+          invite.created_by ?? callerAuth0Id,
+          {
+            email: invite.email,
+            role: invite.role as OrgMemberInviteRole,
+          },
+          tx as unknown as SQL,
+        )
+        if (!linked) {
+          // Force rollback so the invite token is not consumed.
+          throw new InviteLinkError()
+        }
+        return {
+          ok: true as const,
+          orgAuth0Id: invite.org_auth0_id,
+          role: invite.role as OrgMemberInviteRole,
+        }
+      }),
+    )
+  } catch (error) {
+    if (error instanceof InviteLinkError) {
+      return { ok: false, error: 'Invitation could not be accepted' }
+    }
+    return { ok: false, error: 'Invitation service unavailable' }
+  }
 }

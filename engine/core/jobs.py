@@ -74,6 +74,7 @@ def create(job_id: str, params: dict, callback_url: str = "") -> dict:
     existing = get(job_id)
     if existing:
         return existing
+    callback_url = events.safe_callback_url(callback_url)
     db.run(
         "INSERT INTO jobs(id, state, params, callback_url, created_at) VALUES (?,?,?,?,?)",
         (job_id, "queued", db.dumps(params), callback_url, time.time()),

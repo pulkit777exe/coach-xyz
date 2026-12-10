@@ -17,9 +17,15 @@ import { checkAnalysisLimit, getIP } from './ratelimit'
 import { resolveJobCaller } from './jobAccess'
 import { verifyAttributionToken } from './attribution'
 import { readRequestMeta, type RequestMeta } from './requestMeta'
-import { enqueueAnalysis, type AnalysisPayload } from './queue'
+import { enqueueAnalysis, type AnalysisPayload } from './workerLifecycle'
 import { persistAnalysisStart } from './analyses'
-import { checkOrgDailyQuota, getOrgTier, recordUsage, type OrgTier } from './analysisPolicy'
+import {
+  checkOrgDailyQuota,
+  getOrgTier,
+  getRecentReanalysisJobId,
+  recordUsage,
+  type OrgTier,
+} from './analysisPolicy'
 import { listMembershipsForUser } from './orgMembers'
 
 // ── Entry, seams, outcome ───────────────────────────────────────────────────
@@ -58,6 +64,9 @@ export type AdmissionPersistRecord = RequestMeta & {
   auth0Id?: string | null
   requestedBy?: string | null
   studentId?: string | null
+  videoKey?: string | null
+  reanalyzedFromJobId?: string | null
+  analysisKind?: 'standard' | 'reanalyze'
 }
 
 export type AdmissionStore = {
@@ -66,6 +75,8 @@ export type AdmissionStore = {
   tier(orgAuth0Id: string): Promise<OrgTier>
   persistStart(record: AdmissionPersistRecord): Promise<void>
   recordUsage(orgAuth0Id: string, kind: string): Promise<void>
+  /** Cooldown lookup for reanalysis (source job id -> recent reanalysis job id). */
+  recentReanalysis?: (sourceJobId: string) => Promise<string | null>
 }
 
 export type AdmissionQueue = {
@@ -96,6 +107,7 @@ const liveSeams: AdmissionSeams = {
     tier: getOrgTier,
     persistStart: persistAnalysisStart,
     recordUsage,
+    recentReanalysis: getRecentReanalysisJobId,
   },
 }
 
@@ -107,6 +119,117 @@ type AnalyzeBody = {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i
+
+export type ReanalysisAdmission = {
+  request: Request
+  source: {
+    jobId: string
+    auth0Id: string
+    requestedBy: string | null
+    sessionToken: string | null
+    playerIndex: number | null
+    model: string
+    studentId: string | null
+    videoKey: string
+  }
+}
+
+type CommitPlan = {
+  request: Request
+  sessionToken: string | null
+  playerIndex: number | null
+  videoKey: string | null
+  angle: string | null
+  model: string
+  persistAuth0Id: string | null
+  requestedBy: string | null
+  studentId: string | null
+  ownerIds: string[]
+  /** Base priority before tier bonus (5 = normal attributed, 10 = roster/reanalysis). */
+  priorityBase: number
+  /**
+   * Org used for quota + tier + usage. When `resolveOrgFromMemberships` is true,
+   * this is the owner identity whose primary membership is resolved first.
+   */
+  orgOwner: string | null
+  resolveOrgFromMemberships: boolean
+  usageKind: string
+  reanalyzedFromJobId?: string | null
+  analysisKind?: 'standard' | 'reanalyze'
+}
+
+const quotaDenied = (retryAfterSec: number): RejectedAnalysis => ({
+  ok: false,
+  status: 429,
+  body: {
+    ...buildError(
+      'RATE_LIMITED',
+      'Organization daily analysis limit reached. Try again tomorrow.',
+      true,
+    ),
+    retry_after: retryAfterSec,
+  },
+})
+
+const resolveOrgAuth0Id = async (seams: AdmissionSeams, owner: string): Promise<string> => {
+  const memberships = await seams.store.memberships(owner).catch(() => [])
+  return memberships[0]?.org_auth0_id ?? owner
+}
+
+const commitAdmission = async (
+  plan: CommitPlan,
+  seams: AdmissionSeams,
+): Promise<AdmissionResult> => {
+  const requestMeta = readRequestMeta(plan.request)
+  const serverJobId = crypto.randomUUID()
+  const engineJobId = crypto.randomUUID()
+
+  let priority = 0
+  let orgAuth0Id: string | null = null
+  if (plan.orgOwner) {
+    orgAuth0Id = plan.resolveOrgFromMemberships
+      ? await resolveOrgAuth0Id(seams, plan.orgOwner)
+      : plan.orgOwner
+    const quota = await seams.store.quota(orgAuth0Id)
+    if (!quota.allowed) return quotaDenied(quota.retryAfterSec)
+    const tier = await seams.store.tier(orgAuth0Id).catch(() => 'free' as const)
+    priority = plan.priorityBase + (tier === 'elite' ? 10 : tier === 'pro' ? 5 : 0)
+  }
+
+  await seams.store.persistStart({
+    ...requestMeta,
+    serverJobId,
+    engineJobId,
+    sessionToken: plan.sessionToken,
+    playerIndex: plan.playerIndex,
+    model: plan.model,
+    auth0Id: plan.persistAuth0Id,
+    requestedBy: plan.requestedBy,
+    studentId: plan.studentId,
+    videoKey: plan.videoKey,
+    ...(plan.reanalyzedFromJobId !== undefined
+      ? { reanalyzedFromJobId: plan.reanalyzedFromJobId }
+      : {}),
+    ...(plan.analysisKind !== undefined ? { analysisKind: plan.analysisKind } : {}),
+  })
+
+  await seams.queue.enqueue({
+    server_job_id: serverJobId,
+    engine_job_id: engineJobId,
+    session_token: plan.sessionToken,
+    player_index: plan.playerIndex,
+    video_key: plan.videoKey,
+    angle: plan.angle,
+    priority,
+    owner_ids: plan.ownerIds,
+  })
+
+  if (orgAuth0Id) {
+    await seams.store.recordUsage(orgAuth0Id, plan.usageKind).catch(() => {})
+  }
+
+  return { ok: true, serverJobId }
+}
 
 /**
  * Admit one analysis job: rate-limit → validate → org quota → tier priority
@@ -140,8 +263,6 @@ export async function admitAnalysis(
   }
 
   // ── Validate Request ───────────────────────────────────────────────────
-  const requestMeta = readRequestMeta(request)
-
   let body: AnalyzeBody
   const providedBody = entry.body ?? null
   if (providedBody) {
@@ -186,90 +307,144 @@ export async function admitAnalysis(
   }
 
   // ── Admit, persist, enqueue ────────────────────────────────────────────
-  const serverJobId = crypto.randomUUID()
-  const engineJobId = crypto.randomUUID()
-  const owner = verifyAttributionToken(request.headers.get('x-attribution'))
+  // Prefer signed attribution (browser-direct), fall back to service-verified
+  // identity so server-mediated calls bind ownership like other capability routes.
+  const owner =
+    verifyAttributionToken(request.headers.get('x-attribution')) ?? resolveJobCaller(request)
 
   // Per-org daily quota (§17): signed-in roster scope resolves on the owning
   // coach's org; otherwise the caller's primary org when attributed;
   // anonymous callers keep only the IP rate limit.
   const roster = entry.roster ?? null
-  let priority = 0
-  let orgAuth0Id: string | null = null
-  let ownerIds: string[] = []
-  let persistAuth0Id: string | null = owner
-  let requestedBy: string | null = null
-  let studentId: string | null = null
-  const quotaDenied = (retryAfterSec: number) => ({
-    ok: false as const,
-    status: 429 as const,
-    body: {
-      ...buildError(
+  if (roster) {
+    return commitAdmission(
+      {
+        request,
+        sessionToken,
+        playerIndex,
+        videoKey,
+        angle,
+        model: DEFAULT_MODEL,
+        persistAuth0Id: roster.coachAuth0Id,
+        requestedBy: roster.requestedBy,
+        studentId: roster.studentId,
+        ownerIds: [roster.coachAuth0Id, roster.requestedBy].filter(
+          (id, i, arr) => id && arr.indexOf(id) === i,
+        ),
+        priorityBase: 10,
+        orgOwner: roster.coachAuth0Id,
+        resolveOrgFromMemberships: false,
+        usageKind: 'analysis',
+      },
+      seams,
+    )
+  }
+
+  if (owner) {
+    return commitAdmission(
+      {
+        request,
+        sessionToken,
+        playerIndex,
+        videoKey,
+        angle,
+        model: DEFAULT_MODEL,
+        persistAuth0Id: owner,
+        requestedBy: null,
+        studentId: null,
+        ownerIds: [owner],
+        priorityBase: 5,
+        orgOwner: owner,
+        resolveOrgFromMemberships: true,
+        usageKind: 'analysis',
+      },
+      seams,
+    )
+  }
+
+  return commitAdmission(
+    {
+      request,
+      sessionToken,
+      playerIndex,
+      videoKey,
+      angle,
+      model: DEFAULT_MODEL,
+      persistAuth0Id: null,
+      requestedBy: null,
+      studentId: null,
+      ownerIds: [],
+      priorityBase: 0,
+      orgOwner: null,
+      resolveOrgFromMemberships: false,
+      usageKind: 'analysis',
+    },
+    seams,
+  )
+}
+
+/**
+ * Admit one reanalysis job for an existing completed analysis. Shares the
+ * same quota/tier/priority/owner-binding/persist/enqueue/usage internals as
+ * admitAnalysis, but uses a separate rate-limit bucket, enforces the
+ * per-source cooldown, and records the reanalysis lineage on the new row.
+ */
+export async function admitReanalysis(
+  entry: ReanalysisAdmission,
+  seams: AdmissionSeams = liveSeams,
+): Promise<AdmissionResult> {
+  const { request, source } = entry
+  const ip = getIP(request)
+  const callerId = resolveJobCaller(request) ?? ip
+  const { allowed, reset } = await seams.rate.check(`reanalyze:${callerId}`)
+  if (!allowed) {
+    const retryAfter = Math.max(1, Math.ceil((reset - Date.now()) / 1000))
+    return {
+      ok: false,
+      status: 429,
+      body: {
+        ...buildError('RATE_LIMITED', 'Reanalysis limit reached. Try again later.', true),
+        retry_after: retryAfter,
+      },
+    }
+  }
+
+  // Cooldown: one reanalysis per source job per 24 hours.
+  const recentReanalysis = seams.store.recentReanalysis ?? getRecentReanalysisJobId
+  const recent = await recentReanalysis(source.jobId)
+  if (recent) {
+    return {
+      ok: false,
+      status: 429,
+      body: buildError(
         'RATE_LIMITED',
-        'Organization daily analysis limit reached. Try again tomorrow.',
+        'This analysis was recently reanalyzed. Try again later.',
         true,
       ),
-      retry_after: retryAfterSec,
+    }
+  }
+
+  return commitAdmission(
+    {
+      request,
+      sessionToken: source.sessionToken,
+      playerIndex: source.playerIndex,
+      videoKey: source.videoKey,
+      angle: null,
+      model: source.model || DEFAULT_MODEL,
+      persistAuth0Id: source.auth0Id,
+      requestedBy: source.requestedBy,
+      studentId: source.studentId,
+      ownerIds: [source.auth0Id, source.requestedBy].filter(
+        (id, i, arr): id is string => Boolean(id) && arr.indexOf(id) === i,
+      ),
+      priorityBase: 10,
+      orgOwner: source.auth0Id,
+      resolveOrgFromMemberships: true,
+      usageKind: 'analysis_reanalyze',
+      reanalyzedFromJobId: source.jobId,
+      analysisKind: 'reanalyze',
     },
-  })
-  if (roster) {
-    orgAuth0Id = roster.coachAuth0Id
-    const quota = await seams.store.quota(orgAuth0Id)
-    if (!quota.allowed) {
-      return quotaDenied(quota.retryAfterSec)
-    }
-    // Fair queueing (§17): signed-in roster jobs outrank anonymous ones,
-    // paid tiers outrank free. FIFO within a priority (no starvation).
-    const tier = await seams.store.tier(orgAuth0Id).catch(() => 'free' as const)
-    priority = 10 + (tier === 'elite' ? 10 : tier === 'pro' ? 5 : 0)
-    ownerIds = [roster.coachAuth0Id, roster.requestedBy].filter(
-      (id, i, arr) => id && arr.indexOf(id) === i,
-    )
-    persistAuth0Id = roster.coachAuth0Id
-    requestedBy = roster.requestedBy
-    studentId = roster.studentId
-  } else if (owner) {
-    const memberships = await seams.store.memberships(owner).catch(() => [])
-    orgAuth0Id = memberships[0]?.org_auth0_id ?? owner
-    const quota = await seams.store.quota(orgAuth0Id)
-    if (!quota.allowed) {
-      return quotaDenied(quota.retryAfterSec)
-    }
-    // Fair queueing (§17): authenticated jobs outrank anonymous ones,
-    // paid tiers outrank free. FIFO within a priority (no starvation).
-    const tier = await seams.store.tier(orgAuth0Id).catch(() => 'free' as const)
-    priority = 5 + (tier === 'elite' ? 10 : tier === 'pro' ? 5 : 0)
-    ownerIds = [owner]
-  }
-
-  // History row first so a queued job always has a persisted record; the
-  // usage ledger trails only fully admitted jobs (best-effort, never fatal).
-  await seams.store.persistStart({
-    ...requestMeta,
-    serverJobId,
-    engineJobId,
-    sessionToken,
-    playerIndex,
-    model: DEFAULT_MODEL,
-    auth0Id: persistAuth0Id,
-    requestedBy,
-    studentId,
-  })
-
-  await seams.queue.enqueue({
-    server_job_id: serverJobId,
-    engine_job_id: engineJobId,
-    session_token: sessionToken,
-    player_index: playerIndex,
-    video_key: videoKey,
-    angle,
-    priority,
-    owner_ids: ownerIds,
-  })
-
-  if (orgAuth0Id) {
-    await seams.store.recordUsage(orgAuth0Id, 'analysis').catch(() => {})
-  }
-
-  return { ok: true, serverJobId }
+    seams,
+  )
 }

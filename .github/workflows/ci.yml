@@ -35,6 +35,11 @@ jobs:
           # Test/lint tooling is not part of the runtime requirements
           pip install pytest ruff pip-audit
 
+      - name: Install video tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Dependency audit
         working-directory: engine
         run: pip-audit -r requirements.txt --progress-spinner off

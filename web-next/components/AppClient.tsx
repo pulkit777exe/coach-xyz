@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { Slide } from 'loading-dev'
 import { ProgressBar } from '@/components/interior/progress-bar'
+import { Button } from '@/components/9ui/ui/button'
 import LandingPage from '@/components/LandingPage'
 import PlayerSelector from '@/components/PlayerSelector'
 import AnalysisProgress from '@/components/AnalysisProgress'
@@ -126,6 +127,9 @@ export default function AppClient({
             messages={pipelineState === 'uploading' ? UPLOAD_MESSAGES : SCANNING_MESSAGES}
             percent={progressPercent}
           />
+          <Button variant="ghost" size="sm" className="mt-8" onClick={handleReset}>
+            Cancel
+          </Button>
         </div>
       )
 

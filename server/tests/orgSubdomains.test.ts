@@ -3,7 +3,7 @@ import * as roster from '../src/lib/orgRoster'
 import * as attendance from '../src/lib/orgAttendance'
 import * as objectives from '../src/lib/orgObjectives'
 import * as reports from '../src/lib/orgReports'
-import * as store from '../src/lib/orgStore'
+import * as store from '../src/lib/historyStore'
 import * as barrel from '../src/lib/orgData'
 
 // Card 4 split: orgData.ts divided into vertical-slice subdomains sharing one
@@ -42,10 +42,12 @@ const ATTENDANCE_FNS = [
 
 const OBJECTIVES_FNS = [
   'listObjectives',
+  'getObjective',
   'createObjective',
   'setObjectiveStatus',
   'deleteObjective',
   'listTrainingPlans',
+  'getTrainingPlan',
   'createTrainingPlan',
   'setTrainingPlanStatus',
   'deleteTrainingPlan',
@@ -91,8 +93,11 @@ describe('org subdomain module shape (pure move, no behavior change)', () => {
     expect(typeof (reports as Record<string, unknown>)[name]).toBe('function')
   })
 
-  test('orgStore exposes the single shared store helper', () => {
+  test('historyStore exposes the two explicit store contracts', () => {
+    // Nullable/best-effort contract (returns null when disabled or on failure).
     expect(typeof store.withHistoryStore).toBe('function')
+    // Throwing contract (never silently swallows; callers must not add dead null fallbacks).
+    expect(typeof store.withHistoryStoreOrThrow).toBe('function')
     expect(typeof store.ensureInitialized).toBe('function')
   })
 })
@@ -100,7 +105,7 @@ describe('org subdomain module shape (pure move, no behavior change)', () => {
 describe('orgData barrel (assembled view over the four slices)', () => {
   const all = [...ROSTER_FNS, ...ATTENDANCE_FNS, ...OBJECTIVES_FNS, ...REPORTS_FNS]
 
-  test('barrel re-exports all 50 pre-split functions plus the report label helper', () => {
+  test('barrel re-exports all subdomain functions plus the report label helper', () => {
     for (const name of all) {
       expect(typeof (barrel as Record<string, unknown>)[name]).toBe('function')
     }

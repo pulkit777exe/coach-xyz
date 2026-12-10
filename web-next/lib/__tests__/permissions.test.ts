@@ -26,6 +26,8 @@ const CANONICAL: Record<OrgMemberRole, readonly Permission[]> = {
     'team.read',
     'analysis.create',
     'analysis.read',
+    'analysis.manage',
+    'analysis.delete',
     'player.read',
     'player.manage',
     'report.read',
@@ -145,18 +147,28 @@ describe('route floors pinned from server guards', () => {
 
 describe('analysis detail capabilities', () => {
   test.each([
-    ['owner', true, true],
-    ['head_coach', true, true],
-    ['junior_coach', true, false],
-    ['player', false, false],
-  ] as const)('%s share=%s link=%s', (role, canShareTokens, canLinkToStudent) => {
-    expect(analysisDetailCapabilities(role)).toEqual({ canShareTokens, canLinkToStudent })
-  })
+    ['owner', true, true, true, true],
+    ['head_coach', true, true, true, true],
+    ['junior_coach', true, false, false, false],
+    ['player', false, false, false, false],
+  ] as const)(
+    '%s share=%s link=%s manage=%s delete=%s',
+    (role, canShareTokens, canLinkToStudent, canManageAnalysis, canDeleteAnalysis) => {
+      expect(analysisDetailCapabilities(role)).toEqual({
+        canShareTokens,
+        canLinkToStudent,
+        canManageAnalysis,
+        canDeleteAnalysis,
+      })
+    },
+  )
 
   test('an unresolved role receives neither action', () => {
     expect(analysisDetailCapabilities(null)).toEqual({
       canShareTokens: false,
       canLinkToStudent: false,
+      canManageAnalysis: false,
+      canDeleteAnalysis: false,
     })
   })
 })

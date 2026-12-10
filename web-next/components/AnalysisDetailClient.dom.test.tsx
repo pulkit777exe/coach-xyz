@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { act } from 'react'
+import { act, useImperativeHandle, type Ref } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import type { VideoPlayerHandle } from '@/components/VideoPlayer'
 
 let container: HTMLDivElement
 let root: Root
@@ -36,25 +37,25 @@ const load = async (opts?: { shareToken?: { url: string; expires_at: string } })
   vi.doMock('next/dynamic', () => ({ default: () => () => null }))
   vi.doMock('loading-dev', () => ({ Slide: () => <span>loading</span> }))
   vi.doMock('@/components/AnalysisTitle', () => ({ default: () => <div>Title</div> }))
-  vi.doMock('@/components/TimestampPill', () => ({
-    default: ({ seconds }: any) => <span>{seconds}s</span>,
-  }))
   vi.doMock('@/components/AnalysisProgress', () => ({ default: () => <div>progress</div> }))
   vi.doMock('@/components/ErrorScreen', () => ({ default: () => <div>error</div> }))
   vi.doMock('@/components/analysis/ProStatsPanel', () => ({ default: () => <div>prostats</div> }))
-  vi.doMock('@/components/FindingsTimeline', () => ({
-    default: ({ findings }: any) => <div>findings:{findings?.length ?? 0}</div>,
-  }))
   vi.doMock('@/components/HistoryChat', () => ({ default: () => <div>chat</div> }))
-  vi.doMock('@/components/VideoPlayer', () => ({ VideoPlayer: () => <div>player</div> }))
+  const seekTo = vi.fn()
+  vi.doMock('@/components/VideoPlayer', () => ({
+    VideoPlayer: function MockVideo({ ref }: { ref?: Ref<VideoPlayerHandle> }) {
+      useImperativeHandle(ref, () => ({ seekTo }))
+      return <div>player</div>
+    },
+  }))
   vi.doMock('@/lib/scan', () => ({
     getJobStatus: vi.fn(async () => ({ complete: true, video_ready: false, summary: {} })),
     getAuthorizedDownloadUrl: vi.fn(async () => '/dl'),
     getDownloadUrl: () => '/dl',
   }))
   vi.doMock('@/lib/aiReports', () => ({ createShareToken }))
-  vi.doMock('@/lib/analysisEvents', () => ({
-    startAnalysisStatus: (opts: any) => {
+  vi.doMock('@/lib/jobPolling', () => ({
+    startJobPolling: (opts: any) => {
       const s = { complete: true, video_ready: false, summary: null }
       opts.onStatus?.(s)
       opts.onComplete?.(s)
@@ -94,7 +95,7 @@ const load = async (opts?: { shareToken?: { url: string; expires_at: string } })
   }))
   vi.doMock('@/lib/date', () => ({ formatDateTime: (v: string) => v }))
   const mod = await import('@/components/AnalysisDetailClient')
-  return { Detail: mod.default, createShareToken }
+  return { Detail: mod.default, createShareToken, seekTo }
 }
 
 const baseData = {
@@ -160,11 +161,11 @@ describe('AnalysisDetailClient presentation honesty', () => {
     })
     const text = container.textContent || ''
     expect(text).toContain('Needs review')
-    expect(text).toContain('Quality notes: view_unverified')
+    expect(text).toContain('Some measurements require a labeled camera angle.')
     expect(text).toContain('No session summary was produced for this analysis.')
     expect(text).toContain('Annotated video is not available for this analysis.')
     expect(text).toContain('No evidence findings were produced for this analysis.')
-    expect(text).toContain('1 confirmed events')
+    expect(text).toContain('Confirmed actions1')
     expect(text).toContain('1 unconfirmed candidate')
     expect(text).toContain('Unconfirmed candidate')
     expect(text).toContain(
@@ -174,6 +175,48 @@ describe('AnalysisDetailClient presentation honesty', () => {
     expect(text).toContain('No specific focus areas were produced.')
     expect(text).toContain('No drill recommendation available.')
     expect(text).not.toContain('Criteria registry')
+  })
+
+  test('seeks to a finding and an event and shows the full practice drill', async () => {
+    const { Detail, seekTo } = await load()
+    const data = {
+      ...baseData,
+      video_ready: true,
+      summary_json: {
+        shot_events: [{ timestamp: 7.5, event_type: 'serve', form_score: 8 }],
+        findings: [{ id: 'finding-1', start_ms: 5500, category: 'Balance' }],
+        drill_cards: [
+          {
+            title: 'Hold your finish',
+            cue: 'Land with your feet under you.',
+            reps: '2 sets of 5',
+            success_criteria: 'Hold the landing for two seconds.',
+          },
+        ],
+      },
+    }
+    await act(async () => {
+      root.render(<Detail auth0Id="u" jobId="s1" initialData={data} />)
+    })
+    const player = container.querySelector<HTMLElement>('section[tabindex="-1"]')!
+    player.scrollIntoView = vi.fn()
+    const finding = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Balance at 5.5 seconds"]',
+    )
+    const event = container.querySelector<HTMLButtonElement>('[aria-label="Seek to 0:07.5"]')
+    expect(finding).not.toBeNull()
+    expect(event).not.toBeNull()
+    act(() => finding?.click())
+    act(() => event?.click())
+    expect(seekTo.mock.calls).toEqual([
+      [5.5, false],
+      [7.5, false],
+    ])
+    expect(document.activeElement).toBe(player)
+    expect(container.textContent).toContain('2 sets of 5')
+    expect(container.textContent).toContain('Hold the landing for two seconds.')
+    const drillLink = container.querySelector('[aria-label="Ask AI Coach about Hold your finish"]')
+    expect(drillLink?.getAttribute('href')).toContain('/dashboard/analysis/s1/chat?prompt=')
   })
 
   test('renders criteria registry section and summary count when provided', async () => {
@@ -244,4 +287,52 @@ test('share dialog exposes a labelled, keyboard-focusable link field and closes'
     close!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
   expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+})
+
+describe('AnalysisDetailClient A2 capability gating', () => {
+  test('hides manage/delete actions when capabilities are false', async () => {
+    const { Detail } = await load()
+    const data = {
+      ...baseData,
+      complete: true,
+      summary_json: { summary: 'ok' },
+    }
+    await act(async () => {
+      root.render(
+        <Detail
+          auth0Id="u"
+          jobId="s1"
+          initialData={data}
+          canShareTokens={false}
+          canLinkToStudent={false}
+          canManageAnalysis={false}
+          canDeleteAnalysis={false}
+        />,
+      )
+    })
+    const text = container.textContent || ''
+    expect(text).not.toContain('Delete')
+    expect(text).not.toContain('Deep-dive reanalysis')
+    expect(text).not.toContain('Share')
+    expect(text).not.toContain('link')
+  })
+
+  test('shows manage actions and hides delete when only manage is allowed', async () => {
+    const { Detail } = await load()
+    const inProgress = { ...baseData, complete: false, video_ready: false, summary_json: null }
+    await act(async () => {
+      root.render(
+        <Detail
+          auth0Id="u"
+          jobId="s1"
+          initialData={inProgress}
+          canManageAnalysis={true}
+          canDeleteAnalysis={false}
+        />,
+      )
+    })
+    const text = container.textContent || ''
+    expect(text).toContain('Cancel')
+    expect(text).not.toContain('Delete')
+  })
 })

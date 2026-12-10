@@ -1,11 +1,17 @@
 import { formatDateShort } from './date'
 
 // ── Newsroom data layer ───────────────────────────────────────────────────────
-// A free, key-less RSS aggregation for the dashboard. The parser is deliberately
-// small and dependency-free: feeds are ordinary RSS 2.0 (with an Atom fallback),
-// and the page only needs title, link, summary, date, image and source. Anything
-// the feed does not provide stays null rather than being filled in from another
-// article or guessed.
+// A small, dependency-free RSS reader for the dashboard. Publisher feeds are
+// gated by an explicit licence record: a feed is only fetched when its terms
+// have been reviewed and approved for commercial display. The default set is
+// intentionally disabled — BBC business use needs permission, ESPN permits only
+// unmodified feed content, Sky's terms are unverified, and The Guardian's feeds
+// are personal/non-commercial only.
+//
+// The parser only shows what the licence allows: headline, optional unmodified
+// summary, optional image. Anything the feed does not provide (or the licence
+// does not cover) stays null rather than being filled in from another article
+// or guessed.
 //
 // "Coach's angle" is deterministic and derived from the HEADLINE only. It is
 // labelled that way in the UI: the feed does not give us the article body, so
@@ -34,26 +40,49 @@ export const NEWS_SPORT_LABEL: Record<NewsSport, string> = {
   hockey: 'Hockey',
 }
 
+/** Commercial-display review state for a publisher feed. */
+export type NewsLicenseStatus = 'approved' | 'pending' | 'prohibited'
+
 export type NewsFeed = {
   id: string
   name: string
   sport: NewsFeedSport
   url: string
   homepage: string
+  /** Only `approved` feeds are fetched and rendered. */
+  licenseStatus: NewsLicenseStatus
+  /** Link to the reviewed terms, shown in the Newsroom source list. */
+  licenseUrl: string
+  /** One-line record of what the reviewed terms permit or forbid. */
+  licenseNote: string
+  /** Attribution wording required when this feed is displayed. */
+  attribution: string
+  /** Whether the reviewed terms allow showing the feed's summary text. */
+  canShowSummary: boolean
+  /** Whether the reviewed terms allow showing feed-supplied images. */
+  canShowImages: boolean
 }
 
 /**
- * Public RSS feeds only. BBC, ESPN, Sky Sports and The Guardian all publish
- * without an API key; FotMob does not publish a public RSS feed, so it is not
- * faked here.
+ * The full RSS registry, including sources that are not cleared. Keeping the
+ * rejected entries documents the review instead of silently dropping them, and
+ * lets the per-source kill switch address every feed by id.
+ *
+ * Review date: 2026-12-03. Terms change; re-review before changing a status.
  */
-export const NEWS_FEEDS: NewsFeed[] = [
+export const NEWS_SOURCES: NewsFeed[] = [
   {
     id: 'bbc-football',
     name: 'BBC Sport',
     sport: 'football',
     url: 'https://feeds.bbci.co.uk/sport/football/rss.xml',
     homepage: 'https://www.bbc.co.uk/sport/football',
+    licenseStatus: 'pending',
+    licenseUrl: 'https://www.bbc.co.uk/usingthebbc/terms-of-use',
+    licenseNote: 'Business use of BBC RSS feeds or metadata needs BBC permission.',
+    attribution: 'Source: BBC Sport',
+    canShowSummary: false,
+    canShowImages: false,
   },
   {
     id: 'sky-football',
@@ -61,6 +90,13 @@ export const NEWS_FEEDS: NewsFeed[] = [
     sport: 'football',
     url: 'https://www.skysports.com/rss/12040',
     homepage: 'https://www.skysports.com/football',
+    licenseStatus: 'prohibited',
+    licenseUrl: 'https://www.skysports.com/',
+    licenseNote:
+      'Sky terms limit site material to personal, non-commercial home use and prohibit automated extraction.',
+    attribution: 'Source: Sky Sports',
+    canShowSummary: false,
+    canShowImages: false,
   },
   {
     id: 'espn-soccer',
@@ -68,6 +104,13 @@ export const NEWS_FEEDS: NewsFeed[] = [
     sport: 'football',
     url: 'https://www.espn.com/espn/rss/soccer/news',
     homepage: 'https://www.espn.com/soccer/',
+    licenseStatus: 'approved',
+    licenseUrl: 'https://www.espn.com/espn/news/story/_/page/rssinfo',
+    licenseNote:
+      'ESPN RSS terms allow display of unmodified feed content with ESPN attribution and a link back; no advertising in feed content. Summaries and images are not displayed.',
+    attribution: 'Provided by ESPN',
+    canShowSummary: false,
+    canShowImages: false,
   },
   {
     id: 'guardian-football',
@@ -75,6 +118,12 @@ export const NEWS_FEEDS: NewsFeed[] = [
     sport: 'football',
     url: 'https://www.theguardian.com/football/rss',
     homepage: 'https://www.theguardian.com/football',
+    licenseStatus: 'prohibited',
+    licenseUrl: 'https://www.theguardian.com/help/feeds',
+    licenseNote: 'Guardian feeds are for personal, non-commercial use only.',
+    attribution: 'Source: The Guardian',
+    canShowSummary: false,
+    canShowImages: false,
   },
   {
     id: 'bbc-basketball',
@@ -82,6 +131,12 @@ export const NEWS_FEEDS: NewsFeed[] = [
     sport: 'basketball',
     url: 'https://feeds.bbci.co.uk/sport/basketball/rss.xml',
     homepage: 'https://www.bbc.co.uk/sport/basketball',
+    licenseStatus: 'pending',
+    licenseUrl: 'https://www.bbc.co.uk/usingthebbc/terms-of-use',
+    licenseNote: 'Business use of BBC RSS feeds or metadata needs BBC permission.',
+    attribution: 'Source: BBC Sport',
+    canShowSummary: false,
+    canShowImages: false,
   },
   {
     id: 'espn-nba',
@@ -89,6 +144,27 @@ export const NEWS_FEEDS: NewsFeed[] = [
     sport: 'basketball',
     url: 'https://www.espn.com/espn/rss/nba/news',
     homepage: 'https://www.espn.com/nba/',
+    licenseStatus: 'approved',
+    licenseUrl: 'https://www.espn.com/espn/news/story/_/page/rssinfo',
+    licenseNote:
+      'ESPN RSS terms allow display of unmodified feed content with ESPN attribution and a link back; no advertising in feed content. Summaries and images are not displayed.',
+    attribution: 'Provided by ESPN',
+    canShowSummary: false,
+    canShowImages: false,
+  },
+  {
+    id: 'espn-cricket',
+    name: 'ESPN',
+    sport: 'cricket',
+    url: 'https://www.espn.com/espn/rss/cricket/news',
+    homepage: 'https://www.espn.com/cricket/',
+    licenseStatus: 'approved',
+    licenseUrl: 'https://www.espn.com/espn/news/story/_/page/rssinfo',
+    licenseNote:
+      'ESPN RSS terms allow display of unmodified feed content with ESPN attribution and a link back; no advertising in feed content. Summaries and images are not displayed.',
+    attribution: 'Provided by ESPN',
+    canShowSummary: false,
+    canShowImages: false,
   },
   {
     id: 'bbc-cricket',
@@ -96,6 +172,26 @@ export const NEWS_FEEDS: NewsFeed[] = [
     sport: 'cricket',
     url: 'https://feeds.bbci.co.uk/sport/cricket/rss.xml',
     homepage: 'https://www.bbc.co.uk/sport/cricket',
+    licenseStatus: 'pending',
+    licenseUrl: 'https://www.bbc.co.uk/usingthebbc/terms-of-use',
+    licenseNote: 'Business use of BBC RSS feeds or metadata needs BBC permission.',
+    attribution: 'Source: BBC Sport',
+    canShowSummary: false,
+    canShowImages: false,
+  },
+  {
+    id: 'espn-tennis',
+    name: 'ESPN',
+    sport: 'tennis',
+    url: 'https://www.espn.com/espn/rss/tennis/news',
+    homepage: 'https://www.espn.com/tennis/',
+    licenseStatus: 'approved',
+    licenseUrl: 'https://www.espn.com/espn/news/story/_/page/rssinfo',
+    licenseNote:
+      'ESPN RSS terms allow display of unmodified feed content with ESPN attribution and a link back; no advertising in feed content. Summaries and images are not displayed.',
+    attribution: 'Provided by ESPN',
+    canShowSummary: false,
+    canShowImages: false,
   },
   {
     id: 'bbc-tennis',
@@ -103,6 +199,12 @@ export const NEWS_FEEDS: NewsFeed[] = [
     sport: 'tennis',
     url: 'https://feeds.bbci.co.uk/sport/tennis/rss.xml',
     homepage: 'https://www.bbc.co.uk/sport/tennis',
+    licenseStatus: 'pending',
+    licenseUrl: 'https://www.bbc.co.uk/usingthebbc/terms-of-use',
+    licenseNote: 'Business use of BBC RSS feeds or metadata needs BBC permission.',
+    attribution: 'Source: BBC Sport',
+    canShowSummary: false,
+    canShowImages: false,
   },
   {
     id: 'espn-mlb',
@@ -110,6 +212,13 @@ export const NEWS_FEEDS: NewsFeed[] = [
     sport: 'baseball',
     url: 'https://www.espn.com/espn/rss/mlb/news',
     homepage: 'https://www.espn.com/mlb/',
+    licenseStatus: 'approved',
+    licenseUrl: 'https://www.espn.com/espn/news/story/_/page/rssinfo',
+    licenseNote:
+      'ESPN RSS terms allow display of unmodified feed content with ESPN attribution and a link back; no advertising in feed content. Summaries and images are not displayed.',
+    attribution: 'Provided by ESPN',
+    canShowSummary: false,
+    canShowImages: false,
   },
   {
     id: 'espn-nhl',
@@ -117,8 +226,40 @@ export const NEWS_FEEDS: NewsFeed[] = [
     sport: 'hockey',
     url: 'https://www.espn.com/espn/rss/nhl/news',
     homepage: 'https://www.espn.com/nhl/',
+    licenseStatus: 'approved',
+    licenseUrl: 'https://www.espn.com/espn/news/story/_/page/rssinfo',
+    licenseNote:
+      'ESPN RSS terms allow display of unmodified feed content with ESPN attribution and a link back; no advertising in feed content. Summaries and images are not displayed.',
+    attribution: 'Provided by ESPN',
+    canShowSummary: false,
+    canShowImages: false,
   },
 ]
+
+/** Feeds whose terms have been approved for commercial dashboard display. */
+export const NEWS_FEEDS: NewsFeed[] = NEWS_SOURCES.filter(
+  (feed) => feed.licenseStatus === 'approved',
+)
+
+/**
+ * Per-source kill switch. Unset = every approved feed; set = only the listed
+ * approved ids (an empty value disables the Newsroom entirely). A kill switch
+ * can disable an approved feed but can never enable a pending/prohibited one.
+ */
+export function enabledNewsFeeds(
+  feeds: NewsFeed[] = NEWS_FEEDS,
+  rawSwitch: string | undefined = process.env.NEWS_ENABLED_SOURCES,
+): NewsFeed[] {
+  const approved = feeds.filter((feed) => feed.licenseStatus === 'approved')
+  if (rawSwitch === undefined) return approved
+  const allowed = new Set(
+    rawSwitch
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+  )
+  return approved.filter((feed) => allowed.has(feed.id))
+}
 
 export type NewsArticle = {
   id: string
@@ -128,6 +269,8 @@ export type NewsArticle = {
   publishedAt: string | null
   sourceId: string
   source: string
+  /** Publisher-required attribution wording (e.g. "Provided by ESPN"). */
+  attribution: string
   sport: NewsFeedSport
   imageUrl: string | null
   coachAngle: string
@@ -142,6 +285,8 @@ export type NewsFeedFailure = {
 export type NewsBundle = {
   articles: NewsArticle[]
   failures: NewsFeedFailure[]
+  /** Feeds that were attempted; empty means no cleared source for this tab. */
+  sources: NewsFeed[]
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -287,19 +432,22 @@ export function parseFeed(xml: string, feed: NewsFeed, limit = 10): NewsArticle[
     const title = tagText(block, ['title'])
     const link = articleLink(block)
     if (!title || !link) continue
-    const description = stripHtml(
-      tagText(block, ['description', 'summary', 'content:encoded']) ?? '',
-    ).slice(0, 320)
+    // Publisher terms override the feed contents: when the licence does not
+    // cover summaries or images they are dropped here, not hidden in the UI.
+    const summary = feed.canShowSummary
+      ? stripHtml(tagText(block, ['description', 'summary', 'content:encoded']) ?? '')
+      : ''
     articles.push({
       id: articleId(link, title),
       title,
       link,
-      description,
+      description: summary,
       publishedAt: publishedAt(block),
       sourceId: feed.id,
       source: feed.name,
+      attribution: feed.attribution,
       sport: feed.sport,
-      imageUrl: imageFrom(block, description),
+      imageUrl: feed.canShowImages ? imageFrom(block, summary) : null,
       coachAngle: coachAngle(title, feed.sport),
     })
     if (articles.length >= limit) break
@@ -404,14 +552,23 @@ function dedupeKey(article: NewsArticle): string {
   return `${article.link}|${title}`
 }
 
-/** Fetch the feeds for one tab. Network failures are returned, never thrown. */
+/** Fetch the cleared feeds for one tab. Network failures are returned, never thrown. */
 export async function fetchNews(
   sport: NewsSport = 'all',
-  options: { fetchImpl?: typeof fetch; limitPerFeed?: number; now?: Date } = {},
+  options: {
+    fetchImpl?: typeof fetch
+    limitPerFeed?: number
+    now?: Date
+    /** Test seam: explicit feeds bypass the registry/kill switch. */
+    feeds?: NewsFeed[]
+    /** Test seam: override the NEWS_ENABLED_SOURCES kill switch. */
+    killSwitch?: string
+  } = {},
 ): Promise<NewsBundle> {
   const fetchImpl = options.fetchImpl ?? fetch
   const limitPerFeed = options.limitPerFeed ?? 10
-  const feeds = sport === 'all' ? NEWS_FEEDS : NEWS_FEEDS.filter((feed) => feed.sport === sport)
+  const cleared = options.feeds ?? enabledNewsFeeds(NEWS_FEEDS, options.killSwitch)
+  const feeds = sport === 'all' ? cleared : cleared.filter((feed) => feed.sport === sport)
   const settled = await Promise.allSettled(
     feeds.map(async (feed) => {
       const controller = new AbortController()
@@ -454,7 +611,7 @@ export async function fetchNews(
     const bt = b.publishedAt ? Date.parse(b.publishedAt) : 0
     return bt - at
   })
-  return { articles, failures }
+  return { articles, failures, sources: feeds }
 }
 
 /**

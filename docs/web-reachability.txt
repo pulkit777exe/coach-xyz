@@ -1,20 +1,20 @@
 web-next source reachability from tests
 ========================================================================
-source files                     245
-test files                       90
+source files                     253
+test files                       97
 
-statically imported by a test     182
+statically imported by a test     190
 loaded only by a generic sweep    3    (readdirSync enumeration, no import edge)
 touched by nothing at all         60
-  static import edge              74.3% of files
-  any loader at all (edge+sweep)  75.5% of files
+  static import edge              75.1% of files
+  any loader at all (edge+sweep)  76.3% of files
 
-lines in source                  37045
-lines in untouched files         4655  (12.6%)
+lines in source                  39152
+lines in untouched files         4862  (12.4%)
 
 touched by nothing, by top-level directory
-  app            54 files    4440 lines
-  lib             6 files     215 lines
+  app            54 files    4778 lines
+  lib             6 files      84 lines
 
 components with NO test written for them (sweep-rendered only)
     516  components/MarketingLanding.tsx
@@ -22,31 +22,31 @@ components with NO test written for them (sweep-rendered only)
     133  components/org/OrgSwitcher.tsx
 
 the 25 largest untouched files
-    307  app/dashboard/org/page.tsx
-    253  app/pricing/page.tsx
-    238  app/dashboard/news/page.tsx
-    234  app/dashboard/features/page.tsx
-    184  app/account/page.tsx
+    343  app/dashboard/compare/page.tsx
+    301  app/dashboard/org/page.tsx
+    275  app/dashboard/news/page.tsx
+    254  app/pricing/page.tsx
+    231  app/dashboard/history/page.tsx
+    229  app/dashboard/features/page.tsx
+    190  app/account/page.tsx
     177  app/dashboard/support/page.tsx
     169  app/about/page.tsx
-    167  app/dashboard/history/page.tsx
     149  app/dashboard/help/page.tsx
-    147  lib/useAnalysisDetailState.ts
     142  app/dashboard/page.tsx
-    132  app/privacy/page.tsx
-    132  app/terms/page.tsx
+    139  app/privacy/page.tsx
+    139  app/terms/page.tsx
     131  app/dashboard/layout.tsx
     130  app/features/page.tsx
     103  app/contact/page.tsx
-     91  app/dashboard/_shell.ts
+     85  app/dashboard/analysis/[id]/chat/page.tsx
      83  app/dashboard/students/[id]/page.tsx
      75  app/login/page.tsx
      73  app/layout.tsx
-     71  app/player/layout.tsx
-     67  app/signup/page.tsx
+     66  app/signup/page.tsx
      65  app/dashboard/attendance/page.tsx
      62  app/dashboard/history/error.tsx
      61  app/player/reports/[id]/page.tsx
+     60  app/dashboard/analysis/[id]/error.tsx
 
 LIMITS, stated so this number is not over-read:
   * Reachability is a graph fact, not an execution fact. A reachable file

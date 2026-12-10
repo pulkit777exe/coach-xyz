@@ -5,18 +5,19 @@
 // keeps view states (active view, dialogs, drawers), branch JSX, and nav
 // glue (router pushes after cancel/delete).
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { getJobStatus } from './scan'
 import { createShareToken } from './aiReports'
 import { startJobPolling, type JobPollingController } from './jobPolling'
 import { useAuthorizedMediaUrl } from './useAuthorizedMediaUrl'
-import type { JobStatus, CoachAIError } from '@/types'
+import type { CoachAIError } from '@/lib/data/errors'
+import type { JobStatus } from '@/types'
 import type { DashboardAnalysis } from './library'
 
-const POLL_INTERVAL = 2000
-const MAX_POLL_RETRIES = 3
+const POLL_TIMEOUT_MS = 12 * 60 * 1000
 const STUCK_WARNING_MS = 5 * 60 * 1000
+const FALLBACK_POLL_ATTEMPTS = 4
 
 export function useAnalysisDetailState(opts: {
   auth0Id: string
@@ -45,12 +46,7 @@ export function useAnalysisDetailState(opts: {
       jobId,
       fetchStatus: getJobStatus,
       isComplete: (s) => s.complete,
-      intervalMs: POLL_INTERVAL,
-      // The detail page is driven by server-side data when available; a job
-      // that does not respond before ever succeeding is treated as expired.
-      giveUpOnFirstFailure: true,
-      maxFailures: MAX_POLL_RETRIES,
-      backoffFactor: 1,
+      timeoutMs: POLL_TIMEOUT_MS,
       warnAfterMs: STUCK_WARNING_MS,
       onStatus: (s) => {
         if (cancelled) return
@@ -69,7 +65,9 @@ export function useAnalysisDetailState(opts: {
       onTransient: (failure) => {
         if (cancelled) return
         setLoading(false)
-        setPollError(`Connection issue. Retrying... (${failure.attempts}/${MAX_POLL_RETRIES})`)
+        setPollError(
+          `Connection issue. Retrying... (${failure.attempts}/${FALLBACK_POLL_ATTEMPTS})`,
+        )
       },
       onError: (failure) => {
         if (cancelled) return
@@ -95,39 +93,60 @@ export function useAnalysisDetailState(opts: {
     }
   }, [jobId, initialData])
 
+  const loadShare = useCallback(
+    (loadId: number, serverJobId: string) => {
+      createShareToken(auth0Id, serverJobId)
+        .then((res) => {
+          if (loadId !== shareLoadIdRef.current) return
+          const origin = typeof window !== 'undefined' ? window.location.origin : ''
+          setShareUrl(`${origin}${res.url}`)
+          setShareExpires(res.expires_at)
+        })
+        .catch((err) => {
+          if (loadId !== shareLoadIdRef.current) return
+          setShareError((err as CoachAIError).message ?? 'Failed to create share link')
+        })
+        .finally(() => {
+          if (loadId === shareLoadIdRef.current) setShareLoading(false)
+        })
+    },
+    [auth0Id],
+  )
+
   // Create the share token once the share modal opens; the link is minted per
   // analysis and expires after a fixed window (72h on the server).
   useEffect(() => {
     if (!shareOpen || !initialData) return
     const loadId = ++shareLoadIdRef.current
-    createShareToken(auth0Id, initialData.server_job_id)
-      .then((res) => {
-        if (loadId !== shareLoadIdRef.current) return
-        const origin = typeof window !== 'undefined' ? window.location.origin : ''
-        setShareUrl(`${origin}${res.url}`)
-        setShareExpires(res.expires_at)
-      })
-      .catch((err) => {
-        if (loadId !== shareLoadIdRef.current) return
-        setShareError((err as CoachAIError).message ?? 'Failed to create share link')
-      })
-      .finally(() => {
-        if (loadId === shareLoadIdRef.current) setShareLoading(false)
-      })
-  }, [shareOpen, auth0Id, initialData])
+    loadShare(loadId, initialData.server_job_id)
+  }, [shareOpen, initialData, loadShare])
 
-  const dismissStuckWarning = () => {
+  const dismissStuckWarning = useCallback(() => {
     setStuckWarning(false)
     pollControllerRef.current?.refresh()
-  }
+  }, [])
+
+  const refreshStatus = useCallback(() => {
+    pollControllerRef.current?.refresh()
+  }, [])
 
   /** Reset share state and mark a load in flight (called with the modal open). */
-  const beginShare = () => {
+  const beginShare = useCallback(() => {
     setShareUrl(null)
     setShareError(null)
     setShareExpires(null)
     setShareLoading(true)
-  }
+  }, [])
+
+  const retryShare = useCallback(() => {
+    if (!initialData) return
+    setShareUrl(null)
+    setShareError(null)
+    setShareExpires(null)
+    setShareLoading(true)
+    const loadId = ++shareLoadIdRef.current
+    loadShare(loadId, initialData.server_job_id)
+  }, [initialData, loadShare])
 
   return {
     status,
@@ -136,11 +155,13 @@ export function useAnalysisDetailState(opts: {
     pollError,
     stuckWarning,
     dismissStuckWarning,
+    refreshStatus,
     downloadUrl,
     shareUrl,
     shareLoading,
     shareError,
     shareExpires,
     beginShare,
+    retryShare,
   }
 }

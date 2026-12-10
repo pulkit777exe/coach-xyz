@@ -79,6 +79,9 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       download_count integer not null default 0,
       display_name text,
       requested_by text,
+      video_key text,
+      reanalyzed_from_job_id text,
+      analysis_kind text not null default 'standard',
       updated_at timestamptz not null default now()
     );`,
 
@@ -200,6 +203,7 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       resource_type text not null,
       resource_id text,
       result text,
+      correlation_id text,
       meta jsonb not null default '{}'::jsonb,
       client_ip text,
       created_at timestamptz not null default now()
@@ -249,7 +253,7 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       updated_at timestamptz not null default now()
     );`,
 
-    `create table if not exists notifications (
+    `create table if not exists coach_notifications (
       id uuid primary key default gen_random_uuid(),
       auth0_id text not null,
       type text not null,
@@ -302,7 +306,7 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
 
     `create index if not exists idx_clips_server_job_id on clips (server_job_id);`,
 
-    `create table if not exists users (
+    `create table if not exists coach_users (
       id uuid primary key default gen_random_uuid(),
       auth0_id text unique not null,
       email text,
@@ -312,7 +316,7 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       email_verified boolean default false,
       linked_auth0_ids text[] default '{}',
       role text not null default 'coach'
-        constraint users_role_check check (role in ${USERS_ROLE_CHECK}),
+        constraint coach_users_role_check check (role in ${USERS_ROLE_CHECK}),
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now()
     );`,
@@ -353,6 +357,7 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `create table if not exists schedule_events (
       id uuid primary key default gen_random_uuid(),
       auth0_id text not null,
+      team_id uuid,
       title text not null,
       event_type text not null default 'practice'
         check (event_type in ${EVENT_TYPE_CHECK}),
@@ -368,6 +373,7 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
 
     `create table if not exists share_tokens (
       token text primary key,
+      token_hash text,
       auth0_id text not null,
       server_job_id text not null,
       created_at timestamptz not null default now(),
@@ -425,7 +431,7 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
         unique (auth0_id, student_id, session_date)
     );`,
 
-    `create table if not exists reports (
+    `create table if not exists coach_reports (
       id uuid primary key default gen_random_uuid(),
       auth0_id text not null,
       student_id uuid references students(id) on delete set null,
@@ -467,7 +473,34 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     );`,
   ],
 
-  // ── Level 3: indexes, columns, and idempotent migrations ─────────────────
+  // ── Level 3: column migrations ───────────────────────────────────────────
+  // Every `add column` lives here, one level before the indexes that reference
+  // those columns. Keeping both in the same Promise.all level raced on fresh
+  // databases: `create index ... (auth0_id)` could run before the column
+  // existed and abort the whole init.
+  [
+    `alter table coach_users add column if not exists role text not null default 'coach';`,
+    `alter table coach_users add column if not exists linked_auth0_ids text[] default '{}';`,
+
+    `alter table video_conversations add column if not exists auth0_id text;`,
+    `alter table analysis_history add column if not exists auth0_id text;`,
+    `alter table analysis_history add column if not exists display_name text;`,
+    `alter table analysis_history add column if not exists requested_by text;`,
+    `alter table analysis_history add column if not exists student_id uuid;`,
+    `alter table analysis_history add column if not exists video_key text;`,
+    `alter table analysis_history add column if not exists reanalyzed_from_job_id text;`,
+    `alter table analysis_history add column if not exists analysis_kind text not null default 'standard';`,
+
+    `alter table students add column if not exists account_auth0_id text;`,
+    // Team assignment must exist before any student query runs — the teams
+    // module also carries this alter, but lazy DDL there loses the race when
+    // student routes are hit first (smoke caught it).
+    `alter table students add column if not exists team_id uuid;`,
+    `alter table schedule_events add column if not exists team_id uuid;`,
+    `alter table share_tokens add column if not exists token_hash text;`,
+  ],
+
+  // ── Level 4: constraints and indexes ─────────────────────────────────────
   [
     `create index if not exists idx_video_conversations_created_at
       on video_conversations (created_at desc);`,
@@ -487,8 +520,11 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       on usage_records (org_auth0_id, period_day);`,
     `create index if not exists idx_stages_job
       on analysis_stages (server_job_id, created_at);`,
+    `alter table audit_logs add column if not exists correlation_id text;`,
     `create index if not exists idx_audit_logs_org_created
       on audit_logs (org_auth0_id, created_at desc);`,
+    `create index if not exists idx_audit_logs_correlation_id
+      on audit_logs (correlation_id);`,
     `create index if not exists idx_videos_storage_key
       on videos (storage_key);`,
     `create index if not exists idx_videos_session
@@ -498,30 +534,24 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `create index if not exists idx_player_events_student_time
       on player_events (student_id, event_at_s);`,
     `create index if not exists idx_users_auth0_id
-      on users (auth0_id);`,
+      on coach_users (auth0_id);`,
     `create index if not exists idx_users_email
-      on users (email);`,
+      on coach_users (email);`,
 
-    `alter table users add column if not exists role text not null default 'coach';`,
     `do $$
     begin
       if not exists (
-        select 1 from pg_constraint where conname = 'users_role_check'
+        select 1 from pg_constraint where conname = 'coach_users_role_check'
       ) then
-        alter table users add constraint users_role_check
+        alter table coach_users add constraint coach_users_role_check
           check (role in ${USERS_ROLE_CHECK});
       end if;
     end $$;`,
 
-    `alter table video_conversations add column if not exists auth0_id text;`,
-    `alter table analysis_history add column if not exists auth0_id text;`,
     `create index if not exists idx_video_conversations_auth0_id
       on video_conversations (auth0_id);`,
     `create index if not exists idx_analysis_history_auth0_id
       on analysis_history (auth0_id);`,
-    `alter table analysis_history add column if not exists display_name text;`,
-    `alter table analysis_history add column if not exists requested_by text;`,
-    `alter table users add column if not exists linked_auth0_ids text[] default '{}';`,
 
     `create index if not exists idx_chat_messages_server_job_id
       on chat_messages (server_job_id);`,
@@ -529,13 +559,8 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       on chat_messages (auth0_id);`,
     `create index if not exists idx_students_auth0_id
       on students (auth0_id);`,
-    `alter table students add column if not exists account_auth0_id text;`,
     `create index if not exists idx_students_account_auth0_id
       on students (account_auth0_id);`,
-    // Team assignment must exist before any student query runs — the teams
-    // module also carries this alter, but lazy DDL there loses the race when
-    // student routes are hit first (smoke caught it).
-    `alter table students add column if not exists team_id uuid;`,
     `create index if not exists idx_students_team_id
       on students (team_id);`,
 
@@ -547,10 +572,12 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       on schedule_events (auth0_id);`,
     `create index if not exists idx_schedule_starts_at
       on schedule_events (starts_at);`,
+    `create index if not exists idx_schedule_team_id
+      on schedule_events (team_id);`,
     `create index if not exists idx_reports_auth0_id
-      on reports (auth0_id);`,
+      on coach_reports (auth0_id);`,
     `create index if not exists idx_reports_student_id
-      on reports (student_id);`,
+      on coach_reports (student_id);`,
     `create index if not exists idx_perf_auth0_id
       on performance_metrics (auth0_id);`,
     `create index if not exists idx_perf_student
@@ -580,7 +607,6 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       alter table performance_metrics drop constraint if exists performance_metrics_student_id_metric_key_measured_at_key;
     end $$;`,
 
-    `alter table analysis_history add column if not exists student_id uuid;`,
     `create index if not exists idx_analysis_history_student_id
       on analysis_history (student_id);`,
 
@@ -633,6 +659,8 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `create index if not exists idx_team_memberships_member
       on team_memberships (member_auth0_id);`,
     `create index if not exists idx_notifications_auth0_created
-      on notifications (auth0_id, created_at desc);`,
+      on coach_notifications (auth0_id, created_at desc);`,
+    `create unique index if not exists share_tokens_token_hash_idx
+      on share_tokens (token_hash) where token_hash is not null;`,
   ],
 ]

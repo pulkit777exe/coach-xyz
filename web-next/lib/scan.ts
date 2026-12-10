@@ -24,7 +24,7 @@ export async function scanVideoWithProgress(
   file: File,
   onProgress: (progress: UploadProgress) => void,
   auth0Id?: string | null,
-  opts: { sessionToken?: string | null; angle?: string | null } = {},
+  opts: { sessionToken?: string | null; angle?: string | null; signal?: AbortSignal } = {},
 ): Promise<ScanResult> {
   // Best-effort attribution: only set the header when a signed token is
   // available. The token method returns a GET through the identity proxy so it
@@ -36,10 +36,17 @@ export async function scanVideoWithProgress(
   // bytes move. On the S3 backend the browser uploads straight to storage
   // (presigned POST) and finishes with scan-from-key; on local the intent
   // carries the session/angle into the existing multipart path.
-  const intent = await requestScanIntent(file, auth0Id, opts, headers)
+  const intent = await requestScanIntent(file, auth0Id, opts, headers, opts.signal)
   if (intent.upload.mode === 'presigned') {
-    await postPresigned(file, intent.upload.url, intent.upload.fields, onProgress)
-    return scanFromKey(intent, auth0Id, headers)
+    await postPresigned(
+      file,
+      intent.upload.url,
+      intent.upload.fields,
+      onProgress,
+      undefined,
+      opts.signal,
+    )
+    return scanFromKey(intent, auth0Id, headers, opts.signal)
   }
 
   // Multi-angle flow: append to an existing session under a labeled angle.
@@ -53,6 +60,7 @@ export async function scanVideoWithProgress(
     formFields,
     headers,
     onProgress,
+    signal: opts.signal,
   })
 }
 
@@ -75,6 +83,7 @@ export async function requestScanIntent(
   auth0Id?: string | null,
   opts: { sessionToken?: string | null; angle?: string | null } = {},
   extraHeaders: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<UploadIntent> {
   return mutateJson<UploadIntent>(
     capabilityUrl('/api/scan-intent'),
@@ -86,7 +95,7 @@ export async function requestScanIntent(
       session_token: opts.sessionToken ?? null,
       angle: opts.angle ?? null,
     },
-    { headers: extraHeaders },
+    { headers: extraHeaders, signal },
   )
 }
 
@@ -94,6 +103,7 @@ export async function scanFromKey(
   intent: UploadIntent,
   auth0Id?: string | null,
   extraHeaders: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<ScanResult> {
   void auth0Id
   return mutateJson<ScanResult>(
@@ -104,7 +114,7 @@ export async function scanFromKey(
       session_token: intent.session_token,
       angle: intent.angle,
     },
-    { headers: extraHeaders },
+    { headers: extraHeaders, signal },
   )
 }
 
@@ -135,6 +145,7 @@ export async function* streamScanProgress(
     {
       failureCode: 'SCAN_PROGRESS_FAILED',
       failureMessage: 'Failed to get scan progress.',
+      idleMs: 120_000,
     },
   )
 }

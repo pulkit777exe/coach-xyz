@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Check } from 'lucide-react'
 import { Button } from '@/components/9ui/ui/button'
+import { STARTER_PLAN_FEATURES } from '@/lib/pricing'
 
 export const metadata: Metadata = {
   title: 'Pricing | CoachXYZ',
@@ -15,7 +16,7 @@ const plans = [
     note: 'For solo coaches',
     cta: 'Start for free',
     href: '/signup',
-    features: ['Up to 5 athletes', '10 analyses / month', '1 sport', 'Community support'],
+    features: [...STARTER_PLAN_FEATURES],
     highlight: false,
   },
   {

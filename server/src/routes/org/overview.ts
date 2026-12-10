@@ -13,7 +13,7 @@ export default new Elysia()
       set.status = auth.status
       return auth.body
     }
-    const overview = await getOrgOverview(auth0Id)
+    const overview = await getOrgOverview(auth0Id, auth.caller.studentScope)
     set.status = 200
     return { overview }
   })
@@ -27,7 +27,7 @@ export default new Elysia()
     }
     const url = new URL(request.url)
     const query = url.searchParams.get('q') ?? ''
-    const results = await searchOrg(auth0Id, query)
+    const results = await searchOrg(auth0Id, query, auth.caller.studentScope)
     set.status = 200
     return results
   })

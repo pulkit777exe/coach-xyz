@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
-import type { AnalysisPayload } from '../src/lib/queue'
-import { admitAnalysis, type AdmissionSeams } from '../src/lib/admission'
+import type { AnalysisPayload } from '../src/lib/workerLifecycle'
+import {
+  admitAnalysis,
+  admitReanalysis,
+  type AdmissionSeams,
+  type ReanalysisAdmission,
+} from '../src/lib/admission'
 import { mintAttributionToken } from '../src/lib/attribution'
 import { verifyJobAccess } from '../src/lib/jobAccess'
 
@@ -71,13 +76,16 @@ const makeStore = (
     quota?: { allowed: boolean; retryAfterSec: number }
     tier?: 'free' | 'pro' | 'elite'
     tierError?: boolean
+    recentReanalysis?: string | null
   } = {},
 ) => {
   const persisted: unknown[] = []
   const usage: Array<{ org: string; kind: string }> = []
+  const recentReanalysisCalls: string[] = []
   return {
     persisted,
     usage,
+    recentReanalysisCalls,
     memberships: async (): Promise<Array<{ org_auth0_id: string }>> => {
       if (script.membershipsError) throw new Error('store down')
       return script.memberships ?? []
@@ -93,6 +101,10 @@ const makeStore = (
     },
     recordUsage: async (org: string, kind: string): Promise<void> => {
       usage.push({ org, kind })
+    },
+    recentReanalysis: async (sourceJobId: string): Promise<string | null> => {
+      recentReanalysisCalls.push(sourceJobId)
+      return script.recentReanalysis ?? null
     },
   }
 }
@@ -444,5 +456,140 @@ describe('admitAnalysis', () => {
     expect(outcome.ok).toBe(true)
     expect(queue.jobs[0].owner_ids).toEqual(['auth0|roster-coach'])
     expect(queue.jobs[0].priority).toBe(10)
+  })
+})
+
+describe('admitReanalysis', () => {
+  const source: ReanalysisAdmission['source'] = {
+    jobId: 'job-source-1',
+    auth0Id: OWNER,
+    requestedBy: 'auth0|coach-1',
+    sessionToken: '11111111-1111-1111-1111-111111111111',
+    playerIndex: 2,
+    model: 'gemini-2.5-pro',
+    studentId: '22222222-2222-2222-2222-222222222222',
+    videoKey: 'videos/source.mp4',
+  }
+
+  const request = (owner: string | null = OWNER): Request =>
+    analyzeRequest(VALID_BODY, owner)
+
+  test('admits reanalysis through shared admission internals (rate key, quota, tier, persist, enqueue, usage)', async () => {
+    setToken(SECRET)
+    const rate = makeRate()
+    const queue = makeQueue()
+    const store = makeStore({ memberships: [{ org_auth0_id: ORG }], tier: 'pro' })
+    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(rate, queue, store))
+
+    expect(outcome.ok).toBe(true)
+    if (!outcome.ok) throw new Error('unreachable')
+    expect(outcome.serverJobId).toMatch(/^[0-9a-f-]{36}$/i)
+
+    // Separate rate bucket from normal analysis.
+    expect([...rate.hits.keys()]).toEqual([`reanalyze:${OWNER}`])
+
+    // Cooldown checked against the source job.
+    expect(store.recentReanalysisCalls).toEqual([source.jobId])
+
+    // Quota/tier/priority: base 10 + pro bonus 5.
+    expect(queue.jobs).toHaveLength(1)
+    expect(queue.jobs[0].priority).toBe(15)
+    expect(queue.jobs[0].owner_ids).toEqual([OWNER, 'auth0|coach-1'])
+    expect(queue.jobs[0].session_token).toBe(source.sessionToken)
+    expect(queue.jobs[0].player_index).toBe(source.playerIndex)
+    expect(queue.jobs[0].video_key).toBe(source.videoKey)
+    expect(queue.jobs[0].angle).toBeNull()
+
+    // Persist carries lineage + source context.
+    expect(store.persisted).toHaveLength(1)
+    const record = store.persisted[0] as Record<string, unknown>
+    expect(record.serverJobId).toBe(outcome.serverJobId)
+    expect(record.auth0Id).toBe(OWNER)
+    expect(record.requestedBy).toBe('auth0|coach-1')
+    expect(record.studentId).toBe(source.studentId)
+    expect(record.videoKey).toBe(source.videoKey)
+    expect(record.sessionToken).toBe(source.sessionToken)
+    expect(record.playerIndex).toBe(source.playerIndex)
+    expect(record.model).toBe('gemini-2.5-pro')
+    expect(record.reanalyzedFromJobId).toBe(source.jobId)
+    expect(record.analysisKind).toBe('reanalyze')
+
+    // Usage recorded as reanalysis (not normal analysis).
+    expect(store.usage).toEqual([{ org: ORG, kind: 'analysis_reanalyze' }])
+  })
+
+  test('cooldown rejects before quota/persist/enqueue', async () => {
+    setToken(SECRET)
+    const rate = makeRate()
+    const queue = makeQueue()
+    const store = makeStore({
+      memberships: [{ org_auth0_id: ORG }],
+      tier: 'elite',
+      recentReanalysis: 'job-prev',
+    })
+    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(rate, queue, store))
+
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) throw new Error('unreachable')
+    expect(outcome.status).toBe(429)
+    expect(outcome.body.code).toBe('RATE_LIMITED')
+    expect(outcome.body.message).toBe('This analysis was recently reanalyzed. Try again later.')
+    expect(outcome.body.retryable).toBe(true)
+    expect(outcome.body.retry_after).toBeUndefined()
+    expect(store.recentReanalysisCalls).toEqual([source.jobId])
+    expect(queue.jobs).toEqual([])
+    expect(store.persisted).toEqual([])
+    expect(store.usage).toEqual([])
+  })
+
+  test('reanalyze rate limit rejects with reanalyze bucket key', async () => {
+    setToken(SECRET)
+    const rate = makeRate([`reanalyze:${OWNER}`])
+    const queue = makeQueue()
+    const store = makeStore({ memberships: [{ org_auth0_id: ORG }] })
+    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(rate, queue, store))
+
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) throw new Error('unreachable')
+    expect(outcome.status).toBe(429)
+    expect(outcome.body.message).toBe('Reanalysis limit reached. Try again later.')
+    expect(outcome.body.retry_after).toBeGreaterThan(0)
+    expect(store.recentReanalysisCalls).toEqual([])
+    expect(queue.jobs).toEqual([])
+    expect(store.persisted).toEqual([])
+  })
+
+  test('org quota exhaustion rejects reanalysis and enqueues nothing', async () => {
+    setToken(SECRET)
+    const rate = makeRate()
+    const queue = makeQueue()
+    const store = makeStore({
+      memberships: [{ org_auth0_id: ORG }],
+      quota: { allowed: false, retryAfterSec: 77 },
+      tier: 'elite',
+    })
+    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(rate, queue, store))
+
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) throw new Error('unreachable')
+    expect(outcome.status).toBe(429)
+    expect(outcome.body.code).toBe('RATE_LIMITED')
+    expect(outcome.body.retry_after).toBe(77)
+    expect(queue.jobs).toEqual([])
+    expect(store.persisted).toEqual([])
+    expect(store.usage).toEqual([])
+  })
+
+  test('falls back to owner org scope when membership lookup fails', async () => {
+    setToken(SECRET)
+    const queue = makeQueue()
+    const store = makeStore({ membershipsError: true, tierError: true })
+    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(makeRate(), queue, store))
+
+    expect(outcome.ok).toBe(true)
+    // membership resolution fell back to owner, tier fell back to free => base 10.
+    expect(queue.jobs[0].priority).toBe(10)
+    expect(queue.jobs[0].owner_ids).toEqual([OWNER, 'auth0|coach-1'])
+    expect(store.usage).toEqual([{ org: OWNER, kind: 'analysis_reanalyze' }])
   })
 })

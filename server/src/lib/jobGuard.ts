@@ -9,6 +9,7 @@ import { resolveCaller, type Caller } from './caller'
 import { markEngineJobFailed } from './engine'
 import { getJob } from './jobs'
 import { buildError, type CoachAIError } from './errors'
+import type { Permission } from './permissions'
 
 export type AuthorizeJobResult =
   { ok: true; caller: Caller } | { ok: false; status: 403; error: CoachAIError }
@@ -21,15 +22,19 @@ export type JobGuardDeps = {
 }
 
 /**
- * Ownership + finding.review gate. The owning account self-passes; other
- * members need the finding.review permission. Returns the resolved caller
- * so handlers keep using `caller.verified` for attribution/rate limits.
+ * Ownership + permission gate. The owning account self-passes; other members
+ * need `permission` (defaults to finding.review). When a `resource` is
+ * provided, the non-owner decision goes through `caller.decide()` (team/self
+ * scope enforced); otherwise it falls back to the flat permission check to
+ * preserve existing no-context call sites.
  */
 export const authorizeJob = async (
   auth0Id: string,
   request: Request,
   deniedMessage: string,
   deps?: Pick<JobGuardDeps, 'resolveCaller'>,
+  permission: Permission = 'finding.review',
+  resource?: { teamId?: string | null; ownerId?: string | null },
 ): Promise<AuthorizeJobResult> => {
   const caller = await (deps?.resolveCaller ?? resolveCaller)(auth0Id, request)
   if (!caller.verified) {
@@ -39,8 +44,13 @@ export const authorizeJob = async (
       error: buildError('FORBIDDEN', 'Missing verified identity', false),
     }
   }
-  if (caller.verified !== auth0Id && !caller.can('finding.review')) {
-    return { ok: false, status: 403, error: buildError('FORBIDDEN', deniedMessage, false) }
+  if (caller.verified !== auth0Id) {
+    const allowed = resource
+      ? caller.decide(permission, resource).allow
+      : caller.can(permission)
+    if (!allowed) {
+      return { ok: false, status: 403, error: buildError('FORBIDDEN', deniedMessage, false) }
+    }
   }
   return { ok: true, caller }
 }

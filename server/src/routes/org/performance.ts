@@ -1,6 +1,7 @@
 import {
   compareStudents,
   deletePerformanceMetric,
+  getPerformanceMetric,
   getStudentTrends,
   listPerformance,
   updatePerformanceMetric,
@@ -8,8 +9,9 @@ import {
 import { getStudent } from '../../lib/orgRoster'
 import { DEFAULT_COMPARISON_METRIC_KEY } from '../../lib/orgValidate'
 import { buildError } from '../../lib/errors'
-import { serviceGuard } from '../../lib/serviceGuard'
+import { serviceGuard, serviceGuardEnabled } from '../../lib/serviceGuard'
 import { authorizeOrg } from '../../lib/orgRoute'
+import { studentScope } from './shared'
 import { Elysia } from 'elysia'
 
 export default new Elysia()
@@ -28,6 +30,16 @@ export default new Elysia()
       set.status = 400
       return buildError('INVALID_REQUEST', 'Missing studentId parameter', false)
     }
+    const student = await getStudent(auth0Id, studentId)
+    if (!student) {
+      set.status = 404
+      return buildError('NOT_FOUND', 'Student not found', false)
+    }
+    const scope = await studentScope(auth0Id, request)
+    if (!scope.all && !(student.team_id && scope.teamIds.includes(student.team_id))) {
+      set.status = 404
+      return buildError('NOT_FOUND', 'Student not found', false)
+    }
     const metrics = await listPerformance(auth0Id, studentId, {
       metricKey: url.searchParams.get('metricKey') ?? undefined,
       from: url.searchParams.get('from') ?? undefined,
@@ -38,7 +50,22 @@ export default new Elysia()
   })
   .delete('/api/org/:auth0Id/performance/:id', async ({ params, request, set }) => {
     const { auth0Id, id } = params
-    const auth = await authorizeOrg(request, auth0Id, 'player.manage')
+    const existing = await getPerformanceMetric(auth0Id, id)
+    if (!existing) {
+      set.status = 404
+      return buildError('NOT_FOUND', 'Performance metric not found', false)
+    }
+    const student = await getStudent(auth0Id, existing.student_id)
+    if (serviceGuardEnabled()) {
+      const scope = await studentScope(auth0Id, request)
+      if (!scope.all && !(student?.team_id && scope.teamIds.includes(student.team_id))) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Performance metric not found', false)
+      }
+    }
+    const auth = await authorizeOrg(request, auth0Id, 'player.manage', {
+      teamId: student?.team_id ?? null,
+    })
     if (!auth.ok) {
       set.status = auth.status
       return auth.body
@@ -53,7 +80,22 @@ export default new Elysia()
   })
   .put('/api/org/:auth0Id/performance/:id', async ({ params, body, request, set }) => {
     const { auth0Id, id } = params
-    const auth = await authorizeOrg(request, auth0Id, 'player.manage')
+    const existing = await getPerformanceMetric(auth0Id, id)
+    if (!existing) {
+      set.status = 404
+      return buildError('NOT_FOUND', 'Performance metric not found or is analysis-linked', false)
+    }
+    const student = await getStudent(auth0Id, existing.student_id)
+    if (serviceGuardEnabled()) {
+      const scope = await studentScope(auth0Id, request)
+      if (!scope.all && !(student?.team_id && scope.teamIds.includes(student.team_id))) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Performance metric not found or is analysis-linked', false)
+      }
+    }
+    const auth = await authorizeOrg(request, auth0Id, 'player.manage', {
+      teamId: student?.team_id ?? null,
+    })
     if (!auth.ok) {
       set.status = auth.status
       return auth.body
@@ -88,6 +130,11 @@ export default new Elysia()
     }
     const student = await getStudent(auth0Id, id)
     if (!student) {
+      set.status = 404
+      return buildError('NOT_FOUND', 'Student not found', false)
+    }
+    const scope = await studentScope(auth0Id, request)
+    if (!scope.all && !(student.team_id && scope.teamIds.includes(student.team_id))) {
       set.status = 404
       return buildError('NOT_FOUND', 'Student not found', false)
     }
@@ -126,8 +173,18 @@ export default new Elysia()
       set.status = 400
       return buildError('INVALID_REQUEST', 'Provide 1-10 student ids', false)
     }
+    const scope = await studentScope(auth0Id, request)
+    if (!scope.all) {
+      for (const sid of ids) {
+        const student = await getStudent(auth0Id, sid)
+        if (!student || !(student.team_id && scope.teamIds.includes(student.team_id))) {
+          set.status = 404
+          return buildError('NOT_FOUND', 'Student not found', false)
+        }
+      }
+    }
     const metricKey = url.searchParams.get('metricKey') ?? DEFAULT_COMPARISON_METRIC_KEY
-    const comparison = await compareStudents(auth0Id, ids, metricKey)
+    const comparison = await compareStudents(auth0Id, ids, metricKey, scope)
     set.status = 200
     return { comparison }
   })

@@ -4,7 +4,8 @@
   "action": {
     "signal": "wrist_speed",
     "min_gap_s": 1.5,
-    "floor": 4.0
+    "floor": 4.0,
+    "id": "hockey_shot"
   },
   "event_types": [
     "wrist_shot",
@@ -46,7 +47,27 @@
       ],
       "weight": 0.25,
       "look_for": "stick loaded and released with the lower hand driving",
-      "drill": "Stickhandle-and-shoot reps focusing on a clean load."
+      "drill": "Stickhandle-and-shoot reps focusing on a clean load.",
+      "criterion_id": "HK01",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side"
+      ],
+      "phase_scope": [
+        "backswing",
+        "forward_swing"
+      ],
+      "implementation_note": "Image-plane elbow angle as a stick-loading proxy; the stick and puck are not tracked.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "posture",
@@ -62,7 +83,28 @@
       ],
       "weight": 0.25,
       "look_for": "chest over the puck, stable shoulders",
-      "drill": "Wall shots keeping the chest over the puck."
+      "drill": "Wall shots keeping the chest over the puck.",
+      "criterion_id": "HK02",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side",
+        "front"
+      ],
+      "phase_scope": [
+        "preparation",
+        "release"
+      ],
+      "implementation_note": "Image-plane trunk lean, not a 3D posture reconstruction.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "low_base",
@@ -78,7 +120,27 @@
       ],
       "weight": 0.3,
       "look_for": "knees bent, weight through the front foot",
-      "drill": "Squat-and-shoot: hold the low base through the follow-through."
+      "drill": "Squat-and-shoot: hold the low base through the follow-through.",
+      "criterion_id": "HK03",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side"
+      ],
+      "phase_scope": [
+        "preparation",
+        "forward_swing"
+      ],
+      "implementation_note": "Single-window image-plane knee angle, not a skating stride trajectory.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     },
     {
       "key": "hips",
@@ -94,7 +156,28 @@
       ],
       "weight": 0.2,
       "look_for": "hips and shoulders rotating through the shot",
-      "drill": "Rotational throws with a med ball."
+      "drill": "Rotational throws with a med ball.",
+      "criterion_id": "HK04",
+      "evidence_type": "conditional",
+      "validation_status": "proposed",
+      "measurement_type": "image_plane_angle",
+      "calibration": "uncalibrated_2d",
+      "allowed_views": [
+        "side",
+        "front"
+      ],
+      "phase_scope": [
+        "backswing",
+        "forward_swing"
+      ],
+      "implementation_note": "Image-plane hip angle, not a calibrated pelvis rotation.",
+      "abstention_states": [
+        "unable_to_assess",
+        "not_applicable",
+        "invalid_view",
+        "occluded",
+        "unavailable"
+      ]
     }
   ],
   "key_metrics": [
@@ -152,5 +235,55 @@
     }
   ],
   "display_s": 2.5,
-  "coaching_note": "Judge the shot: weight transfer, stick load, release, follow-through."
+  "coaching_note": "Judge the shot: weight transfer, stick load, release, follow-through.",
+  "pack_version": "0.1.0",
+  "validation_status": "proposed",
+  "scope_note": "Product-only pack for wrist, slap, snap, backhand and one-timer shots. It is not part of the research protocol and has no paper-derived criteria; criterion IDs are engine-local. Ranges are provisional product heuristics, not validated coaching standards.",
+  "phases": [
+    {
+      "id": "preparation",
+      "label": "Preparation",
+      "definition": "Grip, stance and puck positioning before the shot."
+    },
+    {
+      "id": "backswing",
+      "label": "Backswing",
+      "definition": "Stick and arms load behind the body."
+    },
+    {
+      "id": "forward_swing",
+      "label": "Forward swing",
+      "definition": "Stick accelerates toward the release point."
+    },
+    {
+      "id": "release",
+      "label": "Release",
+      "definition": "Puck leaves the stick."
+    },
+    {
+      "id": "follow_through",
+      "label": "Follow-through",
+      "definition": "Stick finishes and weight stays over the front foot."
+    },
+    {
+      "id": "recovery",
+      "label": "Recovery",
+      "definition": "Balance is regained for the next play."
+    }
+  ],
+  "objects": [],
+  "paper_criteria": [],
+  "aggregation": "disabled_until_validated",
+  "fallback": {
+    "permitted": [
+      "valid measured criteria",
+      "candidate intervals",
+      "deterministic rule outputs labelled as candidates"
+    ],
+    "restricted_states": [
+      "confirmed events",
+      "qualitative VLM observations"
+    ],
+    "note": "degraded mode reports only what pose measurements support; motion peaks stay candidates and no VLM qualitative interpretation is produced"
+  }
 }

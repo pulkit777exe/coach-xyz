@@ -8,23 +8,23 @@
 
 ## Reporting a Vulnerability
 
-Please report security vulnerabilities by emailing security@coachai.com or through the project's issue tracker.
+Please report security vulnerabilities through GitHub's private security advisory flow for this repository. If private advisories are unavailable, contact the repository maintainers directly before opening a public issue.
 
-The project incharge will respond to reported vulnerabilities within 45 days.
+We aim to acknowledge reports within 5 business days and provide a remediation timeline after triage.
 
 ## Troubleshooting
 
 ### Common Issues
 
 **Database Connection Failed**
-- Ensure PostgreSQL is running: `docker compose up -d db`
+- Ensure PostgreSQL is running: `docker compose up -d database`
 - Check connection string in `.env` file
 - Verify `DATABASE_URL` is set correctly
 
-**Redis Connection Failed**
-- Ensure Redis is running: `docker compose up -d redis`
-- Check connection string in `.env` file
-- Verify `UPSTASH_REDIS_REST_URL` is set correctly
+The application is Redis-free; there is no Redis service or `UPSTASH_*`
+variable to configure. Job state, share tokens, report jobs and org data live in
+Postgres, and rate limiting is a bounded in-memory limiter per instance (see
+`docs/DURABLE_STATE.md`).
 
 **Node.js Version Mismatch**
 - Ensure Node.js 20+ is installed

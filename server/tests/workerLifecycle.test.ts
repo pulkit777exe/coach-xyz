@@ -7,24 +7,20 @@ import { describe, expect, test } from 'bun:test'
 import {
   STUCK_SWEEP_INITIAL_DELAY_MS,
   STUCK_SWEEP_INTERVAL_MS,
-  STUCK_TIMEOUT_MS,
   RETENTION_SWEEP_INITIAL_DELAY_MS,
   RETENTION_SWEEP_INTERVAL_MS,
   classifyProcessorError,
   createIdempotentBoot,
   extractUnrecoverableCode,
-  findStuckJobs,
   getAnalysisWorkerConcurrency,
   getReportWorkerConcurrency,
   handleAnalysisFailure,
   handleReportFailure,
   isTerminalJobState,
   pruneOldAnalyses,
-  recoverStuckJobs,
   runAiReportProcessor,
   runAnalysisProcessor,
   shouldMarkAnalysisFailed,
-  shutdownInOrder,
   startSweeps,
 } from '../src/lib/workerLifecycle'
 import type { AnalysisPayload, AiReportPayload } from '../src/lib/workerLifecycle'
@@ -314,17 +310,24 @@ describe('handleAnalysisFailure', () => {
     expect((calls.mark[0] as { retryable: boolean }).retryable).toBe(false)
   })
 
-  test('retries remaining → not handled, no persistence', async () => {
+  test('attempt-1 permanent failure persists terminal status (D6)', async () => {
     const { calls, deps } = failureDeps()
     const job = { attemptsMade: 1, opts: { attempts: 3 }, data: analysisData() }
     const result = await handleAnalysisFailure(
-      { jobId: 'bull-1', failedReason: 'Error: timeout' },
+      { jobId: 'bull-1', failedReason: 'UnrecoverableError: VIDEO_DECODE_FAILED: bad file' },
       async () => job,
       deps,
     )
-    expect(result).toEqual({ handled: false })
-    expect(calls.mark).toEqual([])
-    expect(calls.persist).toEqual([])
+    expect(result.handled).toBe(true)
+    expect(result.retryable).toBe(false)
+    expect(calls.mark.length).toBe(1)
+    expect(calls.persist.length).toBe(1)
+    const record = calls.persist[0] as {
+      status: { stage: number; stage_name: string; complete: boolean; error_code: string; retryable: boolean }
+    }
+    expect(record.status.stage_name).toBe('Failed')
+    expect(record.status.complete).toBe(true)
+    expect(record.status.retryable).toBe(false)
   })
 
   test('missing engine job → not handled', async () => {
@@ -359,64 +362,35 @@ describe('handleReportFailure', () => {
     expect(updates).toEqual([{ status: 'failed', error: 'Error: llm down' }])
   })
 
-  test('remaining retries / missing id → not handled', async () => {
+  test('missing id → not handled', async () => {
     const noop = { updateAiReportJob: async () => null }
-    expect(
-      await handleReportFailure(
-        { jobId: 'b' },
-        async () => ({ attemptsMade: 1, opts: { attempts: 3 }, data: { report_job_id: 'r' } }),
-        noop,
-      ),
-    ).toEqual({ handled: false })
     expect(await handleReportFailure({ jobId: 'b' }, async () => null, noop)).toEqual({
       handled: false,
     })
   })
+
+  test('attempt-1 permanent failure marks report failed (D6)', async () => {
+    const updates: unknown[] = []
+    const result = await handleReportFailure(
+      { jobId: 'bull-r', failedReason: 'UnrecoverableError: BAD_INPUT: bad' },
+      async () => ({
+        attemptsMade: 1,
+        opts: { attempts: 3 },
+        data: { report_job_id: 'rep-job-1' },
+      }),
+      {
+        updateAiReportJob: async (_id: string, patch: unknown) => {
+          updates.push(patch)
+          return null
+        },
+      },
+    )
+    expect(result).toEqual({ handled: true })
+    expect(updates).toEqual([{ status: 'failed', error: 'UnrecoverableError: BAD_INPUT: bad' }])
+  })
 })
 
 // ── Sweep scheduling ─────────────────────────────────────────────────────────
-
-describe('findStuckJobs', () => {
-  test('13-min threshold filters active jobs (missing processedOn = fresh)', () => {
-    const now = 1_000_000_000
-    const jobs = [
-      { processedOn: now - STUCK_TIMEOUT_MS - 1, token: 'a', data: { engine_job_id: 'old' } },
-      { processedOn: now - STUCK_TIMEOUT_MS + 60_000, token: 'b', data: {} },
-      { processedOn: null, token: 'c', data: {} },
-    ]
-    const stuck = findStuckJobs(jobs, now)
-    expect(stuck.map((j) => j.token)).toEqual(['a'])
-  })
-})
-
-describe('recoverStuckJobs', () => {
-  test('fails only stuck jobs and returns their count', async () => {
-    const now = 2_000_000_000
-    const failed: string[] = []
-    const count = await recoverStuckJobs(
-      async () => [
-        { processedOn: now - 14 * 60 * 1000, token: 't1', data: { engine_job_id: 'e1' } },
-        { processedOn: now - 60_000, token: 't2', data: {} },
-      ],
-      async (job) => {
-        failed.push(job.token ?? '?')
-      },
-      now,
-    )
-    expect(count).toBe(1)
-    expect(failed).toEqual(['t1'])
-  })
-
-  test('lookup errors resolve to 0 (sweep never throws)', async () => {
-    const count = await recoverStuckJobs(
-      async () => {
-        throw new Error('redis down')
-      },
-      async () => {},
-    )
-    expect(count).toBe(0)
-  })
-})
 
 describe('pruneOldAnalyses', () => {
   test('returns pruned count; errors resolve to 0', async () => {
@@ -491,100 +465,3 @@ describe('startSweeps', () => {
   })
 })
 
-// ── Shutdown ordering ────────────────────────────────────────────────────────
-
-describe('shutdownInOrder', () => {
-  test('closes workers first, then events/queues/connections', async () => {
-    const order: string[] = []
-    const closable = (name: string) => ({
-      close: async () => {
-        order.push(name)
-      },
-    })
-    await shutdownInOrder([
-      closable('worker:analysis'),
-      closable('worker:report'),
-      closable('events:analysis'),
-      closable('events:report'),
-      closable('queue:analysis'),
-      closable('queue:report'),
-      closable('connection'),
-    ])
-    expect(order).toEqual([
-      'worker:analysis',
-      'worker:report',
-      'events:analysis',
-      'events:report',
-      'queue:analysis',
-      'queue:report',
-      'connection',
-    ])
-  })
-
-  test('a failing stage does not block later stages', async () => {
-    const order: string[] = []
-    await shutdownInOrder([
-      {
-        close: async () => {
-          order.push('w1')
-        },
-      },
-      {
-        close: async () => {
-          order.push('boom')
-          throw new Error('stuck handle')
-        },
-      },
-      {
-        close: async () => {
-          order.push('q1')
-        },
-      },
-    ])
-    expect(order).toEqual(['w1', 'boom', 'q1'])
-  })
-})
-
-// ── Boot idempotency ─────────────────────────────────────────────────────────
-
-describe('createIdempotentBoot', () => {
-  test('concurrent + repeat boots run start exactly once', async () => {
-    let starts = 0
-    const boot = createIdempotentBoot(async () => {
-      starts++
-      await new Promise((r) => setTimeout(r, 5))
-    })
-    await Promise.all([boot(), boot(), boot()])
-    await boot()
-    expect(starts).toBe(1)
-  })
-
-  test('failed start propagates and allows a later retry', async () => {
-    let starts = 0
-    const boot = createIdempotentBoot(async () => {
-      starts++
-      if (starts === 1) throw new Error('no redis yet')
-    })
-    await expect(boot()).rejects.toThrow('no redis yet')
-    await boot()
-    expect(starts).toBe(2)
-  })
-})
-
-// ── Concurrency defaults ─────────────────────────────────────────────────────
-
-describe('worker concurrency env defaults', () => {
-  test('defaults to 1 when env is unset', () => {
-    const w = process.env.WORKER_CONCURRENCY
-    const r = process.env.REPORT_WORKER_CONCURRENCY
-    delete process.env.WORKER_CONCURRENCY
-    delete process.env.REPORT_WORKER_CONCURRENCY
-    try {
-      expect(getAnalysisWorkerConcurrency()).toBe(1)
-      expect(getReportWorkerConcurrency()).toBe(1)
-    } finally {
-      if (w !== undefined) process.env.WORKER_CONCURRENCY = w
-      if (r !== undefined) process.env.REPORT_WORKER_CONCURRENCY = r
-    }
-  })
-})

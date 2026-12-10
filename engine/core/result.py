@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from datetime import UTC, datetime
 
@@ -14,15 +15,17 @@ from . import (
     judge,
     measure,
     metrics,
+    movement,
     performance,
     provenance,
 )
 from .judge import Judgement
 from .motion import Candidate
 from .sports import Pack
+from .summary_contract import SUMMARY_SCHEMA_VERSION as SCHEMA_VERSION
 from .track import Track
 
-SCHEMA_VERSION = 5
+log = logging.getLogger("engine.result")
 
 
 def _band(conf: float) -> str:
@@ -56,6 +59,7 @@ def _events(
     angle: str | None,
     matchups: dict[int, dict] | None = None,
     research_mode: bool = False,
+    measured: list[dict] | None = None,
 ) -> list[dict]:
     events = []
     for i, c in enumerate(cands):
@@ -63,19 +67,22 @@ def _events(
         if not isinstance(verdict, dict):
             continue
         is_event = verdict.get("is_event")
-        if is_event is not True:
+        state = _event_state(verdict)
+        if is_event is not True or state == "rejected":
             continue
-        rows = measure.measure(
-            track, c.i, c.side, pack, angle=angle, research=research_mode
-        )["criteria"]
+        pre = measured[i] if measured is not None and i < len(measured) else None
+        rows = pre.get("criteria") if isinstance(pre, dict) else None
+        if not isinstance(rows, list):
+            rows = measure.measure(
+                track, c.i, c.side, pack, angle=angle, research=research_mode
+            )["criteria"]
         ratings = verdict.get("ratings")
         measure.apply_ratings(rows, ratings if isinstance(ratings, dict) else {})
         detail = measure.combine_detail(rows)
         score, coverage = detail["value"], detail["coverage"]
-        state = _event_state(verdict)
         k = len(events) + 1
         try:
-            pose_conf = float(track.conf[c.i]) if i < len(track.conf) else 0.0
+            pose_conf = float(track.conf[c.i])
         except Exception:  # noqa: BLE001
             pose_conf = 0.0
         if not np.isfinite(pose_conf):
@@ -113,12 +120,20 @@ def _events(
         if feedback is None or not isinstance(feedback, str):
             feedback = ""
         tags_raw = verdict.get("tags")
-        tags = [str(t) for t in tags_raw if t is not None] if isinstance(tags_raw, (list, tuple)) else []
+        tags = (
+            [str(t) for t in tags_raw if t is not None]
+            if isinstance(tags_raw, (list, tuple))
+            else []
+        )
         pressure = verdict.get("pressure")
         if not isinstance(pressure, str):
             pressure = "unknown"
         ev_type = verdict.get("type")
-        ev_type = ev_type if isinstance(ev_type, str) and ev_type else ("other" if "other" in pack.event_types else pack.event_types[0])
+        ev_type = (
+            ev_type
+            if isinstance(ev_type, str) and ev_type
+            else ("other" if "other" in pack.event_types else pack.event_types[0])
+        )
         ev_result = verdict.get("result")
         ev_result = ev_result if isinstance(ev_result, str) and ev_result else "unknown"
         try:
@@ -290,12 +305,31 @@ def _session_text(
     if not tactical_summary:
         # Avoid duplicating the fallback session summary in the pure-fallback case.
         tactical_summary = "" if not model_text else fallback_text
+    priority_drill = judgement.priority_drill or (
+        drills.get(weak[0], "") if weak else ""
+    )
+    drill_cards = [
+        c
+        for c in (getattr(judgement, "drill_cards", None) or [])
+        if isinstance(c, dict)
+    ]
+    if not drill_cards and priority_drill:
+        why = (judgement.focus_areas or [label[k] for k in weak] or [None])[0]
+        drill_cards = [
+            {
+                "title": priority_drill,
+                "why": why,
+                "cue": None,
+                "reps": None,
+                "success_criteria": None,
+            }
+        ]
     return {
         "text": text,
         "strengths": judgement.strengths or strong,
         "focus_areas": judgement.focus_areas or [label[k] for k in weak],
-        "priority_drill": judgement.priority_drill
-        or (drills.get(weak[0], "") if weak else ""),
+        "priority_drill": priority_drill,
+        "drill_cards": drill_cards[:4],
         "tactical_summary": tactical_summary,
         "key_insights": judgement.key_insights or fallback_insights,
     }
@@ -333,7 +367,9 @@ def _composite(events: list[dict], avg: float | None) -> dict:
 
 
 def _event_detection(
-    cands: list[Candidate], judgement: Judgement, failures_list: list[dict] | None = None
+    cands: list[Candidate],
+    judgement: Judgement,
+    failures_list: list[dict] | None = None,
 ) -> dict:
     states = Counter(_event_state(judgement.verdicts.get(i)) for i in range(len(cands)))
     n_cands = len(cands)
@@ -381,7 +417,9 @@ def _event_detection(
             unseen_set.add(i)
     unseen = sorted(i for i in unseen_set if 0 <= i < n_cands)
     unseen_times = [round(float(cands[i].t), 2) for i in unseen]
-    uncertain_or_candidate_states = states.get("candidate", 0) + states.get("uncertain", 0)
+    uncertain_or_candidate_states = states.get("candidate", 0) + states.get(
+        "uncertain", 0
+    )
     partial = bool(unseen) or uncertain_or_candidate_states > 0
     reviewed_states = states.get("confirmed", 0) + states.get("rejected", 0)
     out = {
@@ -475,8 +513,10 @@ def build(
     matchups: dict[int, dict] | None = None,
     research_mode: bool = False,
     detected_angle: str | None = None,
+    measured: list[dict] | None = None,
 ) -> dict:
     failures_list = list(failures_list or [])
+    angle = angle or params.get("angle")
     old_provenance = {
         "engine": config.ENGINE_VERSION,
         "pipeline": config.PIPELINE_VERSION,
@@ -497,7 +537,7 @@ def build(
         media=media,
         video_sha256=video_sha256,
         judgement=judgement,
-        angle=angle or params.get("angle"),
+        angle=angle,
         angle_source=angle_source,
         detected_angle=detected_angle,
         pack_changed_after_judge=pack_changed_after_judge,
@@ -521,9 +561,10 @@ def build(
         cands,
         judgement,
         pack,
-        angle or params.get("angle"),
+        angle,
         matchups,
         research_mode=research_mode,
+        measured=measured,
     )
     confirmed_events = [e for e in events if e.get("event_state") == "confirmed"]
     scored = [e["score"] for e in confirmed_events if e["score"] is not None]
@@ -569,11 +610,68 @@ def build(
     text = _session_text(
         confirmed_events, stats, pack, judgement, session_metrics, professional
     )
+    try:
+        raw_drill_cards = getattr(judgement, "drill_cards", None) or []
+        if not isinstance(raw_drill_cards, list):
+            raw_drill_cards = []
+        model_count = len(raw_drill_cards)
+        valid_model_cards = [c for c in raw_drill_cards if isinstance(c, dict)]
+        invalid_dropped = model_count - len(valid_model_cards)
+        final_cards = text.get("drill_cards") if isinstance(text, dict) else []
+        if not isinstance(final_cards, list):
+            final_cards = []
+        final_count = len(final_cards)
+        fallback_synthesized = len(valid_model_cards) == 0 and final_count > 0
+        has_structured_fields = any(
+            isinstance(c, dict)
+            and any(
+                isinstance(c.get(f), str) and c.get(f).strip()
+                for f in ("why", "cue", "reps", "success_criteria")
+            )
+            for c in final_cards
+        )
+        log.info(
+            "drill_cards_telemetry job_id=%s source=%s drill_cards_model_count=%d drill_cards_invalid_dropped=%d drill_cards_fallback_synthesized=%s drill_cards_final_count=%d has_structured_fields=%s",
+            job_id,
+            getattr(judgement, "source", None),
+            model_count,
+            invalid_dropped,
+            fallback_synthesized,
+            final_count,
+            has_structured_fields,
+        )
+    except Exception:
+        log.warning("drill_cards_telemetry_failed job_id=%s", job_id, exc_info=True)
     findings = _findings(events, track, media.fps, pack, provenance_block)
     composite = _composite(confirmed_events, avg)
     event_detection = _event_detection(cands, judgement, failures_list)
 
     issues = []
+    view_rows = [
+        row
+        for event in events
+        for row in event["measurements"]
+        if row.get("view_verified") is False
+    ]
+    if view_rows:
+        affected = sorted({row["criterion_id"] for row in view_rows})
+        view_state = (
+            "invalid_view"
+            if angle not in measure.UNDECLARED_VIEWS
+            else "view_unverified"
+        )
+        issues.append(view_state)
+        failures_list.append(
+            failures.failure(
+                "F05_UNSUITABLE_VIEW",
+                "measure",
+                "camera view is undeclared or unsuitable for one or more criteria",
+                view_state=view_state,
+                effective_angle=angle,
+                detected_angle=detected_angle,
+                affected_criteria=affected[:8],
+            ).to_dict()
+        )
     if track.coverage < 0.5:
         issues.append("low_track_coverage")
         failures_list.append(
@@ -607,7 +705,10 @@ def build(
                 confirmed_events=len(confirmed_events),
             ).to_dict()
         )
-    if composite.get("coverage") is not None and composite["coverage"] < measure.MIN_MEASURED_COVERAGE:
+    if (
+        composite.get("coverage") is not None
+        and composite["coverage"] < measure.MIN_MEASURED_COVERAGE
+    ):
         issues.append("insufficient_measurement_coverage")
         failures_list.append(
             failures.failure(
@@ -665,6 +766,12 @@ def build(
             "mean_confidence": round(mean_conf, 2),
             "longest_gap_s": round(track.longest_gap_s, 2),
         },
+        "movement_map": movement.build(
+            track,
+            getattr(track, "camera_motion", "unknown"),
+            sport=pack.name,
+            action_id=pack.action_id,
+        ),
         "summary": {
             **stats,
             "rating": measure.rating_label(avg),

@@ -2,7 +2,7 @@
 
 import json
 
-from .sports import Pack
+from .sports import KNOWN, Pack, load
 
 USER_OPEN, USER_CLOSE = "<<<UNTRUSTED-USER-CONTENT>>>", "<<<END-UNTRUSTED-CONTENT>>>"
 ORG_OPEN, ORG_CLOSE = "<<<ORG-DATA>>>", "<<<END-ORG-DATA>>>"
@@ -62,10 +62,19 @@ def judge_prompt(pack: Pack, sport_known: bool, moments: list[dict]) -> str:
             "First identify the sport: one of basketball, football, cricket, tennis, baseball, hockey, or "
             "'generic' if none fits."
         )
-    out.append(f"Allowed event types: {', '.join(pack.event_types)}.")
-    if pack.results:
-        out.append(f"Allowed results: {', '.join(pack.results)}.")
-    if pack.criteria:
+        out.append("Use the event types and outcomes for the sport you identify:")
+        for sport in (*KNOWN, "generic"):
+            detected = load(sport)
+            out.append(
+                f"- {sport}: types {', '.join(detected.event_types)}. "
+                f"Outcomes {', '.join(detected.results)}."
+            )
+        out.append("Leave criterion ratings empty when the sport is being identified.")
+    else:
+        out.append(f"Allowed event types: {', '.join(pack.event_types)}.")
+        if pack.results:
+            out.append(f"Allowed results: {', '.join(pack.results)}.")
+    if sport_known and pack.criteria:
         out.append(
             "For criteria that need qualitative judgement, rate them on this four-level ordinal scale: "
             "not_demonstrated, inconsistent, functional, consistent. Use unable_to_assess when the video "
@@ -83,9 +92,14 @@ def judge_prompt(pack: Pack, sport_known: bool, moments: list[dict]) -> str:
             f"#{m['n']} at about {m['time']:.1f}s of the video. Measured: {measured}."
         )
     out.append(
-        "\nFor every candidate set is_event=false if it is not a real attempt or action. "
-        "Then give a two-sentence session summary, up to three strengths, up to three focus areas and one "
-        "priority drill for the next session. Add the tactical_summary and key_insights described in the "
+        "\nReturn exactly one verdict for each candidate listed above. Never return a verdict for an unlisted number. "
+        "Use state=rejected when you can rule out a real action and state=uncertain when footage is inconclusive. "
+        "Base the session summary, strengths, focus areas and drills on confirmed moments only. "
+        "If none are confirmed, leave these fields empty. Otherwise give a two-sentence session summary, "
+        "up to three strengths, up to three focus areas and one "
+        "priority drill for the next session. If useful, also return up to 2 drill_cards; each drill_card should include "
+        "title, why, cue, reps, and success_criteria (short actionable strings). "
+        "Add the tactical_summary and key_insights described in the "
         "system instructions, plus tags and a pressure label for each event."
     )
     return "\n".join(out)

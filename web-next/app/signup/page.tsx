@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getSession } from '@/lib/session'
+import { STARTER_PLAN_SUMMARY } from '@/lib/pricing'
 import { Button } from '@/components/9ui/ui/button'
 
 export const metadata = { title: 'Sign up | CoachXYZ' }
@@ -26,16 +27,14 @@ export default async function SignupPage() {
         <h1 className="mt-3 text-[24px] font-bold leading-tight tracking-[-0.01em]">
           Create your coaching workspace
         </h1>
-        <p className="mt-1.5 text-body leading-5 text-muted-foreground">
-          Free for up to 5 athletes. No credit card required.
-        </p>
+        <p className="mt-1.5 text-body leading-5 text-muted-foreground">{STARTER_PLAN_SUMMARY}</p>
         <div className="mt-6">
           <Button
             nativeButton={false}
             render={<a href="/auth/login?screen_hint=signup&returnTo=/dashboard" />}
             className="h-10 w-full rounded-[6px] bg-primary text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
           >
-            Sign up with Auth0
+            Create account
           </Button>
           <p className="mt-4 text-center text-caption leading-4 text-muted-foreground">
             Already have an account?{' '}

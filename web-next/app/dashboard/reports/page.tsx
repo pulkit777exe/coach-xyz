@@ -1,11 +1,9 @@
 import type { Metadata } from 'next'
-import { getSession } from '@/lib/session'
-import { redirect } from 'next/navigation'
-import { getOrgContext, orgReports, orgStudents } from '@/lib/serverData'
+import { loadPage } from '../_shell'
+import { orgReports, orgStudents } from '@/lib/serverData'
 import ReportsClient from '@/components/org/ReportsClient'
 import PageHeader from '@/components/org/PageHeader'
 import { hasPermission, REPORT_SEND_ROLES } from '@/lib/permissions'
-import { unstable_noStore as noStore } from 'next/cache'
 
 export const metadata: Metadata = {
   title: 'Reports | CoachXYZ',
@@ -13,12 +11,10 @@ export const metadata: Metadata = {
 }
 
 export default async function ReportsPage() {
-  noStore()
-  const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
-  if (!session) redirect('/auth/login')
-  const { auth0Id, role } = orgCtx
-
-  const [reportsRes, studentsRes] = await Promise.all([orgReports(auth0Id), orgStudents(auth0Id)])
+  const { auth0Id, role, data } = await loadPage('org', {
+    reports: (ctx) => orgReports(ctx.auth0Id).catch(() => null),
+    students: (ctx) => orgStudents(ctx.auth0Id).catch(() => ({ students: [] })),
+  })
 
   return (
     <div className="bg-grid relative mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
@@ -30,10 +26,11 @@ export default async function ReportsPage() {
       <div className="mt-6">
         <ReportsClient
           auth0Id={auth0Id}
-          initialReports={reportsRes.reports}
-          students={studentsRes.students}
+          initialReports={data.reports?.reports ?? []}
+          students={data.students.students}
           canWrite={hasPermission(role, 'report.create')}
           canSend={REPORT_SEND_ROLES.includes(role)}
+          initialLoadFailed={data.reports === null}
         />
       </div>
     </div>

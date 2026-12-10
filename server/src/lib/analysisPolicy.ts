@@ -105,6 +105,25 @@ export const retentionDays = (): number => {
 }
 
 /**
+ * Most recent reanalysis job id for a source analysis within the cooldown
+ * window (default 24h). Used to enforce one reanalysis per source job per day.
+ */
+export const getRecentReanalysisJobId = async (
+  sourceJobId: string,
+  windowHours = 24,
+): Promise<string | null> => {
+  return withHistoryStore(async (db) => {
+    const rows = await db<{ server_job_id: string }[]>`
+      select server_job_id from analysis_history
+      where reanalyzed_from_job_id = ${sourceJobId}
+        and requested_at >= now() - (${windowHours} * interval '1 hour')
+      limit 1;
+    `
+    return rows?.[0]?.server_job_id ?? null
+  })
+}
+
+/**
  * Delete analyses (plus findings + chat) older than the retention window.
  * Derived rows go first so no orphans survive the history delete. Returns
  * the number of analyses pruned.
@@ -113,19 +132,22 @@ export const retentionDays = (): number => {
 export const pruneRetention = async (): Promise<number> => {
   const days = retentionDays()
   return (
-    (await withHistoryStore(async (db) => {
-      const stale = await db<{ server_job_id: string }[]>`
+    (await withHistoryStore(async (db) =>
+      db.begin(async (tx) => {
+        const stale = await tx<{ server_job_id: string }[]>`
       select server_job_id from analysis_history
       where requested_at < now() - (${days} || ' days')::interval;
     `
-      if (!stale?.length) return 0
-      const ids = stale.map((r) => r.server_job_id)
-      await db`delete from findings where server_job_id = any(${ids});`
-      await db`delete from clips where server_job_id = any(${ids});`
-      await db`delete from player_events where server_job_id = any(${ids});`
-      await db`delete from chat_messages where server_job_id = any(${ids});`
-      await db`delete from analysis_history where server_job_id = any(${ids});`
-      return ids.length
-    })) ?? 0
+        if (!stale?.length) return 0
+        const ids = stale.map((r) => r.server_job_id)
+        await tx`delete from findings where server_job_id = any(${ids});`
+        await tx`delete from clips where server_job_id = any(${ids});`
+        await tx`delete from player_events where server_job_id = any(${ids});`
+        await tx`delete from chat_messages where server_job_id = any(${ids});`
+        await tx`delete from analysis_stages where server_job_id = any(${ids});`
+        await tx`delete from analysis_history where server_job_id = any(${ids});`
+        return ids.length
+      }),
+    )) ?? 0
   )
 }

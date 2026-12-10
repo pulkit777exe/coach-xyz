@@ -5,6 +5,7 @@ import subprocess
 import pytest
 
 from core import events, jobs, llm, matchup, motion, people, pipeline, sports, storage
+from core import video as media_video
 from core.errors import EngineError
 from core.track import Lock
 
@@ -49,6 +50,21 @@ def test_scan_orders_players_left_to_right_and_keeps_a_signature(video):
     assert [p["player_index"] for p in found] == [1, 2]
     assert found[0]["bbox"]["x_min"] < found[1]["bbox"]["x_min"]
     assert all(p["signature"] and p["crop_base64"] for p in found)
+
+
+def test_proxy_keeps_source_timing_after_a_skipped_video_span(video, tmp_path):
+    proxy = str(tmp_path / "proxy.mp4")
+    segments = media_video.build_proxy(
+        video,
+        proxy,
+        box_at=lambda t: None,
+        marks=[],
+        windows=[(1, 3), (8, 10)],
+        fps=5,
+    )
+    assert segments[1].reel_start == pytest.approx(2.2)
+    assert media_video.to_reel(segments, 9) == pytest.approx(3.2)
+    assert media_video.probe(proxy).duration == pytest.approx(4.4)
 
 
 def test_matchup_pairs_the_action_with_the_nearest_defender(video):
@@ -120,6 +136,9 @@ def test_job_emits_ordered_lifecycle_events_and_a_complete_result(video, wait):
         "tempo",
     }
     assert result["athlete"]["track_coverage"] > 0.8
+    assert result["movement_map"] is not None
+    assert result["movement_map"]["samples"] > 0
+    assert result["movement_map"]["camera_motion"] in ("static", "panning", "unknown")
     assert result["provenance"]["judged_by"] == "model" and result["degraded"] == []
     assert result["provenance"]["manifest"]["sport_pack"]["sha256"]
     assert result["provenance"]["manifest"]["prompt"]["hash"]
@@ -245,6 +264,34 @@ def test_model_outage_degrades_to_rules_but_still_delivers(video, wait, monkeypa
     assert result["event_detection"]["candidate"] >= 3
 
 
+def test_rules_fallback_measures_the_remaining_candidate(video, wait, monkeypatch):
+    monkeypatch.setattr(pipeline, "make_model", lambda: fakes.FakeModel(fail=True))
+    detect = motion.candidates
+
+    def candidates(track, pack, strict=False):
+        candidates = detect(track, pack)
+        return candidates[-1:] if strict else candidates
+
+    monkeypatch.setattr(motion, "candidates", candidates)
+    jobs.create("fallback", params(video, render=False))
+    assert wait("fallback")["state"] == "completed"
+    (event,) = jobs.load_result("fallback")["events"]
+    assert event["t"] == pytest.approx(A_TIMES[-1], abs=0.4)
+    times = [t for row in event["measurements"] for t in row["source_t"]]
+    assert times and all(abs(t - event["t"]) < 0.5 for t in times)
+
+
+def test_clip_without_candidates_has_no_model_outage(video, wait, monkeypatch):
+    monkeypatch.setattr(motion, "candidates", lambda *args, **kwargs: [])
+    jobs.create("no-candidates", params(video, render=False))
+    done = wait("no-candidates")
+    assert done["state"] == "completed"
+    assert done["degraded"] == []
+    result = jobs.load_result("no-candidates")
+    assert "no_events" in result["quality"]["issues"]
+    assert not any(f["code"] == "F11_VLM_UNAVAILABLE" for f in result["failures"])
+
+
 def test_missing_api_key_is_the_same_graceful_path(video, wait, monkeypatch):
     def no_key():
         raise llm.Unavailable("GEMINI_API_KEY is not configured")
@@ -274,9 +321,12 @@ def test_detected_sport_replaces_the_generic_pack(video, wait):
     result = jobs.load_result("sport")
     assert result["sport"] == "basketball"
     assert result["provenance"]["sport_pack"] == sports.load("basketball").version
-    assert all(
-        e["type"] in sports.load("basketball").event_types for e in result["events"]
-    )
+    assert result["events"]
+    ids = {c.criterion_id for c in sports.load("basketball").criteria}
+    for event in result["events"]:
+        assert event["type"] == "three_pointer"
+        assert event["result"] in {"made", "missed"}
+        assert {row["criterion_id"] for row in event["measurements"]} == ids
 
 
 def test_second_job_on_same_clip_reuses_tracking_and_verdicts(video, wait, monkeypatch):
@@ -294,6 +344,9 @@ def test_second_job_on_same_clip_reuses_tracking_and_verdicts(video, wait, monke
         "b:e2",
         "b:e3",
     ]
+    jobs.create("different-view", {**shared, "render": False, "angle": "front"})
+    assert wait("different-view")["state"] == "completed"
+    assert model.calls == 1
 
 
 def test_unreadable_video_fails_with_a_retryable_flag(tmp_path, wait):

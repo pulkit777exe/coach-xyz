@@ -33,17 +33,15 @@
 // first-party `dark:` literal sites disagree.
 
 import { readFileSync, readdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const GUARD = join(ROOT, 'lib', '__tests__', 'darkVariantTokens.test.ts')
 
-let failures = 0
-const fail = (msg) => {
-  failures += 1
-  console.error(`FAIL  ${msg}`)
-}
+/** @type {string[]} */
+const failures = []
+const fail = (msg) => failures.push(msg)
 
 // Shared by every read below: a comment can satisfy a guard as readily as fail one
 // (the `isoTimeGuard` lesson), so prose is stripped before any matching happens.
@@ -58,8 +56,7 @@ const stripComments = (text) =>
 const guardSrc = stripComments(readFileSync(GUARD, 'utf8'))
 const tableBlock = /const GRANDFATHERED = \[([\s\S]*?)\n\]/.exec(guardSrc)
 if (!tableBlock) {
-  fail('could not locate the GRANDFATHERED table in the guard')
-  process.exit(1)
+  throw new Error('could not locate the GRANDFATHERED table in the guard')
 }
 const entries = [...tableBlock[1].matchAll(/'([^']+)'/g)]
   .map((m) => m[1])
@@ -291,10 +288,12 @@ for (const site of sites) {
 // ── 6. Report ────────────────────────────────────────────────────────────────────
 
 const fmt = (n) => n.toFixed(2).padStart(6)
-console.log('Per-site delta: rendered-pixel movement if the `dark:` variant is removed')
-console.log('(max over R/G/B; range is across the theme surface tokens, light is inert)\n')
-console.log('site                                   base class          dark Δ /255        light Δ')
-console.log('─'.repeat(94))
+const report = []
+const writeLine = (line) => report.push(line)
+writeLine('Per-site delta: rendered-pixel movement if the `dark:` variant is removed')
+writeLine('(max over R/G/B; range is across the theme surface tokens, light is inert)\n')
+writeLine('site                                   base class          dark Δ /255        light Δ')
+writeLine('─'.repeat(94))
 for (const r of rows) {
   const name = `${r.file.replace('components/', '')}:${r.line}`.padEnd(38)
   const dark =
@@ -303,14 +302,20 @@ for (const r of rows) {
       : `${fmt(r.dark.min)}–${fmt(r.dark.max)}`
   const shown = r.dark ? `  shown ${String(r.dark.shown).padStart(2)}` : '  shown n/a'
   const light = r.light ? `${fmt(r.light.max)}  (inert)` : '   n/a'
-  console.log(`${name}${r.base.padEnd(20)}${dark}${shown}   ${light}`)
+  writeLine(`${name}${r.base.padEnd(20)}${dark}${shown}   ${light}`)
 }
-console.log('─'.repeat(94))
+writeLine('─'.repeat(94))
 const rounded = rows.map((r) => (r.dark ? Math.round(r.dark.max) : NaN))
-console.log(`sites measured: ${rows.length}   rounded Δ (dark): ${rounded.join(', ')}`)
-console.log('light Δ is 0 by construction — a `dark:` variant cannot render in the light theme.')
+writeLine(`sites measured: ${rows.length}   rounded Δ (dark): ${rounded.join(', ')}`)
+writeLine('light Δ is 0 by construction — a `dark:` variant cannot render in the light theme.')
 
-if (failures) {
-  console.error(`\n${failures} check(s) failed`)
-  process.exit(1)
+export const darkVariantReport = report.join('\n') + '\n'
+export { failures as darkVariantFailures }
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.stdout.write(darkVariantReport)
+  if (failures.length) {
+    for (const message of failures) console.error(`FAIL  ${message}`)
+    process.exitCode = 1
+  }
 }

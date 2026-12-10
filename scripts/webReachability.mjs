@@ -43,8 +43,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'web-next')
 // the shape this repo keeps paying for. Measured: pointing ROOT at CI's own
 // checkout path from a host that does not have it reproduces exactly that.
 if (!existsSync(ROOT)) {
-  console.error(`webReachability: web-next not found at ${ROOT}`)
-  process.exit(1)
+  throw new Error(`webReachability: web-next not found at ${ROOT}`)
 }
 const SOURCE_DIRS = ['app', 'components', 'lib']
 const EXTS = ['.ts', '.tsx']
@@ -132,20 +131,23 @@ const untouched = uncovered.filter((f) => !runtimeOnly.includes(f))
 const pct = (a, b) => (b === 0 ? '100.0' : ((a / b) * 100).toFixed(1))
 const sumLines = (fs) => fs.reduce((n, f) => n + lines(f), 0)
 
-console.log('web-next source reachability from tests')
-console.log('='.repeat(72))
-console.log(`source files                     ${allSource.length}`)
-console.log(`test files                       ${tests.length}`)
-console.log()
-console.log(`statically imported by a test     ${allSource.length - uncovered.length}`)
-console.log(`loaded only by a generic sweep    ${runtimeOnly.length}    (readdirSync enumeration, no import edge)`)
-console.log(`touched by nothing at all         ${untouched.length}`)
-console.log(`  static import edge              ${pct(allSource.length - uncovered.length, allSource.length)}% of files`)
-console.log(`  any loader at all (edge+sweep)  ${pct(allSource.length - untouched.length, allSource.length)}% of files`)
-console.log()
-console.log(`lines in source                  ${totalLines}`)
-console.log(`lines in untouched files         ${sumLines(untouched)}  (${pct(sumLines(untouched), totalLines)}%)`)
-console.log()
+const report = []
+const writeLine = (line = '') => report.push(line)
+
+writeLine('web-next source reachability from tests')
+writeLine('='.repeat(72))
+writeLine(`source files                     ${allSource.length}`)
+writeLine(`test files                       ${tests.length}`)
+writeLine()
+writeLine(`statically imported by a test     ${allSource.length - uncovered.length}`)
+writeLine(`loaded only by a generic sweep    ${runtimeOnly.length}    (readdirSync enumeration, no import edge)`)
+writeLine(`touched by nothing at all         ${untouched.length}`)
+writeLine(`  static import edge              ${pct(allSource.length - uncovered.length, allSource.length)}% of files`)
+writeLine(`  any loader at all (edge+sweep)  ${pct(allSource.length - untouched.length, allSource.length)}% of files`)
+writeLine()
+writeLine(`lines in source                  ${totalLines}`)
+writeLine(`lines in untouched files         ${sumLines(untouched)}  (${pct(sumLines(untouched), totalLines)}%)`)
+writeLine()
 
 const byDir = {}
 for (const f of untouched) {
@@ -154,38 +156,44 @@ for (const f of untouched) {
   byDir[d].n += 1
   byDir[d].lines += lines(f)
 }
-console.log('touched by nothing, by top-level directory')
+writeLine('touched by nothing, by top-level directory')
 for (const [d, v] of Object.entries(byDir).sort((a, b) => b[1].lines - a[1].lines)) {
-  console.log(`  ${d.padEnd(12)} ${String(v.n).padStart(4)} files  ${String(v.lines).padStart(6)} lines`)
+  writeLine(`  ${d.padEnd(12)} ${String(v.n).padStart(4)} files  ${String(v.lines).padStart(6)} lines`)
 }
-console.log()
-console.log('components with NO test written for them (sweep-rendered only)')
+writeLine()
+writeLine('components with NO test written for them (sweep-rendered only)')
 for (const f of runtimeOnly.sort((a, b) => lines(b) - lines(a))) {
-  console.log(`  ${String(lines(f)).padStart(5)}  ${relative(ROOT, f)}`)
+  writeLine(`  ${String(lines(f)).padStart(5)}  ${relative(ROOT, f)}`)
 }
-console.log()
-console.log(`the ${Math.min(25, untouched.length)} largest untouched files`)
+writeLine()
+writeLine(`the ${Math.min(25, untouched.length)} largest untouched files`)
 for (const f of untouched.sort((a, b) => lines(b) - lines(a)).slice(0, 25)) {
-  console.log(`  ${String(lines(f)).padStart(5)}  ${relative(ROOT, f)}`)
+  writeLine(`  ${String(lines(f)).padStart(5)}  ${relative(ROOT, f)}`)
 }
-console.log()
-console.log('LIMITS, stated so this number is not over-read:')
-console.log('  * Reachability is a graph fact, not an execution fact. A reachable file')
-console.log('    may have none of its branches run — the render sweep proves markup,')
-console.log('    not values.')
-console.log('  * "Loaded only by a generic sweep" is the bucket that READS as covered and')
-console.log('    is not: the render sweep proves markup and accessible names, never a')
-console.log('    value. A component in that bucket has no test written for its behaviour.')
-console.log('  * That bucket is an UPPER BOUND, and measurably so: it is keyed on "some')
-console.log('    test calls readdirSync", not on "this file was enumerated". Mutating the')
-console.log('    sweep so it walks NOTHING leaves the numbers unchanged, because the')
-console.log('    detection cannot see it. It is right for this repo only because the')
-console.log('    sweep walks from the components directory itself, so enumerating means')
-console.log("    every component — revisit this line if the sweep's roots ever change.")
-console.log('  * Barrel imports make this an OVER-count in the covered direction — a file')
-console.log('    reached through `@/components` counts as reachable while its own code')
-console.log('    never executes. Same trap server/scripts/coverage.ts documents for Bun')
-console.log('    and its child-process probes.')
-console.log('  * Line counts are whole-file, so a 3-line helper weighs the same as a')
-console.log('    400-line component. Sorted by lines to make that visible, not to')
-console.log('    pretend it is a priority score.')
+writeLine()
+writeLine('LIMITS, stated so this number is not over-read:')
+writeLine('  * Reachability is a graph fact, not an execution fact. A reachable file')
+writeLine('    may have none of its branches run — the render sweep proves markup,')
+writeLine('    not values.')
+writeLine('  * "Loaded only by a generic sweep" is the bucket that READS as covered and')
+writeLine('    is not: the render sweep proves markup and accessible names, never a')
+writeLine('    value. A component in that bucket has no test written for its behaviour.')
+writeLine('  * That bucket is an UPPER BOUND, and measurably so: it is keyed on "some')
+writeLine('    test calls readdirSync", not on "this file was enumerated". Mutating the')
+writeLine('    sweep so it walks NOTHING leaves the numbers unchanged, because the')
+writeLine('    detection cannot see it. It is right for this repo only because the')
+writeLine('    sweep walks from the components directory itself, so enumerating means')
+writeLine("    every component — revisit this line if the sweep's roots ever change.")
+writeLine('  * Barrel imports make this an OVER-count in the covered direction — a file')
+writeLine('    reached through `@/components` counts as reachable while its own code')
+writeLine('    never executes. Same trap server/scripts/coverage.ts documents for Bun')
+writeLine('    and its child-process probes.')
+writeLine('  * Line counts are whole-file, so a 3-line helper weighs the same as a')
+writeLine('    400-line component. Sorted by lines to make that visible, not to')
+writeLine('    pretend it is a priority score.')
+
+export const reachabilityReport = report.join('\n') + '\n'
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.stdout.write(reachabilityReport)
+}

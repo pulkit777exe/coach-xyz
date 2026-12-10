@@ -1,7 +1,6 @@
 import type { Metadata } from 'next'
 import type { LucideIcon } from 'lucide-react'
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
 import {
   Activity,
   ArrowRight,
@@ -18,9 +17,8 @@ import {
   Users,
 } from 'lucide-react'
 
-import { getSession } from '@/lib/session'
-import { unstable_noStore as noStore } from 'next/cache'
-import { getOrgContext, type OrgRole } from '@/lib/serverData'
+import { loadPage } from '../_shell'
+import type { OrgRole } from '@/lib/serverData'
 import { AUDIT_NAV_ROLES, HISTORY_NAV_ROLES, MEMBERS_NAV_ROLES, type NavRole } from '@/lib/nav'
 import { Button } from '@/components/9ui/ui/button'
 import PageHeader from '@/components/org/PageHeader'
@@ -182,10 +180,7 @@ function FeatureGrid({ features }: { features: Feature[] }) {
 }
 
 export default async function FeaturesPage() {
-  noStore()
-  const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
-  if (!session) redirect('/auth/login')
-  const { role } = orgCtx
+  const { role } = await loadPage('org')
 
   const analyze = visible(ANALYZE, role)
   const coach = visible(COACH, role)

@@ -8,6 +8,7 @@ import { auditRoute } from './audit'
 import type { Caller } from './caller'
 import { buildError } from './errors'
 import { authorizeJob, type JobGuardDeps } from './jobGuard'
+import type { Permission } from './permissions'
 
 export type UserJobAudit = {
   action: Parameters<typeof auditRoute>[2]
@@ -33,7 +34,12 @@ export const withUserJob = async (
     /** Required too when the key is present (e.g. clips/:clipId under :jobId). */
     jobId?: string | undefined
     missingMessage?: string
+    /** Denied-message shown when the caller lacks the required permission. */
     permission: string
+    /** Permission checked for non-owner callers. Defaults to finding.review. */
+    requiredPermission?: Permission
+    /** Optional resource scope; when present the decision uses decide() (team-aware). */
+    resource?: { teamId?: string | null; ownerId?: string | null }
   },
   fn: (caller: Caller) => Promise<UserJobResult>,
   deps?: UserJobDeps,
@@ -47,7 +53,14 @@ export const withUserJob = async (
       false,
     )
   }
-  const guard = await authorizeJob(auth0Id, request, permission, deps)
+  const guard = await authorizeJob(
+    auth0Id,
+    request,
+    permission,
+    deps,
+    opts.requiredPermission ?? 'finding.review',
+    opts.resource,
+  )
   if (!guard.ok) {
     set.status = guard.status
     return guard.error

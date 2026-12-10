@@ -1,9 +1,8 @@
 import { getSession } from '@/lib/session'
 import { redirect } from 'next/navigation'
-import Link from 'next/link'
-import { House } from 'lucide-react'
 import SidebarProfileMenu from '@/components/SidebarProfileMenu'
 import MobileNavDrawer from '@/components/MobileNavDrawer'
+import PlayerSidebarNav from '@/components/player/PlayerSidebarNav'
 
 export default async function PlayerLayout({ children }: { children: React.ReactNode }) {
   let session
@@ -21,20 +20,7 @@ export default async function PlayerLayout({ children }: { children: React.React
   // Sidebar body — one source rendered twice: desktop aside + mobile drawer.
   // Nav-only: the app brand lives in the topbar; the mobile bar shows the
   // player's own name (personal workspace), never an app name.
-  const sidebarTop = (
-    <>
-      <nav className="flex flex-col">
-        <Link
-          href="/player"
-          aria-current="page"
-          className="flex h-7 items-center gap-2 rounded-[4px] bg-accent px-2 text-body leading-5 font-medium text-foreground outline-none transition-[background-color,color,transform] duration-150 focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]"
-        >
-          <House className="size-4 shrink-0 text-foreground" />
-          <span className="min-w-0 flex-1 truncate">My Hub</span>
-        </Link>
-      </nav>
-    </>
-  )
+  const sidebarTop = <PlayerSidebarNav />
 
   // Footer block — account menu (Notion opens it upward from here)
   const sidebarFooter = (

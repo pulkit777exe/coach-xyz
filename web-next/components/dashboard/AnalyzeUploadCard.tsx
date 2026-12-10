@@ -36,6 +36,7 @@ export function AnalyzeUploadCard({ onFileSelected }: AnalyzeUploadCardProps) {
   const handleFileInput = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0]
+      e.target.value = ''
       if (file) onFileSelected(file)
     },
     [onFileSelected],

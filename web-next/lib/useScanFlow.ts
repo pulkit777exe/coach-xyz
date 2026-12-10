@@ -58,15 +58,21 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
   const [errorStatus, setErrorStatus] = useState<CoachAIError | null>(null)
 
   const mountedRef = useRef(true)
+  const activeScanRef = useRef<AbortController | null>(null)
+  const scanCancelledRef = useRef(false)
+  const scanGenRef = useRef(0)
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      activeScanRef.current?.abort()
     }
   }, [])
 
   const fail = useCallback((e: unknown) => {
-    if (!mountedRef.current) return
+    if (!mountedRef.current || scanCancelledRef.current) return
+    if (e instanceof Error && e.message === '__STALE_SCAN__') return
+    if (e instanceof DOMException && e.name === 'AbortError') return
     setErrorStatus(toCoachAIError(e))
     setPhase('error')
     setUploadProgress(null)
@@ -79,23 +85,49 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
    */
   const runScan = useCallback(
     async (file: File, append?: { sessionToken: string; angle: string }): Promise<ScanResult> => {
+      activeScanRef.current?.abort()
+      const scanAbort = new AbortController()
+      const myGen = ++scanGenRef.current
+      activeScanRef.current = scanAbort
+      scanCancelledRef.current = false
+
       setPhase(append ? 'scanning' : 'uploading')
       setUploadProgress({ phase: 'uploading', percent: 0 })
 
-      // AbortController for scan progress SSE stream
-      const scanAbort = new AbortController()
+      let scanTimeout = setTimeout(
+        () => {
+          if (myGen === scanGenRef.current) {
+            scanAbort.abort(new DOMException('Scan timed out', 'TimeoutError'))
+          }
+        },
+        10 * 60 * 1000,
+      )
 
       try {
         const result = await scanVideoWithProgress(
           file,
           (progress) => {
-            if (mountedRef.current) setUploadProgress(progress)
+            if (mountedRef.current && !scanCancelledRef.current) setUploadProgress(progress)
           },
           auth0Id,
-          append ? { sessionToken: append.sessionToken, angle: append.angle } : {},
+          append
+            ? { sessionToken: append.sessionToken, angle: append.angle, signal: scanAbort.signal }
+            : { signal: scanAbort.signal },
+        )
+        if (myGen !== scanGenRef.current) throw new Error('__STALE_SCAN__')
+
+        // Upload done — reset budget for the scan stage. Upload has its own
+        // XHR timeout; scan progress has an idle watchdog in streamScanProgress.
+        clearTimeout(scanTimeout)
+        scanTimeout = setTimeout(
+          () => {
+            if (myGen === scanGenRef.current) {
+              scanAbort.abort(new DOMException('Scan timed out', 'TimeoutError'))
+            }
+          },
+          10 * 60 * 1000,
         )
 
-        // Upload done — transition to scanning phase
         if (mountedRef.current) {
           setPhase('scanning')
           setUploadProgress({ phase: 'scanning', percent: 0 })
@@ -103,25 +135,44 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
 
         // Stream real scan progress from engine via SSE (per-angle slot)
         try {
+          let sawComplete = false
           for await (const event of streamScanProgress(
             result.session_token,
             scanAbort.signal,
             result.angle ?? append?.angle ?? null,
           )) {
+            if (myGen !== scanGenRef.current) throw new Error('__STALE_SCAN__')
             if (event.total > 0) {
               const percent = Math.round((event.current / event.total) * 100)
               if (mountedRef.current) setUploadProgress({ phase: 'scanning', percent })
             }
             if (event.complete) {
+              sawComplete = true
               if (event.error) {
                 throw engineError('SCAN_FAILED', event.error, true)
               }
               break
             }
           }
+          if (!sawComplete && !scanAbort.signal.aborted) {
+            throw engineError('SCAN_FAILED', 'Scan progress ended before completion.', true)
+          }
         } catch (err: unknown) {
-          // If aborted (e.g., unmount), don't throw
-          if (err instanceof DOMException && err.name === 'AbortError') {
+          const signalReason = scanAbort.signal.reason
+          const signalTimeout =
+            scanAbort.signal.aborted &&
+            signalReason instanceof DOMException &&
+            signalReason.name === 'TimeoutError'
+          const isAbort = err instanceof DOMException && err.name === 'AbortError'
+          const isTimeout =
+            (err instanceof DOMException && err.name === 'TimeoutError') || signalTimeout
+          if (isTimeout) {
+            if (myGen !== scanGenRef.current) throw new Error('__STALE_SCAN__')
+            throw clientError('REQUEST_TIMEOUT', 'Scan timed out. Please try again.')
+          }
+          // If aborted (e.g., unmount/cancel), don't throw as a user-facing failure.
+          if (isAbort || scanAbort.signal.aborted) {
+            if (myGen !== scanGenRef.current) throw new Error('__STALE_SCAN__')
             throw clientError('REQUEST_TIMEOUT', 'Scan cancelled.')
           }
           throw err
@@ -129,6 +180,10 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
 
         return result
       } finally {
+        clearTimeout(scanTimeout)
+        if (activeScanRef.current === scanAbort) {
+          activeScanRef.current = null
+        }
         scanAbort.abort()
       }
     },
@@ -239,6 +294,9 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
   )
 
   const reset = useCallback(() => {
+    scanCancelledRef.current = true
+    activeScanRef.current?.abort()
+    activeScanRef.current = null
     setPhase('idle')
     setScanResult(null)
     setAngleScans([])

@@ -17,10 +17,11 @@ import type { AnalysisSummary, ShotEvent } from '@/types'
 interface VideoPlayerProps {
   jobId: string
   summary?: AnalysisSummary | null
+  shotEvents?: ShotEvent[]
 }
 
 export interface VideoPlayerHandle {
-  seekTo: (time: number) => void
+  seekTo: (time: number, play?: boolean) => void
 }
 
 const CALLOUT_DURATION_MS = 2500
@@ -29,6 +30,7 @@ const TIMELINE_H = 32
 const MARKER_W = 3
 const SEEK_STEP_S = 5
 const SEEK_PAGE_S = 10
+const NO_EVENTS: ShotEvent[] = []
 
 /**
  * Resolve a design token to a literal colour, for canvas.
@@ -70,7 +72,8 @@ export function scoreColor(score: number | null): string {
   return themeColor('--danger', '#e03e3e')
 }
 
-function eventTypeLabel(eventType: string): string {
+function eventTypeLabel(eventType: unknown): string {
+  if (typeof eventType !== 'string' || !eventType) return 'Action'
   const map: Record<string, string> = {
     made: 'Made',
     missed: 'Missed',
@@ -94,7 +97,7 @@ function formatSeconds(seconds: number): string {
 }
 
 export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer(
-  { jobId, summary },
+  { jobId, summary, shotEvents = summary?.shot_events ?? NO_EVENTS },
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -131,9 +134,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }
   useEffect(() => {
     let cancelled = false
-    void getAuthorizedDownloadUrl(jobId).then((url) => {
-      if (!cancelled) setVideoSrc(url)
-    })
+    void getAuthorizedDownloadUrl(jobId)
+      .then((url) => {
+        if (!cancelled) setVideoSrc(url)
+      })
+      .catch(() => {
+        // Keep the base URL available for jobs that can be played without attribution.
+      })
     return () => {
       cancelled = true
     }
@@ -141,17 +148,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const activeCallouts = useRef<Array<{ event: ShotEvent; startMs: number; opacity: number }>>([])
   const lastCalloutIndex = useRef<number>(-1)
   const animFrameRef = useRef<number>(0)
-
-  const shotEvents = useMemo(() => summary?.shot_events ?? [], [summary])
-
-  useImperativeHandle(ref, () => ({
-    seekTo: (time: number) => {
-      if (videoRef.current) {
-        videoRef.current.currentTime = time
-        videoRef.current.play().catch(() => {})
-      }
-    },
-  }))
 
   // Resize canvas to match container
   useEffect(() => {
@@ -415,17 +411,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }
 
   const seekTo = useCallback(
-    (time: number) => {
+    (time: number, play = true) => {
       const video = videoRef.current
-      if (!video) return
+      if (!video || hasError || !Number.isFinite(time)) return
       const max = duration || (isFinite(video.duration) ? video.duration : 0)
       const next = Math.max(0, max ? Math.min(max, time) : Math.max(0, time))
       video.currentTime = next
       setCurrentTime(next)
-      video.play().catch(() => {})
+      if (play) {
+        void video.play().catch(() => {})
+      } else if (!video.paused) {
+        video.pause()
+      }
     },
-    [duration],
+    [duration, hasError],
   )
+  useImperativeHandle(ref, () => ({ seekTo }), [seekTo])
 
   const handleTimelineKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (hasError) return
@@ -510,9 +511,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           controls
           className={`max-h-full max-w-full object-contain ${hasError ? 'hidden' : ''}`}
           preload="metadata"
-          onLoadStart={() => setIsLoading(true)}
+          onLoadStart={() => {
+            setIsLoading(true)
+            setHasError(false)
+          }}
           onLoadedData={() => {
             setIsLoading(false)
+            setHasError(false)
             const v = videoRef.current
             if (v && isFinite(v.duration)) setDuration(v.duration)
             if (v) setCurrentTime(v.currentTime || 0)

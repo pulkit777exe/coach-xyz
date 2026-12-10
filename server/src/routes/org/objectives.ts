@@ -1,15 +1,35 @@
 import {
   createObjective,
   deleteObjective,
+  getObjective,
   listObjectives,
   setObjectiveStatus,
 } from '../../lib/orgObjectives'
 import { isDate } from '../../lib/orgValidate'
+import { getStudent } from '../../lib/orgRoster'
+import { auditOrg, authorizeOrg } from '../../lib/orgRoute'
 import { resolveCaller } from '../../lib/caller'
 import { UUID_RE } from './shared'
 import { badRequest, buildError } from '../../lib/errors'
-import { serviceGuard } from '../../lib/serviceGuard'
+import { serviceGuard, serviceGuardEnabled } from '../../lib/serviceGuard'
 import { Elysia } from 'elysia'
+
+type ScopedRecord = { team_id: string | null; student_id: string | null }
+
+const canAccessRecord = async (
+  auth0Id: string,
+  caller: { role: string | null; canAccessTeam: (teamId: string) => boolean },
+  record: ScopedRecord,
+): Promise<boolean> => {
+  if (caller.role === 'owner') return true
+  if (record.team_id && caller.canAccessTeam(record.team_id)) return true
+  if (record.student_id) {
+    const student = await getStudent(auth0Id, record.student_id)
+    if (student?.team_id && caller.canAccessTeam(student.team_id)) return true
+  }
+  // Records with neither team nor student are owner-only (conservative).
+  return false
+}
 
 export default new Elysia()
   .use(serviceGuard)
@@ -19,17 +39,19 @@ export default new Elysia()
     if (!auth0Id) {
       return badRequest(set, 'Missing auth0Id parameter')
     }
+    const auth = await authorizeOrg(request, auth0Id, 'player.read')
+    if (!auth.ok) {
+      set.status = auth.status
+      return auth.body
+    }
     const url = new URL(request.url)
     const pickId = (v: string | null) => (v && UUID_RE.test(v) ? v : null)
-    const caller = await resolveCaller(auth0Id, request)
-    if (!caller.can('player.read')) {
-      set.status = 403
-      return buildError('FORBIDDEN', 'Reading training objectives requires player.read', false)
-    }
+    const scopeTeamIds = auth.caller.role === 'owner' ? null : auth.caller.teamIds
     const objectives = await listObjectives(auth0Id, {
       studentId: pickId(url.searchParams.get('student_id')),
       teamId: pickId(url.searchParams.get('team_id')),
       status: url.searchParams.get('status'),
+      scopeTeamIds,
     })
     set.status = 200
     return { objectives }
@@ -38,11 +60,6 @@ export default new Elysia()
     const { auth0Id } = params
     if (!auth0Id) {
       return badRequest(set, 'Missing auth0Id parameter')
-    }
-    const caller = await resolveCaller(auth0Id, request)
-    if (!caller.can('player.manage')) {
-      set.status = 403
-      return buildError('FORBIDDEN', 'Managing training objectives requires player.manage', false)
     }
     const raw = (body ?? {}) as Record<string, unknown>
     const pickId = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null)
@@ -53,9 +70,45 @@ export default new Elysia()
     if (raw.due_on !== undefined && raw.due_on !== null && !isDate(raw.due_on)) {
       return badRequest(set, 'due_on must be YYYY-MM-DD')
     }
-    const objective = await createObjective(auth0Id, caller.verified, {
-      student_id: pickId(raw.student_id),
-      team_id: pickId(raw.team_id),
+    const teamId = pickId(raw.team_id)
+    const studentId = pickId(raw.student_id)
+    let authTeamId = teamId
+    if (studentId) {
+      const student = await getStudent(auth0Id, studentId)
+      if (!student) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Student not found', false)
+      }
+      authTeamId = authTeamId ?? student.team_id
+      if (!authTeamId && student.team_id === null) {
+        // student has no team - only owner can scope this; pass null to fail-closed non-owner
+      }
+    }
+    const auth = await authorizeOrg(request, auth0Id, 'player.manage', {
+      teamId: authTeamId,
+    })
+    if (!auth.ok) {
+      set.status = auth.status
+      return auth.body
+    }
+    if (teamId && !auth.caller.canAccessTeam(teamId)) {
+      set.status = 404
+      return buildError('NOT_FOUND', 'Team not found', false)
+    }
+    if (studentId) {
+      const student = await getStudent(auth0Id, studentId)
+      if (
+        !student ||
+        (auth.caller.role !== 'owner' &&
+          !(student.team_id && auth.caller.canAccessTeam(student.team_id)))
+      ) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Student not found', false)
+      }
+    }
+    const objective = await createObjective(auth0Id, auth.caller.verified, {
+      student_id: studentId,
+      team_id: teamId,
       finding_id: typeof raw.finding_id === 'string' ? raw.finding_id : null,
       analysis_job_id: typeof raw.analysis_job_id === 'string' ? raw.analysis_job_id : null,
       title,
@@ -70,6 +123,10 @@ export default new Elysia()
         false,
       )
     }
+    auditOrg(request, auth0Id)('objective.created', 'objective', objective.id, {
+      student_id: objective.student_id,
+      team_id: objective.team_id,
+    })
     set.status = 201
     return { objective }
   })
@@ -79,20 +136,38 @@ export default new Elysia()
       set.status = 400
       return buildError('INVALID_REQUEST', 'Invalid objective id', false)
     }
-    const caller = await resolveCaller(auth0Id, request)
-    if (!caller.can('player.manage')) {
-      set.status = 403
-      return buildError('FORBIDDEN', 'Managing training objectives requires player.manage', false)
-    }
     const { status } = (body ?? {}) as { status?: unknown }
     if (status !== 'active' && status !== 'done' && status !== 'archived') {
       return badRequest(set, 'status must be active, done, or archived')
+    }
+    const existing = await getObjective(auth0Id, id)
+    if (!existing) {
+      set.status = 404
+      return buildError('NOT_FOUND', 'Objective not found', false)
+    }
+    let scopeTeamId = existing.team_id
+    if (!scopeTeamId && existing.student_id) {
+      const student = await getStudent(auth0Id, existing.student_id)
+      scopeTeamId = student?.team_id ?? null
+    }
+    if (serviceGuardEnabled()) {
+      const caller = await resolveCaller(auth0Id, request)
+      if (!(await canAccessRecord(auth0Id, caller, existing))) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Objective not found', false)
+      }
+      const decision = caller.decide('player.manage', { teamId: scopeTeamId })
+      if (!decision.allow) {
+        set.status = 403
+        return buildError('FORBIDDEN', decision.reasons.at(-1) ?? 'Not allowed', false)
+      }
     }
     const objective = await setObjectiveStatus(auth0Id, id, status)
     if (!objective) {
       set.status = 404
       return buildError('NOT_FOUND', 'Objective not found', false)
     }
+    auditOrg(request, auth0Id)('objective.updated', 'objective', id, { status })
     set.status = 200
     return { objective }
   })
@@ -102,16 +177,37 @@ export default new Elysia()
       set.status = 400
       return buildError('INVALID_REQUEST', 'Invalid objective id', false)
     }
-    const caller = await resolveCaller(auth0Id, request)
-    if (!caller.can('player.manage')) {
-      set.status = 403
-      return buildError('FORBIDDEN', 'Managing training objectives requires player.manage', false)
+    const existing = await getObjective(auth0Id, id)
+    if (!existing) {
+      set.status = 404
+      return buildError('NOT_FOUND', 'Objective not found', false)
+    }
+    let scopeTeamId = existing.team_id
+    if (!scopeTeamId && existing.student_id) {
+      const student = await getStudent(auth0Id, existing.student_id)
+      scopeTeamId = student?.team_id ?? null
+    }
+    if (serviceGuardEnabled()) {
+      const caller = await resolveCaller(auth0Id, request)
+      if (!(await canAccessRecord(auth0Id, caller, existing))) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Objective not found', false)
+      }
+      const decision = caller.decide('player.manage', { teamId: scopeTeamId })
+      if (!decision.allow) {
+        set.status = 403
+        return buildError('FORBIDDEN', decision.reasons.at(-1) ?? 'Not allowed', false)
+      }
     }
     const removed = await deleteObjective(auth0Id, id)
     if (!removed) {
       set.status = 404
       return buildError('NOT_FOUND', 'Objective not found', false)
     }
+    auditOrg(request, auth0Id)('objective.deleted', 'objective', id, {
+      student_id: existing.student_id,
+      team_id: existing.team_id,
+    })
     set.status = 200
     return { deleted: true }
   })

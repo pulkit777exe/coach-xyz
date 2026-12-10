@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { reachabilityReport as out } from '../../../scripts/webReachability.mjs'
 
 // ── AGENTS.md states reachability figures as fact; this is what keeps them facts ─
 //
@@ -21,13 +21,6 @@ import { describe, expect, test } from 'vitest'
 // `web-next/scripts/`, and invoking it from the wrong directory is a documented
 // way to get "no such file" rather than a number.
 const ROOT = join(import.meta.dirname, '..', '..', '..')
-
-const runReachability = (): string =>
-  execFileSync(process.execPath, [join(ROOT, 'scripts', 'webReachability.mjs')], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    timeout: 30_000,
-  })
 
 /** A labelled integer from the script's summary block. */
 const field = (out: string, label: string): number => {
@@ -57,8 +50,6 @@ const percentOfLines = (out: string, label: string): string => {
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8')
 
 describe('the reachability figures AGENTS.md states are re-derivable', () => {
-  const out = runReachability()
-
   test('the saved run is byte-current', () => {
     // `docs/web-reachability.txt` is what the ledger cites as "last run saved".
     // A dated file that no longer matches the tree is worse than none: it reads

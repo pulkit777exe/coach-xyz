@@ -2,12 +2,11 @@ import { isTransientError, toCoachAIError } from '@/lib/errors'
 import type { CoachAIError } from '@/types'
 
 // ── Job Polling Engine ──────────────────────────────────────────────────────
-// The bounded fallback loop used when a live job-event stream is unavailable.
-// The normal analysis path subscribes to /api/job-events/:jobId and never
-// enters this loop. One implementation drives interval, exponential backoff,
-// an optional hard timeout/request budget, and an optional "stuck" warning —
-// with the clock, fetcher, and completion predicate injected so the loop is
-// deterministic and testable.
+// Bounded job-status polling loop. The pipeline uses this to poll job status
+// until completion (or timeout / retry-budget exhaustion). One implementation
+// drives interval, exponential backoff, an optional hard timeout/request budget,
+// and an optional "stuck" warning — with the clock, fetcher, and completion
+// predicate injected so the loop is deterministic and testable.
 //
 // Callers stay declarative: they describe what the poll should do and react to
 // onStatus / onComplete / onTransient / onError / onWarn instead of
