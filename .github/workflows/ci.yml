@@ -64,11 +64,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: server
-        run: |
-          bun audit fix || true
-          bun update cross-spawn minimatch --lockfile-only --ignore-scripts
-          printf 'LOCK_PATCH=%s\n' "$(git diff -- bun.lock | base64 -w0)"
-          bun install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Dependency audit
         working-directory: server
@@ -102,10 +98,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: web-next
-        run: |
-          npm audit fix --package-lock-only --ignore-scripts || true
-          printf 'LOCK_PATCH=%s\n' "$(git diff -- package-lock.json | base64 -w0)"
-          npm ci
+        run: npm ci
 
       - name: Dependency audit
         working-directory: web-next
