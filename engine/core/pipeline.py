@@ -210,7 +210,14 @@ def run(job_id: str, params: dict) -> dict:
     with store.local_copy(params["video_key"]) as src:
         with rep.stage("prepare", 0, 4):
             media = video.probe(src)
-            sha = params.get("sha256") or video.sha256_file(src)
+            sha = video.sha256_file(src)
+            if params.get("sha256") and params["sha256"] != sha:
+                raise EngineError(
+                    "SOURCE_VIDEO_CHANGED",
+                    "The uploaded video changed. Please scan the original clip again.",
+                    status=409,
+                    retryable=False,
+                )
             rep.check()
 
         sport_known = bool(params.get("sport"))

@@ -146,7 +146,7 @@ async def run_scan(
         )
         raise
 
-    replaced = sessions.add_angle(
+    sessions.add_angle(
         token,
         angle,
         {
@@ -168,8 +168,6 @@ async def run_scan(
             ],
         },
     )
-    if replaced:
-        store.delete(replaced)
     events.emit(
         stream,
         "scan.completed",

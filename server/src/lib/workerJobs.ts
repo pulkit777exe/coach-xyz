@@ -49,6 +49,7 @@ export const getReportWorkerConcurrency = (): number =>
 export interface AnalysisPayload {
   server_job_id: string
   engine_job_id: string
+  source_job_id?: string
   session_token: string | null
   player_index: number | null
   video_key: string | null
@@ -138,11 +139,11 @@ export async function runAnalysisProcessor(
     return { ok: true, skipped: 'already_terminal' }
   }
 
-  const { engine_job_id, session_token, player_index, video_key, angle } = data
+  const { engine_job_id, source_job_id, session_token, player_index, video_key, angle } = data
 
   try {
     await deps.analyzeVideo(
-      { engine_job_id, session_token, player_index, video_key, angle },
+      { engine_job_id, source_job_id, session_token, player_index, video_key, angle },
       data.server_job_id,
     )
   } catch (error) {
@@ -392,7 +393,6 @@ export async function handleReportFailure(
 
 // ── Sweeps ───────────────────────────────────────────────────────────────────
 
-
 /** Retention sweep (§30): prune analyses past RETENTION_DAYS. */
 export async function pruneOldAnalyses(
   prune: () => Promise<number> = pruneRetention,
@@ -448,7 +448,6 @@ export function startSweeps(
     },
   }
 }
-
 
 /** Wrap a boot routine so concurrent/repeat calls run it exactly once. */
 export function createIdempotentBoot(start: () => Promise<void>): () => Promise<void> {

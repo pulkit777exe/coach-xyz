@@ -16,6 +16,7 @@ import {
   failJob,
   takePendingCancellations,
 } from '../src/lib/serverJobsStore'
+import { countTodayOrgAnalyses } from '../src/lib/analysisPolicy'
 import downloadRoute from '../src/routes/download'
 import { enqueueAnalysis } from '../src/lib/workerLifecycle'
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
@@ -44,10 +45,12 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
 
     const initialMembers = await listOrgMembers(orgId)
     expect(initialMembers).toMatchObject([{ member_auth0_id: orgId, role: 'owner' }])
-    expect(await inviteOrgMember(orgId, orgId, { email: staffEmail, role: 'head_coach' }))
-      .toMatchObject({ member_auth0_id: staffId, role: 'head_coach' })
-    expect(await inviteOrgMember(orgId, orgId, { email: playerEmail, role: 'player' }))
-      .toMatchObject({ member_auth0_id: playerId, role: 'player' })
+    expect(
+      await inviteOrgMember(orgId, orgId, { email: staffEmail, role: 'head_coach' }),
+    ).toMatchObject({ member_auth0_id: staffId, role: 'head_coach' })
+    expect(
+      await inviteOrgMember(orgId, orgId, { email: playerEmail, role: 'player' }),
+    ).toMatchObject({ member_auth0_id: playerId, role: 'player' })
     expect(await listMembershipsForUser(staffId)).toContainEqual({
       org_auth0_id: orgId,
       role: 'head_coach',
@@ -176,24 +179,27 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       engine_job_id: engineId,
       remove_artifacts: true,
     })
-    await persistAnalysisStatus({
-      serverJobId: jobId,
-      engineJobId: engineId,
-      sessionToken: null,
-      playerIndex: null,
-      model: 'fixture',
-      status: {
-        stage: 6,
-        stage_name: 'Complete',
-        progress: 100,
-        complete: true,
-        video_ready: true,
-        summary: null,
-        error: null,
-        error_code: null,
-        retryable: false,
+    await persistAnalysisStatus(
+      {
+        serverJobId: jobId,
+        engineJobId: engineId,
+        sessionToken: null,
+        playerIndex: null,
+        model: 'fixture',
+        status: {
+          stage: 6,
+          stage_name: 'Complete',
+          progress: 100,
+          complete: true,
+          video_ready: true,
+          summary: null,
+          error: null,
+          error_code: null,
+          retryable: false,
+        },
       },
-    }, true)
+      true,
+    )
     expect(await getAnalysisByServerJobId(jobId)).toBeNull()
   })
   test('serves private partial media responses with the correct status and byte headers', async () => {
@@ -246,6 +252,49 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       expect(unsatisfiable.headers.get('content-range')).toBe('bytes */10')
     } finally {
       fixture.stop(true)
+    }
+  })
+
+  test('serializes daily quota reservations and keeps them after an analysis is deleted', async () => {
+    const orgId = `fixture|quota-${randomUUID()}`
+    const previousLimit = process.env.ORG_DAILY_ANALYSIS_LIMIT
+    process.env.ORG_DAILY_ANALYSIS_LIMIT = '1'
+    try {
+      const entries = [randomUUID(), randomUUID()]
+      const results = await Promise.allSettled(
+        entries.map((id) =>
+          enqueueAnalysis(
+            {
+              server_job_id: id,
+              engine_job_id: id,
+              session_token: null,
+              player_index: null,
+              video_key: null,
+            },
+            {
+              serverJobId: id,
+              engineJobId: id,
+              sessionToken: null,
+              playerIndex: null,
+              model: 'fixture',
+              auth0Id: orgId,
+              clientIp: null,
+              userAgent: null,
+            },
+            orgId,
+          ),
+        ),
+      )
+      expect(results.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
+      expect(results.find((outcome) => outcome.status === 'rejected')).toMatchObject({
+        reason: { reason: 'quota' },
+      })
+      const admitted = entries[results.findIndex((outcome) => outcome.status === 'fulfilled')]
+      expect(await deleteAnalysis(orgId, admitted)).toBe(true)
+      expect(await countTodayOrgAnalyses(orgId)).toBe(1)
+    } finally {
+      if (previousLimit === undefined) delete process.env.ORG_DAILY_ANALYSIS_LIMIT
+      else process.env.ORG_DAILY_ANALYSIS_LIMIT = previousLimit
     }
   })
 })

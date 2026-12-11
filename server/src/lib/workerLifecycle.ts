@@ -17,6 +17,7 @@ import {
   persistAiReportRecord,
   updateAiReportJob,
 } from './aiReportData'
+import { reserveAnalysisAdmission } from './analysisPolicy'
 import { persistAnalysisStart, persistAnalysisStatus } from './analyses'
 import {
   analyzeVideo,
@@ -86,9 +87,19 @@ export const hasRecentQueuePoll = (): boolean =>
 export async function enqueueAnalysis(
   job: AnalysisPayload,
   record: Parameters<typeof persistAnalysisStart>[0],
+  orgAuth0Id?: string | null,
 ): Promise<void> {
   if (!historyStoreEnabled()) throw new Error('QUEUE_UNAVAILABLE')
   await withTransaction(async (tx) => {
+    if (orgAuth0Id) {
+      const reserved = await reserveAnalysisAdmission(
+        tx,
+        orgAuth0Id,
+        record.serverJobId,
+        record.reanalyzedFromJobId ?? null,
+      )
+      if (!reserved) return
+    }
     await persistAnalysisStart(record, tx)
     await enqueueDurableJob(
       'analysis',

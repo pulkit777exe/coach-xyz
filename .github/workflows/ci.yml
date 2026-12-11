@@ -85,7 +85,7 @@ jobs:
   postgres:
     name: academy workflows (Postgres)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17
@@ -113,6 +113,53 @@ jobs:
           ENGINE_URL: http://127.0.0.1:18001
           DATABASE_URL: postgres://coachxyz:coachxyz_test@127.0.0.1:5432/coachxyz_test
         run: bun test tests/academyPostgres.test.ts
+
+      - name: Verify authenticated organization routes
+        working-directory: server
+        env:
+          SERVICE_TOKEN: ci-academy-fixture
+          DATABASE_URL: postgres://coachxyz:coachxyz_test@127.0.0.1:5432/coachxyz_test
+        run: bun run smoke
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/requirements.txt
+
+      - name: Install media smoke dependencies
+        working-directory: engine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          pip install -r requirements.txt
+
+      - name: Verify upload, reanalysis and deletion across the server and engine
+        env:
+          PORT: "18000"
+          ENGINE_URL: http://127.0.0.1:18002
+          SERVICE_TOKEN: ci-academy-fixture
+          REQUIRE_SERVICE_TOKEN: "1"
+          GEMINI_API_KEY: ci-fake-model
+          GEMINI_MIN_INTERVAL_S: "0"
+          DATABASE_URL: postgres://coachxyz:coachxyz_test@127.0.0.1:5432/coachxyz_test
+        run: |
+          smoke_dir="$(mktemp -d)"
+          export DATA_DIR="$smoke_dir/data"
+          (cd engine && exec python -m tests.academy_media_smoke serve) >"$smoke_dir/engine.log" 2>&1 &
+          engine_pid=$!
+          (cd server && exec bun run src/index.ts) >"$smoke_dir/server.log" 2>&1 &
+          server_pid=$!
+          finish() {
+            status=$?
+            kill "$server_pid" "$engine_pid" 2>/dev/null || true
+            if [ "$status" -ne 0 ]; then
+              tail -n 100 "$smoke_dir/server.log" "$smoke_dir/engine.log"
+            fi
+          }
+          trap finish EXIT
+          cd engine
+          python -m tests.academy_media_smoke check
 
   web-next:
     name: web-next (Next.js)

@@ -676,5 +676,17 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
           check (status in ('queued', 'processing', 'completed', 'failed', 'cancelled'));
       end if;
     end $migration$;`,
+    `alter table usage_records add column if not exists analysis_job_id text;`,
+    `alter table usage_records add column if not exists source_analysis_job_id text;`,
+  ],
+  [
+    `create unique index if not exists usage_records_analysis_job_idx
+      on usage_records (analysis_job_id) where analysis_job_id is not null;`,
+    `create index if not exists usage_records_source_analysis_idx
+      on usage_records (source_analysis_job_id, created_at desc)
+      where source_analysis_job_id is not null;`,
+    `create index if not exists analysis_history_reanalysis_source_idx
+      on analysis_history (reanalyzed_from_job_id, requested_at desc)
+      where reanalyzed_from_job_id is not null;`,
   ],
 ]

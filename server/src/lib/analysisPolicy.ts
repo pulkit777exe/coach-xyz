@@ -5,6 +5,8 @@
 // routes and admission import policy here so quota/tier/retention evolve in
 // one module without touching the history queries.
 
+import type { SQL } from 'bun'
+
 import { withHistoryStore } from './historyStore'
 
 /** Daily per-org analysis cap (§17 precursor). */
@@ -14,37 +16,86 @@ export const orgDailyAnalysisLimit = (): number => {
   return Number.isFinite(raw) ? Math.min(Math.max(Math.floor(raw), 1), 10000) : 50
 }
 
-/** Analyses started by this org since midnight UTC. Fail-open without a DB. */
-
-export const countTodayOrgAnalyses = async (orgAuth0Id: string): Promise<number | null> => {
-  return withHistoryStore(async (db) => {
-    const rows = await db<{ count: number }[]>`
-      select count(*)::int as count from analysis_history
-      where auth0_id = ${orgAuth0Id}
-        and requested_at >= date_trunc('day', now());
+/** Count accepted jobs, including ones that a coach later deletes. */
+export const countTodayOrgAnalyses = async (
+  orgAuth0Id: string,
+  tx?: SQL,
+  day = new Date().toISOString().slice(0, 10),
+): Promise<number | null> => {
+  const count = async (db: SQL) => {
+    const [row] = await db<{ count: number }[]>`
+      select coalesce(sum(quantity), 0)::int as count from usage_records
+      where org_auth0_id = ${orgAuth0Id} and period_day = ${day}::date
+        and kind in ('analysis', 'analysis_reanalyze');
     `
-    return rows?.[0]?.count ?? 0
-  })
+    return row?.count ?? 0
+  }
+  return tx ? count(tx) : withHistoryStore(count)
 }
 
-/** Daily per-org quota verdict. Fail-open without org identity or DB. */ export const checkOrgDailyQuota =
-  async (orgAuth0Id: string | null): Promise<{ allowed: boolean; retryAfterSec: number }> => {
-    if (!orgAuth0Id) return { allowed: true, retryAfterSec: 0 }
-    const count = await countTodayOrgAnalyses(orgAuth0Id)
-    if (count === null || count < orgDailyAnalysisLimit()) {
-      return { allowed: true, retryAfterSec: 0 }
-    }
-    const now = Date.now()
-    const midnightUtc = Date.UTC(
-      new Date(now).getUTCFullYear(),
-      new Date(now).getUTCMonth(),
-      new Date(now).getUTCDate() + 1,
-    )
-    return {
-      allowed: false,
-      retryAfterSec: Math.max(1, Math.ceil((midnightUtc - now) / 1000)),
+export const checkOrgDailyQuota = async (
+  orgAuth0Id: string | null,
+  tx?: SQL,
+  now = new Date(),
+): Promise<{ allowed: boolean; retryAfterSec: number }> => {
+  if (!orgAuth0Id) return { allowed: true, retryAfterSec: 0 }
+  const count = await countTodayOrgAnalyses(orgAuth0Id, tx, now.toISOString().slice(0, 10))
+  if (count === null || count < orgDailyAnalysisLimit()) {
+    return { allowed: true, retryAfterSec: 0 }
+  }
+  const midnightUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
+  return {
+    allowed: false,
+    retryAfterSec: Math.max(1, Math.ceil((midnightUtc - now.getTime()) / 1000)),
+  }
+}
+
+export class AnalysisAdmissionError extends Error {
+  constructor(
+    readonly reason: 'quota' | 'cooldown' | 'source_unavailable',
+    readonly retryAfterSec = 0,
+  ) {
+    super(reason)
+  }
+}
+
+/** Reserve a spot in the same transaction as the analysis and queue rows. */
+export const reserveAnalysisAdmission = async (
+  tx: SQL,
+  orgAuth0Id: string,
+  jobId: string,
+  sourceJobId: string | null,
+): Promise<boolean> => {
+  await tx`select pg_advisory_xact_lock(hashtext('coachxyz_analysis_admission'), hashtext(${orgAuth0Id}));`
+  const [existing] = await tx`select 1 from usage_records where analysis_job_id = ${jobId};`
+  if (existing) return false
+
+  const now = new Date()
+  const quota = await checkOrgDailyQuota(orgAuth0Id, tx, now)
+  if (!quota.allowed) throw new AnalysisAdmissionError('quota', quota.retryAfterSec)
+
+  if (sourceJobId) {
+    const [source] = await tx`
+      select 1 from analysis_history
+      where server_job_id = ${sourceJobId} and auth0_id = ${orgAuth0Id}
+        and complete and error_code is null and error_message is null
+      for key share;
+    `
+    if (!source) throw new AnalysisAdmissionError('source_unavailable')
+    if (await getRecentReanalysisJobId(sourceJobId, 24, tx)) {
+      throw new AnalysisAdmissionError('cooldown')
     }
   }
+
+  const day = now.toISOString().slice(0, 10)
+  const kind = sourceJobId ? 'analysis_reanalyze' : 'analysis'
+  await tx`
+    insert into usage_records
+      (org_auth0_id, kind, quantity, period_day, analysis_job_id, source_analysis_job_id)
+    values (${orgAuth0Id}, ${kind}, 1, ${day}::date, ${jobId}, ${sourceJobId});
+  `
+  return true
+}
 
 export type OrgTier = 'free' | 'pro' | 'elite'
 
@@ -86,10 +137,11 @@ export const recordUsage = async (
 export const getTodayUsage = async (orgAuth0Id: string): Promise<Record<string, number>> => {
   const rows =
     (await withHistoryStore(async (db) => {
+      const day = new Date().toISOString().slice(0, 10)
       return (
         (await db<{ kind: string; total: number }[]>`
       select kind, sum(quantity)::int as total from usage_records
-      where org_auth0_id = ${orgAuth0Id} and period_day = current_date
+      where org_auth0_id = ${orgAuth0Id} and period_day = ${day}::date
       group by kind;
     `) ?? []
       )
@@ -111,16 +163,22 @@ export const retentionDays = (): number => {
 export const getRecentReanalysisJobId = async (
   sourceJobId: string,
   windowHours = 24,
+  tx?: SQL,
 ): Promise<string | null> => {
-  return withHistoryStore(async (db) => {
-    const rows = await db<{ server_job_id: string }[]>`
+  const read = async (db: SQL) => {
+    const [row] = await db<{ server_job_id: string }[]>`
+      select analysis_job_id as server_job_id from usage_records
+      where source_analysis_job_id = ${sourceJobId}
+        and created_at >= now() - (${windowHours} * interval '1 hour')
+      union all
       select server_job_id from analysis_history
       where reanalyzed_from_job_id = ${sourceJobId}
         and requested_at >= now() - (${windowHours} * interval '1 hour')
       limit 1;
     `
-    return rows?.[0]?.server_job_id ?? null
-  })
+    return row?.server_job_id ?? null
+  }
+  return tx ? read(tx) : withHistoryStore(read)
 }
 
 /**

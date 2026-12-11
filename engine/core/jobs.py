@@ -8,6 +8,7 @@ import json
 import logging
 import shutil
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from . import config, db, events, storage
@@ -69,10 +70,16 @@ def view(job: dict) -> dict:
     return out
 
 
-def create(job_id: str, params: dict, callback_url: str = "") -> dict:
+def create(
+    job_id: str, params: dict | Callable[[], dict], callback_url: str = ""
+) -> dict:
     """Idempotent: creating an existing id returns the existing job."""
     callback_url = events.safe_callback_url(callback_url)
     with db.transaction():
+        if (existing := get(job_id)) is not None:
+            return existing
+        if callable(params):
+            params = params()
         created = db.run(
             "INSERT INTO jobs(id, state, params, callback_url, created_at) VALUES (?,?,?,?,?) "
             "ON CONFLICT(id) DO NOTHING",
@@ -231,7 +238,7 @@ def purge() -> int:
         (cutoff,),
     )
     for row in old:
-        store.delete_prefix(f"results/{row['id']}")
+        store.delete_prefix(f"results/{row['id']}/")
         db.run("DELETE FROM events WHERE stream=?", (row["id"],))
         db.run("DELETE FROM jobs WHERE id=?", (row["id"],))
     db.run("DELETE FROM events WHERE stream LIKE 'scan:%' AND ts < ?", (cutoff,))

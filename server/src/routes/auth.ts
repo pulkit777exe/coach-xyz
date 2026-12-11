@@ -42,6 +42,7 @@ import { badRequest, buildError } from '../lib/errors'
 import { serviceGuard, serviceGuardEnabled, SERVICE_HEADERS } from '../lib/serviceGuard'
 import { auditRoute } from '../lib/audit'
 import { admitReanalysis } from '../lib/admission'
+import { checkEngineAnalysisSource, requestIdFrom } from '../lib/engine'
 import { deliverAnalysisCancellation } from '../lib/workerLifecycle'
 import { redactWellness, resolveMedicalAccess } from '../lib/permissions'
 
@@ -571,17 +572,27 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
             return authz.body
           }
 
-          if (!analysis.complete) {
+          if (!analysis.complete || analysis.error_code || analysis.error_message) {
             set.status = 409
             return buildError(
               'ANALYSIS_NOT_READY',
-              'Analysis must be complete before reanalysis.',
+              'The original analysis must have finished successfully before it can be run again.',
               false,
             )
           }
 
-          const videoKey = (analysis as { video_key?: string | null }).video_key ?? null
-          if (!videoKey) {
+          const available = await checkEngineAnalysisSource(
+            analysis.engine_job_id,
+            requestIdFrom(request),
+          ).catch(() => null)
+          if (available === null) {
+            set.status = 503
+            return buildError(
+              'ENGINE_UNAVAILABLE',
+              'Could not check the original clip. Try again shortly.',
+            )
+          }
+          if (!available) {
             set.status = 409
             return buildError(
               'SOURCE_VIDEO_UNAVAILABLE',
@@ -595,13 +606,14 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
             request,
             source: {
               jobId,
+              engineJobId: analysis.engine_job_id,
               auth0Id,
               requestedBy,
               sessionToken: analysis.session_token ?? null,
               playerIndex: analysis.player_index ?? null,
               model: (analysis.model as string) || '',
               studentId: analysis.student_id ?? null,
-              videoKey,
+              videoKey: analysis.video_key ?? null,
             },
           })
           if (!outcome.ok) {

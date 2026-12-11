@@ -312,7 +312,7 @@ describe('AnalysisDetailClient A2 capability gating', () => {
     })
     const text = container.textContent || ''
     expect(text).not.toContain('Delete')
-    expect(text).not.toContain('Deep-dive reanalysis')
+    expect(text).not.toContain('Re-run original clip')
     expect(text).not.toContain('Share')
     expect(text).not.toContain('link')
   })

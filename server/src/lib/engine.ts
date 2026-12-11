@@ -231,8 +231,27 @@ export const getDownloadStream = async (
   })
 }
 
+export const checkEngineAnalysisSource = async (
+  engineJobId: string,
+  requestId?: string | null,
+): Promise<boolean> =>
+  engineRequest<boolean>(`/jobs/${encodeURIComponent(engineJobId)}/source`, {
+    method: 'GET',
+    requestId,
+    timeoutMs: 10_000,
+    mapNotOk: async (res) => {
+      if (res.status === 409) return false
+      return throwNonOk(res)
+    },
+    parse: async (res) => {
+      const body = (await res.json()) as { available?: boolean }
+      return body.available === true
+    },
+  })
+
 export type AnalyzePayload = {
   engine_job_id: string
+  source_job_id?: string
   session_token: string | null
   player_index: number | null
   video_key: string | null

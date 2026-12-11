@@ -48,7 +48,7 @@ def setup_logging() -> None:
 async def maintenance() -> None:
     while True:
         await asyncio.sleep(600)
-        for sweep in (sessions.expire, jobs.purge, analysis_cache.prune):
+        for sweep in (sessions.expire, jobs.purge, sessions.purge_uploads, analysis_cache.prune):
             try:
                 await asyncio.to_thread(sweep)
             except Exception:

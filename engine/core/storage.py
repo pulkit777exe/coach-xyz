@@ -52,7 +52,10 @@ class Local:
         self.path(key).unlink(missing_ok=True)
 
     def delete_prefix(self, prefix: str) -> None:
-        shutil.rmtree(self.path(prefix), ignore_errors=True)
+        try:
+            shutil.rmtree(self.path(prefix))
+        except FileNotFoundError:
+            pass
 
     @contextlib.contextmanager
     def local_copy(self, key: str):
@@ -98,9 +101,10 @@ class S3(Local):
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
     def delete_prefix(self, prefix: str) -> None:
-        listing = self.client.list_objects_v2(Bucket=self.bucket, Prefix=prefix)
-        for obj in listing.get("Contents", []):
-            self.client.delete_object(Bucket=self.bucket, Key=obj["Key"])
+        pages = self.client.get_paginator("list_objects_v2")
+        for listing in pages.paginate(Bucket=self.bucket, Prefix=prefix):
+            for obj in listing.get("Contents", []):
+                self.delete(obj["Key"])
 
     @contextlib.contextmanager
     def local_copy(self, key: str):

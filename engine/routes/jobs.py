@@ -11,7 +11,7 @@ from fastapi import APIRouter, Header, Request
 
 from core import db, events, jobs, storage
 from core.errors import EngineError
-from core.job_params import JobRequest, build_params
+from core.job_params import JobRequest, build_params, source_available
 
 from .files import serve
 
@@ -21,14 +21,17 @@ router = APIRouter()
 @router.post("/jobs", status_code=202)
 def create_job(req: JobRequest):
     job_id = req.job_id or uuid.uuid4().hex
-    if (existing := jobs.get(job_id)) is not None:
-        return jobs.view(existing)
-    return jobs.view(jobs.create(job_id, build_params(req), req.callback_url or ""))
+    return jobs.view(jobs.create(job_id, lambda: build_params(req), req.callback_url or ""))
 
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str):
     return jobs.view(jobs.require(job_id))
+
+
+@router.get("/jobs/{job_id}/source")
+def job_source(job_id: str):
+    return {"available": source_available(job_id)}
 
 
 @router.get("/jobs/{job_id}/events")

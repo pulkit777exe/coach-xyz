@@ -19,10 +19,10 @@ import { verifyAttributionToken } from './attribution'
 import { readRequestMeta, type RequestMeta } from './requestMeta'
 import { enqueueAnalysis, type AnalysisPayload } from './workerLifecycle'
 import {
+  AnalysisAdmissionError,
   checkOrgDailyQuota,
   getOrgTier,
   getRecentReanalysisJobId,
-  recordUsage,
   type OrgTier,
 } from './analysisPolicy'
 import { listMembershipsForUser } from './orgMembers'
@@ -73,13 +73,17 @@ export type AdmissionStore = {
   quota(orgAuth0Id: string): Promise<{ allowed: boolean; retryAfterSec: number }>
   tier(orgAuth0Id: string): Promise<OrgTier>
   persistStart?(record: AdmissionPersistRecord): Promise<void>
-  recordUsage(orgAuth0Id: string, kind: string): Promise<void>
+  recordUsage?(orgAuth0Id: string, kind: string): Promise<void>
   /** Cooldown lookup for reanalysis (source job id -> recent reanalysis job id). */
   recentReanalysis?: (sourceJobId: string) => Promise<string | null>
 }
 
 export type AdmissionQueue = {
-  enqueue(job: AnalysisPayload, record: AdmissionPersistRecord): Promise<void>
+  enqueue(
+    job: AnalysisPayload,
+    record: AdmissionPersistRecord,
+    orgAuth0Id: string | null,
+  ): Promise<void>
 }
 
 export type AdmissionSeams = {
@@ -91,7 +95,7 @@ export type AdmissionSeams = {
 export type AdmittedAnalysis = { ok: true; serverJobId: string }
 export type RejectedAnalysis = {
   ok: false
-  status: 400 | 429
+  status: 400 | 409 | 429
   body: CoachAIError & { retry_after?: number }
 }
 export type AdmissionResult = AdmittedAnalysis | RejectedAnalysis
@@ -104,7 +108,6 @@ const liveSeams: AdmissionSeams = {
     memberships: listMembershipsForUser,
     quota: checkOrgDailyQuota,
     tier: getOrgTier,
-    recordUsage,
     recentReanalysis: getRecentReanalysisJobId,
   },
 }
@@ -122,18 +125,20 @@ export type ReanalysisAdmission = {
   request: Request
   source: {
     jobId: string
+    engineJobId: string
     auth0Id: string
     requestedBy: string | null
     sessionToken: string | null
     playerIndex: number | null
     model: string
     studentId: string | null
-    videoKey: string
+    videoKey: string | null
   }
 }
 
 type CommitPlan = {
   request: Request
+  sourceEngineJobId?: string
   sessionToken: string | null
   playerIndex: number | null
   videoKey: string | null
@@ -167,6 +172,12 @@ const quotaDenied = (retryAfterSec: number): RejectedAnalysis => ({
     ),
     retry_after: retryAfterSec,
   },
+})
+
+const reanalysisCooldown = (): RejectedAnalysis => ({
+  ok: false,
+  status: 429,
+  body: buildError('RATE_LIMITED', 'This analysis was recently reanalyzed. Try again later.', true),
 })
 
 const resolveOrgAuth0Id = async (seams: AdmissionSeams, owner: string): Promise<string> => {
@@ -215,6 +226,7 @@ const commitAdmission = async (
   const payload: AnalysisPayload = {
     server_job_id: serverJobId,
     engine_job_id: engineJobId,
+    ...(plan.sourceEngineJobId ? { source_job_id: plan.sourceEngineJobId } : {}),
     session_token: plan.sessionToken,
     player_index: plan.playerIndex,
     video_key: plan.videoKey,
@@ -222,10 +234,25 @@ const commitAdmission = async (
     priority,
     owner_ids: plan.ownerIds,
   }
-  await seams.queue.enqueue(payload, record)
+  try {
+    await seams.queue.enqueue(payload, record, orgAuth0Id)
+  } catch (error) {
+    if (!(error instanceof AnalysisAdmissionError)) throw error
+    if (error.reason === 'quota') return quotaDenied(error.retryAfterSec)
+    if (error.reason === 'cooldown') return reanalysisCooldown()
+    return {
+      ok: false,
+      status: 409,
+      body: buildError(
+        'SOURCE_VIDEO_UNAVAILABLE',
+        'The original analysis is no longer available.',
+        false,
+      ),
+    }
+  }
 
   if (orgAuth0Id) {
-    await seams.store.recordUsage(orgAuth0Id, plan.usageKind).catch(() => {})
+    await seams.store.recordUsage?.(orgAuth0Id, plan.usageKind).catch(() => {})
   }
 
   return { ok: true, serverJobId }
@@ -412,21 +439,12 @@ export async function admitReanalysis(
   // Cooldown: one reanalysis per source job per 24 hours.
   const recentReanalysis = seams.store.recentReanalysis ?? getRecentReanalysisJobId
   const recent = await recentReanalysis(source.jobId)
-  if (recent) {
-    return {
-      ok: false,
-      status: 429,
-      body: buildError(
-        'RATE_LIMITED',
-        'This analysis was recently reanalyzed. Try again later.',
-        true,
-      ),
-    }
-  }
+  if (recent) return reanalysisCooldown()
 
   return commitAdmission(
     {
       request,
+      sourceEngineJobId: source.engineJobId,
       sessionToken: source.sessionToken,
       playerIndex: source.playerIndex,
       videoKey: source.videoKey,
@@ -440,7 +458,7 @@ export async function admitReanalysis(
       ),
       priorityBase: 10,
       orgOwner: source.auth0Id,
-      resolveOrgFromMemberships: true,
+      resolveOrgFromMemberships: false,
       usageKind: 'analysis_reanalyze',
       reanalyzedFromJobId: source.jobId,
       analysisKind: 'reanalyze',
