@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from . import (
+    analysis_cache,
     config,
     events,
     exports,
@@ -123,7 +124,7 @@ def _load_judgement(path: Path) -> Judgement | None:
 
 
 def _save_judgement(path: Path, j: Judgement) -> None:
-    path.write_text(json.dumps(j.__dict__))
+    analysis_cache.write(path, lambda temp: temp.write_text(json.dumps(j.__dict__)))
 
 
 @contextmanager
@@ -177,18 +178,17 @@ def _matchup_blocks(
         log.exception("matchup analysis failed")
         return {}
     if found:
-        try:
 
-            def _json_default(o):
-                if isinstance(o, np.generic):
-                    return o.item()
-                raise TypeError(
-                    f"Object of type {o.__class__.__name__} is not JSON serializable"
-                )
+        def _json_default(o):
+            if isinstance(o, np.generic):
+                return o.item()
+            raise TypeError(
+                f"Object of type {o.__class__.__name__} is not JSON serializable"
+            )
 
-            path.write_text(json.dumps(found, default=_json_default))
-        except OSError:
-            log.warning("could not cache matchup analysis: %s", path, exc_info=True)
+        analysis_cache.write(
+            path, lambda temp: temp.write_text(json.dumps(found, default=_json_default))
+        )
     return found
 
 
@@ -245,7 +245,7 @@ def run(job_id: str, params: dict) -> dict:
                         cancelled=rep.check,
                     )
                 track = clean(track)
-                track.save(str(track_file))
+                analysis_cache.write(track_file, lambda temp: track.save(str(temp)))
             failure_list.extend(
                 identity_failures(getattr(track, "identity_events", []))
             )

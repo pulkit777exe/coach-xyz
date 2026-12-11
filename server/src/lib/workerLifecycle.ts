@@ -75,6 +75,10 @@ let analysisInFlight = 0
 let reportInFlight = 0
 let isDraining = false
 let nextCancellationSweepAt = 0
+let lastQueuePollAt = 0
+
+export const hasRecentQueuePoll = (): boolean =>
+  lastQueuePollAt > 0 && Date.now() - lastQueuePollAt < Math.max(15_000, ANALYSIS_POLL_MS * 5)
 
 // ── Enqueue paths ────────────────────────────────────────────────────────────
 
@@ -270,6 +274,7 @@ async function drain(): Promise<void> {
       }
     }
     await drainAvailableJobs()
+    lastQueuePollAt = Date.now()
   } finally {
     isDraining = false
   }

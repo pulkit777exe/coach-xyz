@@ -2,6 +2,8 @@ import asyncio
 import hmac
 import json
 import logging
+import os
+import shutil
 import sys
 import time
 import uuid
@@ -12,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from core import config, db, events, jobs, pose, sessions
+from core import analysis_cache, config, db, events, jobs, pose, sessions
 from core.errors import EngineError
 from routes import chat, legacy, scan
 from routes import jobs as job_routes
@@ -46,10 +48,11 @@ def setup_logging() -> None:
 async def maintenance() -> None:
     while True:
         await asyncio.sleep(600)
-        try:
-            await asyncio.to_thread(lambda: (sessions.expire(), jobs.purge()))
-        except Exception:
-            log.exception("maintenance failed")
+        for sweep in (sessions.expire, jobs.purge, analysis_cache.prune):
+            try:
+                await asyncio.to_thread(sweep)
+            except Exception:
+                log.exception("maintenance failed: %s", sweep.__module__)
 
 
 @asynccontextmanager
@@ -205,17 +208,27 @@ def health_deep():
     pending = db.one(
         "SELECT COUNT(*) AS n FROM jobs WHERE state IN ('queued','running')"
     )["n"]
-    return {
-        "status": "ok",
-        "pose_model": pose.model_path().is_file(),
-        "gemini_key": bool(config.settings.gemini_key),
-        "gemini_models_blocked": sorted(
-            m for m, until in llm._blocked.items() if until > time.monotonic()
-        ),
-        "jobs_active": pending,
-        "workers": config.settings.workers,
-        "storage": config.settings.storage_backend,
-    }
+    model_ready = pose.model_path().is_file()
+    workspace_ready = (
+        os.access(config.settings.data_dir, os.W_OK)
+        and shutil.disk_usage(config.settings.data_dir).free >= config.settings.max_upload_bytes
+    )
+    ready = model_ready and workspace_ready
+    return JSONResponse(
+        {
+            "status": "ok" if ready else "unhealthy",
+            "pose_model": model_ready,
+            "workspace_ready": workspace_ready,
+            "gemini_key": bool(config.settings.gemini_key),
+            "gemini_models_blocked": sorted(
+                m for m, until in llm._blocked.items() if until > time.monotonic()
+            ),
+            "jobs_active": pending,
+            "workers": config.settings.workers,
+            "storage": config.settings.storage_backend,
+        },
+        status_code=200 if ready else 503,
+    )
 
 
 app.include_router(scan.router)

@@ -21,11 +21,12 @@ Use a staging workspace with its own Auth0 application, Postgres database, engin
 | Engine restart | Restart the engine after a completed analysis and during a queued analysis. Confirm session and result recovery, then trigger expiry and check that historical summaries remain available without video. |
 | Consent and measurement | Record clip provenance and permission. Compare the selected athlete, event timing, measured coverage and unknown outcomes with independent labels on representative footage. |
 
-The engine uses `DATA_DIR` for SQLite metadata, local media and work files. The production Compose definition mounts `engine_data` at `/app/data`. If staging uses Render, confirm that the service has a writable persistent disk at the configured path and verify it after an actual redeploy. Record the configured `SESSION_TTL_S`, `RESULT_TTL_S` and `RETENTION_DAYS` separately.
+The engine uses `DATA_DIR` for SQLite metadata, local media and work files. The production Compose definition mounts `engine_data` at `/app/data`. For Render, the blueprint proposes a 20 GB disk at that path. Verify capacity, container write permissions and artifact recovery after a staging redeploy before syncing it to production. Record the configured `SESSION_TTL_S`, `RESULT_TTL_S` and `RETENTION_DAYS` separately. Cache maintenance runs every ten minutes and evicts analysis intermediates older than `CACHE_TTL_S` (seven days) or beyond `CACHE_MAX_MB` (1,024 MiB). Check disk usage separately for uploads, work files and rendered outputs.
 
 ## Release checks
 
 - Run the CI engine, server, web and Postgres jobs. Record their exact tested revision.
+- Check the server's private `/health/deep` endpoint with service credentials. Verify the schema, queue poll, engine workspace and pose model. Confirm model-based review through a staged clip, and verify object-store access separately when using S3.
 - Verify Auth0 callbacks and Resend receipt in staging using disposable accounts and an approved inbox. Exercise report generation, attendance export and error recovery.
 - Verify storage recovery, deletion and backup handling against the retention terms agreed with the institution.
 - Confirm pricing, access and usage limits with the institution before onboarding paying customers.

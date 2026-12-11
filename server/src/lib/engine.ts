@@ -1,6 +1,9 @@
 import type { CoachAIError, JobStatus, ScanResult } from '../types'
 
-export const ENGINE_URL = process.env.ENGINE_URL ?? 'http://localhost:8001'
+const engineAddress = process.env.ENGINE_URL?.trim() || 'http://localhost:8001'
+export const ENGINE_URL = (
+  /^https?:\/\//i.test(engineAddress) ? engineAddress : `http://${engineAddress}`
+).replace(/\/+$/, '')
 
 /**
  * Raw engine status payload. Same wire shape as JobStatus (the response type)

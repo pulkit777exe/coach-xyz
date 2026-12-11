@@ -4,10 +4,8 @@
 
 services:
   # ── Engine (Python/FastAPI — video processing + Gemini AI) ─────────────────
-  # Paid "starter" plan: free tier spins down after 15 min idle, which kills
-  # in-flight background analyses and wipes /tmp/storage. Videos are local-only
-  # (storage.py is_local_backend), so the filesystem is still ephemeral across
-  # deploys/restarts even on paid plans — keep demo clips short.
+  # Single engine instance with persistent SQLite and local media.
+  # Confirm capacity and mount permissions in staging before syncing production.
   - type: web
     name: coachai-engine
     runtime: docker
@@ -15,11 +13,16 @@ services:
     dockerfilePath: Dockerfile
     plan: starter
     healthCheckPath: /health
+    disk:
+      name: coachai-engine-data
+      mountPath: /app/data
+      sizeGB: 20
     envVars:
+      - key: PORT
+        value: "8001"
       - key: GEMINI_API_KEY
         sync: false
-      # Persistence root: SQLite DB, uploaded objects, rendered results.
-      # Render disks are ephemeral across deploys — keep demo clips short.
+      # Keep this aligned with disk.mountPath.
       - key: DATA_DIR
         value: /app/data
       # Shared secret with the server. The engine refuses to boot in
@@ -52,7 +55,8 @@ services:
       - key: ENGINE_URL
         fromService:
           name: coachai-engine
-          property: host
+          type: web
+          property: hostport
       - key: FRONTEND_URL
         sync: false
       - key: DATABASE_URL
