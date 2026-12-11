@@ -114,8 +114,8 @@ export const persistVideoConversation = async (record: VideoConversationRecord):
         ${record.fileMimeType},
         ${record.fileSizeBytes},
         ${record.playerCount},
-        ${JSON.stringify(record.players)}::jsonb,
-        ${JSON.stringify(record.scanResponse)}::jsonb,
+        ${JSON.stringify(record.players)}::text::jsonb,
+        ${JSON.stringify(record.scanResponse)}::text::jsonb,
         ${record.clientIp},
         ${record.userAgent},
         ${supabaseProjectUrl},
@@ -204,6 +204,7 @@ export const persistAnalysisStart = async (
 export const persistAnalysisStatus = async (
   record: AnalysisStatusRecord,
   requirePersistence = false,
+  workerAttempt?: number,
 ): Promise<void> => {
   const summaryJson = record.status.summary ? JSON.stringify(record.status.summary) : null
   const errorCode = record.status.error_code ?? (record.status.error ? 'ANALYSIS_FAILED' : null)
@@ -238,6 +239,18 @@ export const persistAnalysisStatus = async (
         return
       }
 
+      if (workerAttempt !== undefined) {
+        const [claim] = await tx`
+          select key from server_jobs where kind = 'analysis' and key = ${record.serverJobId}
+            and status = 'processing' and attempts = ${workerAttempt}
+          for update;
+        `
+        if (!claim) throw new Error('Analysis queue claim expired.')
+      }
+      if (existing?.[0]?.complete && !existing[0].error_code && !record.status.complete) {
+        return
+      }
+
       await tx`
       insert into analysis_history (
         server_job_id,
@@ -269,8 +282,8 @@ export const persistAnalysisStatus = async (
         ${record.status.progress},
         ${record.status.complete},
         ${record.status.video_ready},
-        ${summaryJson}::jsonb,
-        ${JSON.stringify(record.status)}::jsonb,
+        ${summaryJson}::text::jsonb,
+        ${JSON.stringify(record.status)}::text::jsonb,
         ${errorCode},
         ${record.status.error},
         ${record.requestedBy || null},
@@ -301,7 +314,11 @@ export const persistAnalysisStatus = async (
       // Findings are final only on completion — persist them once (replace any
       // prior rows for idempotency across the worker + poll double-persist).
       if (shouldPersistFindings) {
-        await persistFindings(record.serverJobId, summary?.findings as FindingRecord[], tx as unknown as SQL)
+        await persistFindings(
+          record.serverJobId,
+          summary?.findings as FindingRecord[],
+          tx as unknown as SQL,
+        )
         // Materialize the event timeline for trend queries (§26).
         const owner = await getAnalysisOwner(record.serverJobId, tx as unknown as SQL)
         await persistPlayerEvents(

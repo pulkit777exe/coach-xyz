@@ -316,16 +316,16 @@ export const deleteEngineAnalysis = async (
     parse: async () => undefined,
   })
 
+/** Stop engine work after the server has persisted terminal failure. */
 export const markEngineJobFailed = async (
   engineJobId: string,
-  message: string,
-  code: string,
-  retryable: boolean,
+  _message: string,
+  _code: string,
+  _retryable: boolean,
   requestId?: string | null,
 ): Promise<void> => {
-  await engineRequest<void>(`/fail/${engineJobId}`, {
+  await engineRequest<void>(`/jobs/${encodeURIComponent(engineJobId)}/cancel`, {
     method: 'POST',
-    body: { message, code, retryable },
     requestId,
     timeoutMs: 10_000,
     mapNotOk: async (res) => {

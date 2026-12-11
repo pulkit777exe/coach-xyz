@@ -716,4 +716,40 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       end if;
     end $migration$;`,
   ],
+  [
+    `do $migration$
+    declare
+      target record;
+    begin
+      perform pg_advisory_xact_lock(hashtext('coachxyz_normalize_json_documents'));
+      if not exists (
+        select 1 from coachxyz_schema_migrations where name = 'normalize_json_documents'
+      ) then
+        for target in select * from (values
+          ('server_jobs', 'payload'),
+          ('analysis_history', 'summary_json'),
+          ('analysis_history', 'status_json'),
+          ('video_conversations', 'players_json'),
+          ('video_conversations', 'scan_response_json'),
+          ('coach_reports', 'content_json'),
+          ('findings', 'evidence_frames'),
+          ('findings', 'model_versions'),
+          ('chat_messages', 'timestamp_refs'),
+          ('chat_messages', 'event_refs'),
+          ('coach_notifications', 'data'),
+          ('audit_logs', 'meta')
+        ) as columns(relation_name, column_name)
+        loop
+          execute format(
+            'update %1$I set %2$I = (%2$I #>> ''{}'')::jsonb '
+            'where case when jsonb_typeof(%2$I) = ''string'' '
+            'and pg_input_is_valid(%2$I #>> ''{}'', ''jsonb'') '
+            'then jsonb_typeof((%2$I #>> ''{}'')::jsonb) in (''object'', ''array'') else false end',
+            target.relation_name, target.column_name
+          );
+        end loop;
+        insert into coachxyz_schema_migrations (name) values ('normalize_json_documents');
+      end if;
+    end $migration$;`,
+  ],
 ]

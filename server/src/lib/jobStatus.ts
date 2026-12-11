@@ -149,20 +149,23 @@ export const resolveJobStatus = async (
 
   if (result.status === 'not_found') {
     const persisted = await getPersisted(serverJobId)
-    if (persisted?.complete && !persisted.error_code && !persisted.error_message) {
+    if (persisted?.complete) {
       // Engine artifacts can expire before Postgres history.
+      const failed = Boolean(persisted.error_code || persisted.error_message)
       const maySee = await medical(persisted.auth0_id, access.callerSub)
       return {
         ok: true,
         status: 200,
         body: statusResponse(serverJobId, {
-          state: 'completed',
-          stage: persisted.stage ?? 6,
-          stage_name: persisted.stage_name ?? 'Complete',
+          state: failed ? 'failed' : 'completed',
+          stage: persisted.stage ?? (failed ? -1 : 6),
+          stage_name: persisted.stage_name ?? (failed ? 'Failed' : 'Complete'),
           progress: persisted.progress ?? 100,
           complete: true,
           summary: maySee ? persisted.summary_json : redact(persisted.summary_json),
           video_ready: false,
+          error: persisted.error_message,
+          error_code: persisted.error_code,
           retryable: false,
         }),
       }

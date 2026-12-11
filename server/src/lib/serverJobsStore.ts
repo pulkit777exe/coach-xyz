@@ -40,8 +40,7 @@ export interface EnqueueOptions {
   maxAttempts?: number
 }
 
-/** Idempotent enqueue: re-enqueuing a (kind, key) that is not yet completed
- * resets it to queued rather than duplicating the work. */
+/** The first submission owns its queue key and subsequent deliveries reuse it. */
 export const enqueueDurableJob = async <T extends Record<string, unknown>>(
   kind: DurableJobKind,
   key: string,
@@ -54,17 +53,9 @@ export const enqueueDurableJob = async <T extends Record<string, unknown>>(
   const write = async (db: SQL) => {
     await db`
       insert into server_jobs (kind, key, payload, priority, status, max_attempts, next_attempt_at, created_at, updated_at)
-      values (${kind}, ${key}, ${JSON.stringify(payload)}::jsonb, ${opts.priority ?? 0},
+      values (${kind}, ${key}, ${JSON.stringify(payload)}::text::jsonb, ${opts.priority ?? 0},
               'queued', ${maxAttempts}, now(), now(), now())
-      on conflict (kind, key) do update set
-        payload = excluded.payload,
-        priority = excluded.priority,
-        max_attempts = excluded.max_attempts,
-        status = case when server_jobs.status = 'completed' then server_jobs.status else 'queued' end,
-        next_attempt_at = case when server_jobs.status = 'completed' then server_jobs.next_attempt_at else now() end,
-        last_error = case when server_jobs.status = 'completed' then server_jobs.last_error else null end,
-        updated_at = now()
-      where server_jobs.status <> 'cancelled';
+      on conflict (kind, key) do nothing;
     `
     return true as const
   }
@@ -102,12 +93,18 @@ export const claimDueJobs = async <T = Record<string, unknown>>(
   return claimed ?? []
 }
 
-export const completeJob = async (kind: DurableJobKind, key: string): Promise<boolean> => {
-  const rows = await withHistoryStore((db) =>
-    db<{ key: string }[]>`
+export const completeJob = async (
+  kind: DurableJobKind,
+  key: string,
+  attempt?: number,
+): Promise<boolean> => {
+  const rows = await withHistoryStore(
+    (db) =>
+      db<{ key: string }[]>`
       update server_jobs
       set status = 'completed', finished_at = now(), updated_at = now(), last_error = null
       where kind = ${kind} and key = ${key} and status = 'processing'
+        and (${attempt ?? null}::int is null or attempts = ${attempt ?? null})
       returning key;
     `,
   )
@@ -118,6 +115,7 @@ export interface JobFailure {
   message: string
   /** When true the job goes straight to failed; otherwise it sleeps and retries. */
   permanent?: boolean
+  attempt?: number
 }
 
 /** Record a failure; returns the new status so the caller can mirror it.
@@ -147,6 +145,7 @@ export const failJob = async (
           last_error = ${failure.message.slice(0, 2000)},
           updated_at = now()
         where kind = ${kind} and key = ${key} and status = 'processing'
+          and (${failure.attempt ?? null}::int is null or attempts = ${failure.attempt ?? null})
         returning status;
       `,
   )
@@ -233,8 +232,9 @@ export const stopAnalysisJob = async (
 }
 
 export const takePendingCancellations = async () =>
-  (await withHistoryStore((db) =>
-    db<{ key: string; engine_job_id: string; remove_artifacts: boolean }[]>`
+  (await withHistoryStore(
+    (db) =>
+      db<{ key: string; engine_job_id: string; remove_artifacts: boolean }[]>`
       update server_jobs set next_attempt_at = now() + interval '30 seconds'
       where (kind, key) in (
         select kind, key from server_jobs

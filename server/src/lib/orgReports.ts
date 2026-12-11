@@ -102,7 +102,7 @@ export const createReportRecord = async (
         ${input.title},
         ${input.period_start ?? null}::date,
         ${input.period_end ?? null}::date,
-        ${JSON.stringify(input.content_json)}::jsonb
+        ${JSON.stringify(input.content_json)}::text::jsonb
       )
       returning *;
     `
@@ -138,7 +138,7 @@ export const updateReportRecord = async (
         title = ${input.title},
         period_start = ${input.period_start}::date,
         period_end = ${input.period_end}::date,
-        content_json = ${JSON.stringify(input.content_json)}::jsonb,
+        content_json = ${JSON.stringify(input.content_json)}::text::jsonb,
         updated_at = now()
       where auth0_id = ${auth0Id} and id = ${id}
       returning *, (select full_name from students s where s.id = coach_reports.student_id and s.auth0_id = coach_reports.auth0_id) as full_name;

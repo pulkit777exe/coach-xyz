@@ -115,7 +115,7 @@ export const audit = async (entry: {
           ${entry.resourceType},
           ${entry.resourceId ?? null},
           ${entry.result ?? 'ok'},
-          ${JSON.stringify(redactAuditMeta(entry.meta ?? {}))}::jsonb,
+          ${JSON.stringify(redactAuditMeta(entry.meta ?? {}))}::text::jsonb,
           ${entry.clientIp ?? null}
         );
       `

@@ -39,7 +39,7 @@ export async function createNotificationRow(
         ${input.type},
         ${input.title},
         ${input.body ?? null},
-        ${JSON.stringify(input.data ?? {})}::jsonb
+        ${JSON.stringify(input.data ?? {})}::text::jsonb
       )
       returning *;
     `

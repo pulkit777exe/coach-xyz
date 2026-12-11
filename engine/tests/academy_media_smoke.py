@@ -17,10 +17,17 @@ def serve():
     import uvicorn
 
     from core import pipeline
+    from core.errors import EngineError
+    from main import app, engine_error
+
+    @app.exception_handler(EngineError)
+    async def traced_error(request, error):
+        print(f"Fixture engine rejection {request.url.path}: {error.code}: {error.message}", flush=True)
+        return await engine_error(request, error)
 
     pipeline.make_detector = fakes.FakePose
     pipeline.make_model = fakes.FakeModel
-    uvicorn.run("main:app", host="127.0.0.1", port=18002)
+    uvicorn.run(app, host="127.0.0.1", port=18002)
 
 
 def get_when_ready(client, url):
@@ -90,7 +97,7 @@ def check():
                     "session_token": scan["session_token"],
                     "video_key": scan["video_key"],
                     "angle": scan["angle"],
-                    "player_index": 2,
+                    "player_index": scan["players"][1]["player_index"],
                 },
                 headers=capability,
             )

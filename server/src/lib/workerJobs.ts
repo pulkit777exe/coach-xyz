@@ -18,7 +18,10 @@ import { generateAiReport, persistAiReportRecord, updateAiReportJob } from './ai
  * extra attempt.
  */
 export class UnrecoverableError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly engineCode?: string,
+  ) {
     super(message)
     this.name = 'UnrecoverableError'
   }
@@ -91,7 +94,13 @@ export function classifyProcessorError(
   const engineError = isCoachAIError(error)
     ? error
     : wrapEngineError({
-        message: error instanceof Error ? error.message : fallbackMessage,
+        ...(error instanceof UnrecoverableError && error.engineCode
+          ? {
+              code: error.engineCode,
+              retryable: false,
+              message: error.message.replace(`${error.engineCode}: `, ''),
+            }
+          : { message: error instanceof Error ? error.message : fallbackMessage }),
       })
   return {
     retryable: isQueueRetryable(engineError),
@@ -104,7 +113,7 @@ export function classifyProcessorError(
 /** Extract the `CODE` prefix from an UnrecoverableError `CODE: message`. */
 export function extractUnrecoverableCode(failedReason: string | null | undefined): string | null {
   if (!failedReason) return null
-  const match = failedReason.match(/^(\w+):/)
+  const match = failedReason.match(/^(?:UnrecoverableError:\s*)?([A-Z][A-Z_0-9]+):/)
   return match ? match[1] : null
 }
 
@@ -149,7 +158,7 @@ export async function runAnalysisProcessor(
   } catch (error) {
     const mapped = classifyProcessorError(error)
     if (!mapped.retryable) {
-      throw new UnrecoverableError(`${mapped.code}: ${mapped.message}`)
+      throw new UnrecoverableError(`${mapped.code}: ${mapped.message}`, mapped.code)
     }
     throw mapped.error
   }
@@ -287,27 +296,18 @@ export async function handleAnalysisFailure(
     const unrecoverable = (event.failedReason ?? '').includes('UnrecoverableError')
 
     let errorCode = 'ANALYSIS_FAILED'
-    let retryable = true
+    const retryable = !unrecoverable
     if (unrecoverable && event.failedReason) {
       const code = extractUnrecoverableCode(event.failedReason)
       if (code) {
         errorCode = code
-        retryable = false
       }
     }
 
     const failureMessage =
       unrecoverable && event.failedReason
-        ? event.failedReason
+        ? event.failedReason.replace(/^UnrecoverableError:\s*(?:[A-Z][A-Z_0-9]+:\s*)?/, '')
         : 'Analysis failed after retries. Please try again.'
-
-    await deps.markEngineJobFailed(
-      bullJob.data.engine_job_id,
-      failureMessage,
-      errorCode,
-      retryable,
-      bullJob.data.server_job_id,
-    )
 
     // Persist failed status to history so it appears even if the client stops polling.
     try {
@@ -337,6 +337,20 @@ export async function handleAnalysisFailure(
         timestamp: new Date().toISOString(),
       })
     }
+
+    await deps
+      .markEngineJobFailed(
+        bullJob.data.engine_job_id,
+        failureMessage,
+        errorCode,
+        retryable,
+        bullJob.data.server_job_id,
+      )
+      .catch(() => {
+        logEvent('warn', 'engine_failure_cleanup_pending', {
+          engine_job_id: bullJob.data.engine_job_id,
+        })
+      })
 
     logEvent('error', unrecoverable ? 'job_unrecoverable' : 'job_exhausted', {
       engine_job_id: bullJob.data.engine_job_id,

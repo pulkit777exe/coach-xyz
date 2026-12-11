@@ -185,11 +185,12 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
         analyzeVideo,
         getEngineJobStatus,
         getJob,
-        persistAnalysisStatus,
+        persistAnalysisStatus: (record, required) =>
+          persistAnalysisStatus(record, required, job.attempts),
       },
       DEFAULT_MODEL,
     )
-    if (!(await completeJob('analysis', job.key))) return
+    if (!(await completeJob('analysis', job.key, job.attempts))) return
     await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
   } catch (error) {
     const mapped = classifyProcessorError(error)
@@ -197,6 +198,7 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
     const status = await failJob('analysis', job.key, {
       message: `${mapped.code}: ${mapped.message}`,
       permanent,
+      attempt: job.attempts,
     })
     if (status === 'failed') {
       // Preserve the UnrecoverableError marker for permanent failures so the
@@ -209,6 +211,7 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
       logEvent('error', 'analysis_job_failed', {
         engine_job_id: payload.engine_job_id,
         code: mapped.code,
+        message: mapped.message,
         server_job_id: payload.server_job_id,
       })
     } else if (status === 'queued') {
@@ -230,13 +233,14 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
       updateAiReportJob,
       persistAiReportRecord,
     })
-    await completeJob('ai_report', job.key)
+    await completeJob('ai_report', job.key, job.attempts)
   } catch (error) {
     const mapped = classifyProcessorError(error, 'Unknown AI report error.')
     const permanent = error instanceof UnrecoverableError || !mapped.retryable
     const status = await failJob('ai_report', job.key, {
       message: `${mapped.code}: ${mapped.message}`,
       permanent,
+      attempt: job.attempts,
     })
     if (status === 'failed') {
       await handleReportFailure(

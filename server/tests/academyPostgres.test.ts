@@ -14,6 +14,7 @@ import {
   confirmEngineCancellation,
   enqueueDurableJob,
   failJob,
+  reclaimStuckJobs,
   takePendingCancellations,
 } from '../src/lib/serverJobsStore'
 import { countTodayOrgAnalyses } from '../src/lib/analysisPolicy'
@@ -72,10 +73,12 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       sql.includes('coachxyz_copy_legacy_reports'),
     )
     if (!migration) throw new Error('Missing report migration')
+    let fixtureCreated = false
 
     try {
       await withHistoryStoreOrThrow(async (db) => {
         await db`create table reports (like coach_reports including all);`
+        fixtureCreated = true
         await db`alter table reports add foreign key (student_id) references students(id);`
         await db`
           insert into reports (id, auth0_id, title)
@@ -83,16 +86,21 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
         `
         await db.unsafe(migration)
       })
-      expect(await getReport(orgId, reportId)).toMatchObject({ title: 'Existing coaching report' })
+      expect(await getReport(orgId, reportId)).toMatchObject({
+        title: 'Existing coaching report',
+        content_json: {},
+      })
       expect(await deleteReport(orgId, reportId)).toBe(true)
       await withHistoryStoreOrThrow(async (db) => {
         await db.unsafe(migration)
       })
       expect(await getReport(orgId, reportId)).toBeNull()
     } finally {
-      await withHistoryStoreOrThrow(async (db) => {
-        await db`drop table if exists reports;`
-      })
+      if (fixtureCreated) {
+        await withHistoryStoreOrThrow(async (db) => {
+          await db`drop table reports;`
+        })
+      }
     }
   })
 
@@ -192,6 +200,27 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       video_ready: false,
     })
   })
+  test('rejects stale worker updates after the queue reclaims a job', async () => {
+    const key = randomUUID()
+    await enqueueDurableJob('ai_report', key, { fixture: 'report' })
+    const [oldClaim] = await claimDueJobs('ai_report', 1)
+    expect(oldClaim?.key).toBe(key)
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`update server_jobs set started_at = now() - interval '1 hour' where key = ${key};`
+    })
+    await reclaimStuckJobs('ai_report', 60_000)
+    await enqueueDurableJob('ai_report', key, { unexpected: true })
+    const [newClaim] = await claimDueJobs('ai_report', 1)
+    expect(newClaim?.key).toBe(key)
+    expect(newClaim.payload).toEqual({ fixture: 'report' })
+    expect(newClaim.attempts).toBe(oldClaim.attempts + 1)
+    expect(await failJob('ai_report', key, { message: 'late', attempt: oldClaim.attempts })).toBe(
+      'lease_lost',
+    )
+    expect(await completeJob('ai_report', key, oldClaim.attempts)).toBe(false)
+    expect(await completeJob('ai_report', key, newClaim.attempts)).toBe(true)
+  })
+
   test('deleting an analysis revokes history and leaves durable artifact cleanup', async () => {
     const orgId = `fixture|deletion-${randomUUID()}`
     const jobId = randomUUID()

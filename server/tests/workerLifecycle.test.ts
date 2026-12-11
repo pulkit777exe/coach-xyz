@@ -245,7 +245,7 @@ describe('shouldMarkAnalysisFailed', () => {
 describe('extractUnrecoverableCode', () => {
   test('takes the leading CODE token; null-safe', () => {
     expect(extractUnrecoverableCode('UnrecoverableError: VIDEO_DECODE_FAILED: bad')).toBe(
-      'UnrecoverableError',
+      'VIDEO_DECODE_FAILED',
     )
     expect(extractUnrecoverableCode(null)).toBe(null)
     expect(extractUnrecoverableCode(undefined)).toBe(null)
@@ -335,7 +335,13 @@ describe('handleAnalysisFailure', () => {
     expect(calls.mark.length).toBe(1)
     expect(calls.persist.length).toBe(1)
     const record = calls.persist[0] as {
-      status: { stage: number; stage_name: string; complete: boolean; error_code: string; retryable: boolean }
+      status: {
+        stage: number
+        stage_name: string
+        complete: boolean
+        error_code: string
+        retryable: boolean
+      }
     }
     expect(record.status.stage_name).toBe('Failed')
     expect(record.status.complete).toBe(true)
@@ -476,4 +482,3 @@ describe('startSweeps', () => {
     expect(ran).toEqual(['stuck', 'retention'])
   })
 })
-
