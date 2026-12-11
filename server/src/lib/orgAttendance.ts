@@ -116,32 +116,40 @@ export const upsertAttendance = async (
 ): Promise<AttendanceRecord | null> =>
   withHistoryStoreOrThrow((db) => writeAttendance(db, auth0Id, studentId, sessionDate, status, note))
 
+export type AttendanceBatchEntry = {
+  studentId: string
+  sessionDate: string
+  status: AttendanceStatus
+  note?: string | null
+}
+
+export const setAttendanceBatchInTx = async (
+  tx: SQL,
+  auth0Id: string,
+  entries: AttendanceBatchEntry[],
+): Promise<AttendanceRecord[]> => {
+  const results: AttendanceRecord[] = []
+  for (const entry of entries) {
+    const record = await writeAttendance(
+      tx,
+      auth0Id,
+      entry.studentId,
+      entry.sessionDate,
+      entry.status,
+      entry.note,
+    )
+    if (!record) throw new Error('Attendance write returned no record')
+    results.push(record)
+  }
+  return results
+}
+
 export const setAttendanceBatch = async (
   auth0Id: string,
-  entries: {
-    studentId: string
-    sessionDate: string
-    status: AttendanceStatus
-    note?: string | null
-  }[],
+  entries: AttendanceBatchEntry[],
 ): Promise<AttendanceRecord[]> => {
   if (entries.length === 0) return []
-  return withTransaction(async (tx) => {
-    const results: AttendanceRecord[] = []
-    for (const entry of entries) {
-      const record = await writeAttendance(
-        tx,
-        auth0Id,
-        entry.studentId,
-        entry.sessionDate,
-        entry.status,
-        entry.note,
-      )
-      if (!record) throw new Error('Attendance write returned no record')
-      results.push(record)
-    }
-    return results
-  })
+  return withTransaction((tx) => setAttendanceBatchInTx(tx, auth0Id, entries))
 }
 
 export const deleteAttendance = async (
