@@ -207,8 +207,8 @@ export const searchOrg = async (
         }[]
       >`
         select r.id, r.title, r.report_type, r.created_at, s.full_name
-        from reports r
-        left join students s on r.student_id = s.id
+        from coach_reports r
+        left join students s on r.student_id = s.id and s.auth0_id = r.auth0_id
         where r.auth0_id = ${auth0Id}
           and (r.title ilike ${like} or r.report_type ilike ${like} or s.full_name ilike ${like})
           and (

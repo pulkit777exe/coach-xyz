@@ -9,11 +9,11 @@ touched by nothing at all         60
   static import edge              75.1% of files
   any loader at all (edge+sweep)  76.3% of files
 
-lines in source                  38903
-lines in untouched files         4670  (12.0%)
+lines in source                  38994
+lines in untouched files         4699  (12.1%)
 
 touched by nothing, by top-level directory
-  app            54 files    4586 lines
+  app            54 files    4615 lines
   lib             6 files      84 lines
 
 components with NO test written for them (sweep-rendered only)
@@ -22,7 +22,7 @@ components with NO test written for them (sweep-rendered only)
     133  components/org/OrgSwitcher.tsx
 
 the 25 largest untouched files
-    343  app/dashboard/compare/page.tsx
+    372  app/dashboard/compare/page.tsx
     301  app/dashboard/org/page.tsx
     275  app/dashboard/news/page.tsx
     231  app/dashboard/history/page.tsx

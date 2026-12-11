@@ -688,5 +688,32 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `create index if not exists analysis_history_reanalysis_source_idx
       on analysis_history (reanalyzed_from_job_id, requested_at desc)
       where reanalyzed_from_job_id is not null;`,
+    `create table if not exists coachxyz_schema_migrations (
+      name text primary key,
+      applied_at timestamptz not null default now()
+    );`,
+  ],
+  [
+    `do $migration$
+    begin
+      perform pg_advisory_xact_lock(hashtext('coachxyz_copy_legacy_reports'));
+      if exists (
+        select 1 from pg_class c join pg_constraint fk on fk.conrelid = c.oid
+        where c.oid = to_regclass('reports') and c.relkind in ('r', 'p')
+          and fk.contype = 'f' and fk.confrelid = 'students'::regclass
+      ) and not exists (
+        select 1 from coachxyz_schema_migrations where name = 'copy_legacy_reports'
+      ) then
+        insert into coach_reports (
+          id, auth0_id, student_id, report_type, title, period_start, period_end,
+          content_json, created_at, updated_at
+        )
+        select id, auth0_id, student_id, report_type, title, period_start, period_end,
+               content_json, created_at, updated_at
+        from reports
+        on conflict (id) do nothing;
+        insert into coachxyz_schema_migrations (name) values ('copy_legacy_reports');
+      end if;
+    end $migration$;`,
   ],
 ]

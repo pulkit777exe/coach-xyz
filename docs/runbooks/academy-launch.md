@@ -31,4 +31,4 @@ The engine uses `DATA_DIR` for SQLite metadata, local media and work files. The 
 - Verify Auth0 callbacks and Resend receipt in staging using disposable accounts and an approved inbox. Exercise report generation, attendance export and error recovery.
 - Verify storage recovery, deletion and backup handling against the retention terms agreed with the institution.
 - Confirm pricing, access and usage limits with the institution before onboarding paying customers.
-- Record the deploy revisions for all three services and verify the rollback sequence before opening access.
+- Record all three deploy revisions before opening access. On databases upgraded from the legacy `reports` table, verify that reports appear in `coach_reports` and preserve backups before rolling back to a build that still writes the old table.

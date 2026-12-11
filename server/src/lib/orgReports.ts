@@ -33,8 +33,8 @@ export type ReportInput = {
 
 const REPORT_SELECT = `
   select r.*, s.full_name
-  from reports r
-  left join students s on s.id = r.student_id
+  from coach_reports r
+  left join students s on s.id = r.student_id and s.auth0_id = r.auth0_id
 `
 
 // ── CRUD ─────────────────────────────────────────────────────────────────────
@@ -93,7 +93,7 @@ export const createReportRecord = async (
 ): Promise<ReportRecord | null> => {
   return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<ReportRecord[]>`
-      insert into reports (
+      insert into coach_reports (
         auth0_id, student_id, report_type, title, period_start, period_end, content_json
       ) values (
         ${auth0Id},
@@ -113,7 +113,7 @@ export const createReportRecord = async (
 export const deleteReport = async (auth0Id: string, id: string): Promise<boolean> => {
   const res = await withHistoryStoreOrThrow(async (db) => {
     const rows = await db<{ id: string }[]>`
-      delete from reports where auth0_id = ${auth0Id} and id = ${id} returning id;
+      delete from coach_reports where auth0_id = ${auth0Id} and id = ${id} returning id;
     `
     return Boolean(rows?.[0])
   })
@@ -133,7 +133,7 @@ export const updateReportRecord = async (
 ): Promise<(ReportRecord & { full_name: string | null }) | null> => {
   return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<Array<ReportRecord & { full_name: string | null }>>`
-      update reports set
+      update coach_reports set
         report_type = ${input.report_type},
         title = ${input.title},
         period_start = ${input.period_start}::date,
@@ -141,7 +141,7 @@ export const updateReportRecord = async (
         content_json = ${JSON.stringify(input.content_json)}::jsonb,
         updated_at = now()
       where auth0_id = ${auth0Id} and id = ${id}
-      returning *, (select full_name from students s where s.id = reports.student_id) as full_name;
+      returning *, (select full_name from students s where s.id = coach_reports.student_id and s.auth0_id = coach_reports.auth0_id) as full_name;
     `
     return rows?.[0] ?? null
   })

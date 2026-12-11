@@ -17,6 +17,8 @@ import {
   takePendingCancellations,
 } from '../src/lib/serverJobsStore'
 import { countTodayOrgAnalyses } from '../src/lib/analysisPolicy'
+import { SCHEMA_LEVELS } from '../src/lib/dbSchema'
+import { deleteReport, getReport } from '../src/lib/orgReports'
 import downloadRoute from '../src/routes/download'
 import { enqueueAnalysis } from '../src/lib/workerLifecycle'
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
@@ -61,6 +63,37 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       role: 'player',
       display_name: 'Academy Owner',
     })
+  })
+
+  test('imports reports from the legacy table once without reviving deleted reports', async () => {
+    const orgId = `fixture|legacy-reports-${randomUUID()}`
+    const reportId = randomUUID()
+    const migration = SCHEMA_LEVELS.flat().find((sql) =>
+      sql.includes('coachxyz_copy_legacy_reports'),
+    )
+    if (!migration) throw new Error('Missing report migration')
+
+    try {
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`create table reports (like coach_reports including all);`
+        await db`alter table reports add foreign key (student_id) references students(id);`
+        await db`
+          insert into reports (id, auth0_id, title)
+          values (${reportId}, ${orgId}, 'Existing coaching report');
+        `
+        await db.unsafe(migration)
+      })
+      expect(await getReport(orgId, reportId)).toMatchObject({ title: 'Existing coaching report' })
+      expect(await deleteReport(orgId, reportId)).toBe(true)
+      await withHistoryStoreOrThrow(async (db) => {
+        await db.unsafe(migration)
+      })
+      expect(await getReport(orgId, reportId)).toBeNull()
+    } finally {
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`drop table if exists reports;`
+      })
+    }
   })
 
   test('rolls back an earlier attendance row when a later row fails and accepts a retry', async () => {
