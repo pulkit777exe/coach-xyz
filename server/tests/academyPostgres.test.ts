@@ -2,8 +2,20 @@ import { randomUUID } from 'node:crypto'
 
 import { beforeAll, describe, expect, test } from 'bun:test'
 
-import { cancelAnalysis, getAnalysisByServerJobId, persistAnalysisStatus } from '../src/lib/analyses'
-import { claimDueJobs, completeJob, enqueueDurableJob, failJob } from '../src/lib/serverJobsStore'
+import {
+  cancelAnalysis,
+  deleteAnalysis,
+  getAnalysisByServerJobId,
+  persistAnalysisStatus,
+} from '../src/lib/analyses'
+import {
+  claimDueJobs,
+  completeJob,
+  confirmEngineCancellation,
+  enqueueDurableJob,
+  failJob,
+  takePendingCancellations,
+} from '../src/lib/serverJobsStore'
 import { enqueueAnalysis } from '../src/lib/workerLifecycle'
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
 import { setAttendanceBatch } from '../src/lib/orgAttendance'
@@ -142,5 +154,45 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       error_code: 'ANALYSIS_CANCELLED',
       video_ready: false,
     })
+  })
+  test('deleting an analysis revokes history and leaves durable artifact cleanup', async () => {
+    const orgId = `fixture|deletion-${randomUUID()}`
+    const jobId = randomUUID()
+    const engineId = randomUUID()
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`
+        insert into analysis_history (auth0_id, server_job_id, engine_job_id, model)
+        values (${orgId}, ${jobId}, ${engineId}, 'fixture');
+      `
+    })
+
+    await cancelAnalysis(orgId, jobId)
+    expect(await deleteAnalysis(orgId, jobId)).toBe(true)
+    await confirmEngineCancellation(jobId, false)
+    expect(await getAnalysisByServerJobId(jobId)).toBeNull()
+    expect(await takePendingCancellations()).toContainEqual({
+      key: jobId,
+      engine_job_id: engineId,
+      remove_artifacts: true,
+    })
+    await persistAnalysisStatus({
+      serverJobId: jobId,
+      engineJobId: engineId,
+      sessionToken: null,
+      playerIndex: null,
+      model: 'fixture',
+      status: {
+        stage: 6,
+        stage_name: 'Complete',
+        progress: 100,
+        complete: true,
+        video_ready: true,
+        summary: null,
+        error: null,
+        error_code: null,
+        retryable: false,
+      },
+    }, true)
+    expect(await getAnalysisByServerJobId(jobId)).toBeNull()
   })
 })

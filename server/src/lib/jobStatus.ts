@@ -147,8 +147,27 @@ export const resolveJobStatus = async (
     return { ok: true, status: 200, body: statusResponse(serverJobId, {}) }
   }
 
-  // Handle truly not found — the job expired or was never created
   if (result.status === 'not_found') {
+    const persisted = await getPersisted(serverJobId)
+    if (persisted?.complete && !persisted.error_code && !persisted.error_message) {
+      // Engine artifacts can expire before Postgres history.
+      const maySee = await medical(persisted.auth0_id, access.callerSub)
+      return {
+        ok: true,
+        status: 200,
+        body: statusResponse(serverJobId, {
+          state: 'completed',
+          stage: persisted.stage ?? 6,
+          stage_name: persisted.stage_name ?? 'Complete',
+          progress: persisted.progress ?? 100,
+          complete: true,
+          summary: maySee ? persisted.summary_json : redact(persisted.summary_json),
+          video_ready: false,
+          retryable: false,
+        }),
+      }
+    }
+
     // Persist the failed status before returning so it shows in history
     await persist({
       serverJobId: serverJob.server_job_id,

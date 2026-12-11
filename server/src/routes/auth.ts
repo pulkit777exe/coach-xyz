@@ -34,7 +34,6 @@ import {
   getChatMessagesPage,
   toChatMessage,
 } from '../lib/chatMessages'
-import { failEngineJobForServerJob as defaultFailEngineJobForServerJob } from '../lib/jobGuard'
 import { withUserJob } from '../lib/userJob'
 import { resolveCaller as defaultResolveCaller } from '../lib/caller'
 import { answerChatTurn, keywordFallback } from '../lib/chatTurn'
@@ -65,7 +64,6 @@ export type AuthRouteDeps = {
   cancelAnalysis?: typeof defaultCancelAnalysis
   deliverCancellation?: typeof deliverAnalysisCancellation
   updateAnalysisDisplayName?: typeof defaultUpdateAnalysisDisplayName
-  failEngineJobForServerJob?: typeof defaultFailEngineJobForServerJob
 }
 
 /** Standard 400 response for missing/invalid path params. */
@@ -80,8 +78,6 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
   const deliverCancellation = deps.deliverCancellation ?? deliverAnalysisCancellation
   const updateAnalysisDisplayName =
     deps.updateAnalysisDisplayName ?? defaultUpdateAnalysisDisplayName
-  const failEngineJobForServerJob =
-    deps.failEngineJobForServerJob ?? defaultFailEngineJobForServerJob
 
   const authorizeAnalysis = async (
     request: Request,
@@ -546,12 +542,12 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
           set.status = authz.status
           return authz.body
         }
-        await failEngineJobForServerJob(jobId, 'Analysis deleted.')
         const removed = await deleteAnalysis(auth0Id, jobId)
         if (!removed) {
           set.status = 404
           return buildError('NOT_FOUND', 'Analysis not found', false)
         }
+        void deliverCancellation(jobId, analysis.engine_job_id, true)
         auditRoute(request, auth0Id, 'analysis.deleted', 'analysis', jobId)
         set.status = 200
         return { deleted: true }

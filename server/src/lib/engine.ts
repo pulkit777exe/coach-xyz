@@ -283,6 +283,17 @@ export const cancelEngineAnalysis = async (
     parse: async () => undefined,
   })
 
+export const deleteEngineAnalysis = async (
+  engineJobId: string,
+  requestId?: string | null,
+): Promise<void> =>
+  engineRequest<void>(`/jobs/${encodeURIComponent(engineJobId)}?preserve_cancellation=true`, {
+    method: 'DELETE',
+    requestId,
+    timeoutMs: 20_000,
+    parse: async () => undefined,
+  })
+
 export const markEngineJobFailed = async (
   engineJobId: string,
   message: string,

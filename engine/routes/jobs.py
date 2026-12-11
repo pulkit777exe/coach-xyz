@@ -4,6 +4,7 @@ Legacy `/analyze`, `/status` and `/download` compatibility lives in
 `routes/legacy.py`; artefact serving lives in `routes/files.py`.
 """
 
+import time
 import uuid
 
 from fastapi import APIRouter, Header, Request
@@ -70,17 +71,27 @@ def cancel_job(job_id: str, reserve_missing: bool = False):
 
 @router.post("/jobs/{job_id}/retry", status_code=202)
 def retry_job(job_id: str):
+    job = jobs.require(job_id)
+    if job["state"] == "cancelled" and not job["params"]:
+        raise EngineError("JOB_CANCELLED", "This analysis was removed.", status=409)
     return jobs.view(jobs.retry(job_id))
 
 
 @router.delete("/jobs/{job_id}")
-def delete_job(job_id: str):
-    job = jobs.require(job_id)
-    if job["state"] in jobs.ACTIVE:
+def delete_job(job_id: str, preserve_cancellation: bool = False):
+    if jobs.require(job_id)["state"] in jobs.ACTIVE:
         raise EngineError(
             "JOB_ACTIVE", "Cancel the job before deleting it.", status=409
         )
-    storage.backend().delete_prefix(f"results/{job_id}")
-    db.run("DELETE FROM events WHERE stream=?", (job_id,))
-    db.run("DELETE FROM jobs WHERE id=?", (job_id,))
+    storage.backend().delete_prefix(f"results/{job_id}/")
+    with db.transaction():
+        db.run("DELETE FROM events WHERE stream=?", (job_id,))
+        if preserve_cancellation:
+            db.run(
+                "UPDATE jobs SET state='cancelled', params='{}', callback_url='', "
+                "cancel=1, error=NULL, degraded='[]', finished_at=? WHERE id=?",
+                (time.time(), job_id),
+            )
+        else:
+            db.run("DELETE FROM jobs WHERE id=?", (job_id,))
     return {"ok": True}

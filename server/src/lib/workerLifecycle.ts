@@ -18,7 +18,13 @@ import {
   updateAiReportJob,
 } from './aiReportData'
 import { persistAnalysisStart, persistAnalysisStatus } from './analyses'
-import { analyzeVideo, cancelEngineAnalysis, getEngineJobStatus, markEngineJobFailed } from './engine'
+import {
+  analyzeVideo,
+  cancelEngineAnalysis,
+  deleteEngineAnalysis,
+  getEngineJobStatus,
+  markEngineJobFailed,
+} from './engine'
 import { historyStoreEnabled, shutdownHistoryStore, withTransaction } from './historyStore'
 import { getJob } from './jobs'
 import { logEvent } from './log'
@@ -235,10 +241,15 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
   }
 }
 
-export async function deliverAnalysisCancellation(key: string, engineJobId: string): Promise<void> {
+export async function deliverAnalysisCancellation(
+  key: string,
+  engineJobId: string,
+  removeArtifacts = false,
+): Promise<void> {
   try {
     await cancelEngineAnalysis(engineJobId, key)
-    await confirmEngineCancellation(key)
+    if (removeArtifacts) await deleteEngineAnalysis(engineJobId, key)
+    await confirmEngineCancellation(key, removeArtifacts)
   } catch (error) {
     logEvent('warn', 'analysis_cancellation_pending', {
       server_job_id: key,
@@ -254,7 +265,9 @@ async function drain(): Promise<void> {
     if (Date.now() >= nextCancellationSweepAt) {
       nextCancellationSweepAt = Date.now() + 15_000
       const pending = await takePendingCancellations()
-      for (const { key, engine_job_id } of pending) void deliverAnalysisCancellation(key, engine_job_id)
+      for (const { key, engine_job_id, remove_artifacts } of pending) {
+        void deliverAnalysisCancellation(key, engine_job_id, remove_artifacts)
+      }
     }
     await drainAvailableJobs()
   } finally {

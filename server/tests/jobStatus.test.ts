@@ -138,6 +138,21 @@ describe('resolveJobStatus', () => {
     expect(pollEngine).not.toHaveBeenCalled()
   })
 
+  test('expired engine output keeps completed coaching history and disables playback', async () => {
+    const seams = baseSeams()
+    const outcome = await resolveJobStatus('srv-1', request(), {
+      ...seams,
+      getPersisted: async () => persisted,
+    })
+    expect(outcome.body).toMatchObject({
+      state: 'completed',
+      summary: { form_score: 8 },
+      complete: true,
+      video_ready: false,
+    })
+    expect(seams.persist).not.toHaveBeenCalled()
+  })
+
   test('engine not_found persists a failed status and returns failed', async () => {
     const seams = baseSeams()
     const outcome = await resolveJobStatus('srv-1', request(), {

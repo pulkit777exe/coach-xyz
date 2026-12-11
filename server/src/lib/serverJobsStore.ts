@@ -213,9 +213,28 @@ export const failStuckJobs = async (
   return rows ?? []
 }
 
+export const stopAnalysisJob = async (
+  tx: SQL,
+  key: string,
+  engineJobId: string,
+  removeArtifacts: boolean,
+): Promise<void> => {
+  await tx`
+    insert into server_jobs (kind, key, payload, status)
+    values (
+      'analysis', ${key},
+      jsonb_build_object('engine_job_id', ${engineJobId}::text, 'remove_artifacts', ${removeArtifacts}::boolean),
+      'cancelled'
+    )
+    on conflict (kind, key) do update set
+      payload = excluded.payload,
+      status = 'cancelled', finished_at = null, next_attempt_at = now(), updated_at = now();
+  `
+}
+
 export const takePendingCancellations = async () =>
   (await withHistoryStore((db) =>
-    db<{ key: string; engine_job_id: string }[]>`
+    db<{ key: string; engine_job_id: string; remove_artifacts: boolean }[]>`
       update server_jobs set next_attempt_at = now() + interval '30 seconds'
       where (kind, key) in (
         select kind, key from server_jobs
@@ -224,15 +243,20 @@ export const takePendingCancellations = async () =>
         order by next_attempt_at
         limit 4 for update skip locked
       )
-      returning key, payload->>'engine_job_id' as engine_job_id;
+      returning key, payload->>'engine_job_id' as engine_job_id,
+                coalesce((payload->>'remove_artifacts')::boolean, false) as remove_artifacts;
     `,
   )) ?? []
 
-export const confirmEngineCancellation = async (key: string): Promise<void> => {
+export const confirmEngineCancellation = async (
+  key: string,
+  removeArtifacts: boolean,
+): Promise<void> => {
   await withHistoryStore(async (db) => {
     await db`
       update server_jobs set finished_at = now(), updated_at = now()
-      where kind = 'analysis' and key = ${key} and status = 'cancelled' and finished_at is null;
+      where kind = 'analysis' and key = ${key} and status = 'cancelled' and finished_at is null
+        and coalesce((payload->>'remove_artifacts')::boolean, false) = ${removeArtifacts};
     `
   })
 }
