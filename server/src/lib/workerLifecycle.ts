@@ -49,6 +49,7 @@ import {
 import {
   claimDueJobs,
   completeJob,
+  renewJobClaim,
   confirmEngineCancellation,
   enqueueDurableJob,
   failJob,
@@ -169,6 +170,27 @@ const notifyFailure = async (
   const analysis = await getJob(payload.server_job_id)
   if (analysis?.cancellation_progress === undefined) {
     await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'failed')
+  }
+}
+
+async function withClaimHeartbeat(
+  kind: 'analysis' | 'ai_report',
+  job: { key: string; attempts: number },
+  processJob: () => Promise<void>,
+): Promise<void> {
+  let pending = false
+  const timer = setInterval(() => {
+    if (pending || shuttingDown) return
+    pending = true
+    void renewJobClaim(kind, job.key, job.attempts).finally(() => {
+      pending = false
+    })
+  }, STUCK_TIMEOUT_MS / 3)
+  timer.unref()
+  try {
+    await processJob()
+  } finally {
+    clearInterval(timer)
   }
 }
 
@@ -315,22 +337,26 @@ async function drainAvailableJobs(): Promise<void> {
   analysisInFlight += claimedAnalysis.length
   reportInFlight += claimedReports.length
   for (const job of claimedAnalysis) {
-    void processAnalysisJob({
-      key: job.key,
-      payload: job.payload,
-      attempts: job.attempts,
-      max_attempts: job.max_attempts,
-    }).finally(() => {
+    void withClaimHeartbeat('analysis', job, () =>
+      processAnalysisJob({
+        key: job.key,
+        payload: job.payload,
+        attempts: job.attempts,
+        max_attempts: job.max_attempts,
+      }),
+    ).finally(() => {
       analysisInFlight = Math.max(0, analysisInFlight - 1)
     })
   }
   for (const job of claimedReports) {
-    void processReportJob({
-      key: job.key,
-      payload: job.payload,
-      attempts: job.attempts,
-      max_attempts: job.max_attempts,
-    }).finally(() => {
+    void withClaimHeartbeat('ai_report', job, () =>
+      processReportJob({
+        key: job.key,
+        payload: job.payload,
+        attempts: job.attempts,
+        max_attempts: job.max_attempts,
+      }),
+    ).finally(() => {
       reportInFlight = Math.max(0, reportInFlight - 1)
     })
   }

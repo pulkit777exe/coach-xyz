@@ -15,6 +15,7 @@ import {
   enqueueDurableJob,
   failJob,
   reclaimStuckJobs,
+  renewJobClaim,
   takePendingCancellations,
 } from '../src/lib/serverJobsStore'
 import { countTodayOrgAnalyses } from '../src/lib/analysisPolicy'
@@ -208,7 +209,8 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
     await withHistoryStoreOrThrow(async (db) => {
       await db`update server_jobs set started_at = now() - interval '1 hour' where key = ${key};`
     })
-    await reclaimStuckJobs('ai_report', 60_000)
+    await renewJobClaim('ai_report', key, oldClaim.attempts + 1)
+    expect((await reclaimStuckJobs('ai_report', 60_000)).map((job) => job.key)).toContain(key)
     await enqueueDurableJob('ai_report', key, { unexpected: true })
     const [newClaim] = await claimDueJobs('ai_report', 1)
     expect(newClaim?.key).toBe(key)
@@ -218,6 +220,11 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       'lease_lost',
     )
     expect(await completeJob('ai_report', key, oldClaim.attempts)).toBe(false)
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`update server_jobs set started_at = now() - interval '1 hour' where key = ${key};`
+    })
+    await renewJobClaim('ai_report', key, newClaim.attempts)
+    expect((await reclaimStuckJobs('ai_report', 60_000)).map((job) => job.key)).not.toContain(key)
     expect(await completeJob('ai_report', key, newClaim.attempts)).toBe(true)
   })
 

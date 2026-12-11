@@ -93,6 +93,20 @@ export const claimDueJobs = async <T = Record<string, unknown>>(
   return claimed ?? []
 }
 
+/** Renew the recovery deadline only while this attempt still owns the job. */
+export const renewJobClaim = async (
+  kind: DurableJobKind,
+  key: string,
+  attempt: number,
+): Promise<void> => {
+  await withHistoryStore(async (db) => {
+    await db`
+      update server_jobs set started_at = now(), updated_at = now()
+      where kind = ${kind} and key = ${key} and status = 'processing' and attempts = ${attempt};
+    `
+  })
+}
+
 export const completeJob = async (
   kind: DurableJobKind,
   key: string,
