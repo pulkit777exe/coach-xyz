@@ -25,14 +25,14 @@ export default function NewsletterForm() {
         type="email"
         required
         placeholder="you@academy.com"
-        className={`h-9 w-[220px] rounded-[6px] border bg-background px-3 text-body leading-5 text-foreground-strong transition-colors duration-150 placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${hairline}`}
+        className={`h-9 w-full min-w-0 rounded-[6px] border bg-background px-3 text-body leading-5 text-foreground-strong transition-colors duration-150 placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${hairline}`}
       />
       <Button
         type="submit"
         size="sm"
         className="h-9 rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
       >
-        Subscribe
+        Open email draft
       </Button>
     </form>
   )

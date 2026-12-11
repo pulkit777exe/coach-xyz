@@ -4,7 +4,7 @@ import { unstable_noStore as noStore } from 'next/cache'
 import { getDashboardAnalyses, getDashboardAnalysisDetail, getOrgContext } from '@/lib/serverData'
 import { getSession } from '@/lib/session'
 import { readAnalysisSummary } from '@/lib/analysisSummary'
-import { formatProvenanceDetail } from '@/lib/analysisSummaryCompat'
+import { formatProvenanceDetail, scoreComparisonIssue } from '@/lib/analysisSummaryCompat'
 import { CopyButton } from '@/components/interior/copy-button'
 
 function fmt(v: string | number | null) {
@@ -66,23 +66,28 @@ function Stat({
 export default async function ComparePage({
   searchParams,
 }: {
-  searchParams: Promise<{ a?: string; b?: string }>
+  searchParams: Promise<{ a?: string; b?: string; q?: string }>
 }) {
   noStore()
   const [session, orgCtx, sp] = await Promise.all([getSession(), getOrgContext(), searchParams])
   if (!session) redirect('/auth/login')
   const { auth0Id } = orgCtx
-  const list = await getDashboardAnalyses(auth0Id).catch(() => ({
-    analyses: [] as Array<Record<string, unknown>>,
-  }))
-  const analyses = (list.analyses ?? []).slice(0, 40)
   const aId = typeof sp.a === 'string' ? sp.a : ''
   const bId = typeof sp.b === 'string' ? sp.b : ''
+  const query = typeof sp.q === 'string' ? sp.q.trim().slice(0, 100) : ''
 
-  const [aDetail, bDetail] = await Promise.all([
+  const [list, aDetail, bDetail] = await Promise.all([
+    getDashboardAnalyses(auth0Id, 40, 0, { q: query, status: 'complete' }).catch(() => null),
     aId ? getDashboardAnalysisDetail(auth0Id, aId).catch(() => null) : null,
     bId ? getDashboardAnalysisDetail(auth0Id, bId).catch(() => null) : null,
   ])
+  const options = new Map(
+    (list?.analyses ?? []).map((analysis) => [analysis.server_job_id, analysis]),
+  )
+  for (const selected of [aDetail?.analysis, bDetail?.analysis]) {
+    if (selected) options.set(selected.server_job_id, selected)
+  }
+  const analyses = Array.from(options.values())
 
   const aSum = aDetail?.analysis
     ? readAnalysisSummary(aDetail.analysis.summary_json ?? aDetail.analysis)
@@ -97,7 +102,8 @@ export default async function ComparePage({
         <div>
           <h1 className="text-lead font-semibold text-foreground">Compare analyses</h1>
           <p className="text-meta text-muted-foreground">
-            Side-by-side comparison (beta). Pick two analyses to compare scores and findings.
+            Review two clips side by side. Experimental score differences require comparable
+            evidence.
           </p>
         </div>
         <Link
@@ -108,7 +114,38 @@ export default async function ComparePage({
         </Link>
       </div>
 
+      <form className="mb-3 flex flex-wrap items-end gap-2">
+        <input type="hidden" name="a" value={aId} />
+        <input type="hidden" name="b" value={bId} />
+        <label className="min-w-0 grow text-meta text-muted-foreground">
+          Find an analysis
+          <input
+            type="search"
+            name="q"
+            defaultValue={query}
+            maxLength={100}
+            placeholder="Analysis or file name"
+            className="mt-1 w-full rounded-[6px] border border-input bg-background px-3 py-2 text-body text-foreground"
+          />
+        </label>
+        <button
+          type="submit"
+          className="rounded-[6px] border border-input px-3 py-2 text-body text-foreground"
+        >
+          Search
+        </button>
+      </form>
+      {!list ? (
+        <p role="alert" className="mb-3 text-body text-muted-foreground">
+          Analysis history is unavailable. Try your search again.
+        </p>
+      ) : query && list.analyses.length === 0 ? (
+        <p className="mb-3 text-body text-muted-foreground">
+          No completed analyses match your search.
+        </p>
+      ) : null}
       <form className="mb-6 grid gap-3 rounded-[6px] border border-border bg-card p-4 sm:grid-cols-[1fr_1fr_auto]">
+        <input type="hidden" name="q" value={query} />
         <label className="text-meta text-muted-foreground">
           Analysis A
           <select
@@ -117,19 +154,11 @@ export default async function ComparePage({
             className="mt-1 w-full rounded-[6px] border border-input bg-background px-3 py-2 text-body text-foreground"
           >
             <option value="">Select analysis</option>
-            {analyses.map((a) => {
-              const rec = a as Record<string, unknown>
-              const id = String(rec.server_job_id ?? '')
-              const label =
-                (typeof rec.display_name === 'string' && rec.display_name) ||
-                (typeof rec.file_name === 'string' && rec.file_name) ||
-                id
-              return (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              )
-            })}
+            {analyses.map(({ server_job_id, display_name, file_name }) => (
+              <option key={server_job_id} value={server_job_id}>
+                {display_name || file_name || server_job_id}
+              </option>
+            ))}
           </select>
         </label>
         <label className="text-meta text-muted-foreground">
@@ -140,19 +169,11 @@ export default async function ComparePage({
             className="mt-1 w-full rounded-[6px] border border-input bg-background px-3 py-2 text-body text-foreground"
           >
             <option value="">Select analysis</option>
-            {analyses.map((a) => {
-              const rec = a as Record<string, unknown>
-              const id = String(rec.server_job_id ?? '')
-              const label =
-                (typeof rec.display_name === 'string' && rec.display_name) ||
-                (typeof rec.file_name === 'string' && rec.file_name) ||
-                id
-              return (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              )
-            })}
+            {analyses.map(({ server_job_id, display_name, file_name }) => (
+              <option key={server_job_id} value={server_job_id}>
+                {display_name || file_name || server_job_id}
+              </option>
+            ))}
           </select>
         </label>
         <div className="flex items-end gap-2">
@@ -180,9 +201,13 @@ export default async function ComparePage({
         const aUnavailable = aSelected && !aAvailable
         const bUnavailable = bSelected && !bAvailable
 
-        if (aAvailable && bAvailable && aSum && bSum) {
-          const aAnalysis = aDetail!.analysis as Record<string, unknown>
-          const bAnalysis = bDetail!.analysis as Record<string, unknown>
+        if (aDetail?.analysis && bDetail?.analysis && aSum && bSum) {
+          const aAnalysis = aDetail.analysis
+          const bAnalysis = bDetail.analysis
+          const scoreIssue =
+            aId === bId
+              ? 'Select two different analyses.'
+              : scoreComparisonIssue(aSum, bSum, aAnalysis.student_id, bAnalysis.student_id)
           const aProv = formatProvenanceDetail(aSum.provenance)
           const bProv = formatProvenanceDetail(bSum.provenance)
           const aEd = aSum.eventDetection
@@ -253,28 +278,32 @@ export default async function ComparePage({
                 </div>
               </div>
 
+              {scoreIssue ? (
+                <p className="border-b border-border py-3 text-body text-muted-foreground">
+                  {scoreIssue}
+                </p>
+              ) : null}
               <Stat
-                label="Score"
+                label="Experimental score"
                 a={aSum.formScore}
                 b={bSum.formScore}
-                d={delta(aSum.formScore, bSum.formScore)}
+                d={scoreIssue ? null : delta(aSum.formScore, bSum.formScore)}
+              />
+              <Stat
+                label="Scored actions"
+                a={aSum.composite?.scoredEvents ?? null}
+                b={bSum.composite?.scoredEvents ?? null}
               />
               <Stat label="Rating" a={aSum.overallRating} b={bSum.overallRating} />
               <Stat
                 label="Confidence"
                 a={aSum.confidence !== null ? `${Math.round(aSum.confidence * 100)}%` : null}
                 b={bSum.confidence !== null ? `${Math.round(bSum.confidence * 100)}%` : null}
-                d={delta(
-                  aSum.confidence !== null ? Math.round(aSum.confidence * 100) : null,
-                  bSum.confidence !== null ? Math.round(bSum.confidence * 100) : null,
-                  '%',
-                )}
               />
               <Stat
                 label="Confirmed events"
                 a={aSum.eventCounts.confirmed}
                 b={bSum.eventCounts.confirmed}
-                d={delta(aSum.eventCounts.confirmed, bSum.eventCounts.confirmed)}
               />
               <Stat
                 label="Severity counts"

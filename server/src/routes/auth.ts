@@ -8,7 +8,7 @@ import {
   getUserStats,
   getAnalysisStages,
   deleteAnalysis as defaultDeleteAnalysis,
-  persistAnalysisStatus as defaultPersistAnalysisStatus,
+  cancelAnalysis as defaultCancelAnalysis,
   updateAnalysisDisplayName as defaultUpdateAnalysisDisplayName,
 } from '../lib/analyses'
 import {
@@ -34,7 +34,6 @@ import {
   getChatMessagesPage,
   toChatMessage,
 } from '../lib/chatMessages'
-import { failEngineJobForServerJob as defaultFailEngineJobForServerJob } from '../lib/jobGuard'
 import { withUserJob } from '../lib/userJob'
 import { resolveCaller as defaultResolveCaller } from '../lib/caller'
 import { answerChatTurn, keywordFallback } from '../lib/chatTurn'
@@ -43,6 +42,8 @@ import { badRequest, buildError } from '../lib/errors'
 import { serviceGuard, serviceGuardEnabled, SERVICE_HEADERS } from '../lib/serviceGuard'
 import { auditRoute } from '../lib/audit'
 import { admitReanalysis } from '../lib/admission'
+import { checkEngineAnalysisSource, requestIdFrom } from '../lib/engine'
+import { deliverAnalysisCancellation } from '../lib/workerLifecycle'
 import { redactWellness, resolveMedicalAccess } from '../lib/permissions'
 
 export function generateSimpleResponse(
@@ -61,9 +62,9 @@ export type AuthRouteDeps = {
   getStudentFindings?: typeof defaultGetStudentFindings
   getUserAnalysisById?: typeof defaultGetUserAnalysisById
   deleteAnalysis?: typeof defaultDeleteAnalysis
-  persistAnalysisStatus?: typeof defaultPersistAnalysisStatus
+  cancelAnalysis?: typeof defaultCancelAnalysis
+  deliverCancellation?: typeof deliverAnalysisCancellation
   updateAnalysisDisplayName?: typeof defaultUpdateAnalysisDisplayName
-  failEngineJobForServerJob?: typeof defaultFailEngineJobForServerJob
 }
 
 /** Standard 400 response for missing/invalid path params. */
@@ -74,11 +75,10 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
   const getStudentFindings = deps.getStudentFindings ?? defaultGetStudentFindings
   const getUserAnalysisById = deps.getUserAnalysisById ?? defaultGetUserAnalysisById
   const deleteAnalysis = deps.deleteAnalysis ?? defaultDeleteAnalysis
-  const persistAnalysisStatus = deps.persistAnalysisStatus ?? defaultPersistAnalysisStatus
+  const cancelAnalysis = deps.cancelAnalysis ?? defaultCancelAnalysis
+  const deliverCancellation = deps.deliverCancellation ?? deliverAnalysisCancellation
   const updateAnalysisDisplayName =
     deps.updateAnalysisDisplayName ?? defaultUpdateAnalysisDisplayName
-  const failEngineJobForServerJob =
-    deps.failEngineJobForServerJob ?? defaultFailEngineJobForServerJob
 
   const authorizeAnalysis = async (
     request: Request,
@@ -499,9 +499,6 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
           )
         },
       )
-      // Cancel a running analysis. Failing the engine job stops status polling
-      // from ever completing it, and the cancel-guard in persistAnalysisStatus
-      // keeps late worker completions from resurrecting it.
       .post('/api/auth/user/:auth0Id/analyses/:jobId/cancel', async ({ params, request, set }) => {
         const { auth0Id, jobId } = params
         if (!auth0Id || !jobId) {
@@ -517,28 +514,16 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
           set.status = authz.status
           return authz.body
         }
-        if (analysis.complete) {
-          return badRequest(set, 'Analysis is already complete')
+        if (analysis.error_code === 'ANALYSIS_CANCELLED') return { cancelled: true }
+        if (analysis.complete) return badRequest(set, 'Analysis is already complete')
+        const engineJobId = await cancelAnalysis(auth0Id, jobId)
+        if (!engineJobId) {
+          const current = await getUserAnalysisById(auth0Id, jobId)
+          if (current?.error_code === 'ANALYSIS_CANCELLED') return { cancelled: true }
+          set.status = 409
+          return buildError('BAD_REQUEST', 'Analysis changed before cancellation.', false)
         }
-        await failEngineJobForServerJob(jobId, 'Analysis cancelled.')
-        await persistAnalysisStatus({
-          serverJobId: jobId,
-          engineJobId: analysis.engine_job_id,
-          sessionToken: analysis.session_token,
-          playerIndex: analysis.player_index,
-          model: analysis.model,
-          status: {
-            stage: -1,
-            stage_name: 'Cancelled',
-            progress: analysis.progress ?? 0,
-            complete: true,
-            video_ready: false,
-            summary: null,
-            error: 'Analysis cancelled.',
-            error_code: 'ANALYSIS_CANCELLED',
-            retryable: false,
-          },
-        })
+        void deliverCancellation(jobId, engineJobId)
         auditRoute(request, auth0Id, 'analysis.cancelled', 'analysis', jobId)
         set.status = 200
         return { cancelled: true }
@@ -558,12 +543,12 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
           set.status = authz.status
           return authz.body
         }
-        await failEngineJobForServerJob(jobId, 'Analysis deleted.')
         const removed = await deleteAnalysis(auth0Id, jobId)
         if (!removed) {
           set.status = 404
           return buildError('NOT_FOUND', 'Analysis not found', false)
         }
+        void deliverCancellation(jobId, analysis.engine_job_id, true)
         auditRoute(request, auth0Id, 'analysis.deleted', 'analysis', jobId)
         set.status = 200
         return { deleted: true }
@@ -587,17 +572,27 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
             return authz.body
           }
 
-          if (!analysis.complete) {
+          if (!analysis.complete || analysis.error_code || analysis.error_message) {
             set.status = 409
             return buildError(
               'ANALYSIS_NOT_READY',
-              'Analysis must be complete before reanalysis.',
+              'The original analysis must have finished successfully before it can be run again.',
               false,
             )
           }
 
-          const videoKey = (analysis as { video_key?: string | null }).video_key ?? null
-          if (!videoKey) {
+          const available = await checkEngineAnalysisSource(
+            analysis.engine_job_id,
+            requestIdFrom(request),
+          ).catch(() => null)
+          if (available === null) {
+            set.status = 503
+            return buildError(
+              'ENGINE_UNAVAILABLE',
+              'Could not check the original clip. Try again shortly.',
+            )
+          }
+          if (!available) {
             set.status = 409
             return buildError(
               'SOURCE_VIDEO_UNAVAILABLE',
@@ -611,13 +606,14 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
             request,
             source: {
               jobId,
+              engineJobId: analysis.engine_job_id,
               auth0Id,
               requestedBy,
               sessionToken: analysis.session_token ?? null,
               playerIndex: analysis.player_index ?? null,
               model: (analysis.model as string) || '',
               studentId: analysis.student_id ?? null,
-              videoKey,
+              videoKey: analysis.video_key ?? null,
             },
           })
           if (!outcome.ok) {

@@ -2,9 +2,10 @@ import type { SQL } from 'bun'
 
 import type { Player } from '../types'
 import type { RequestMeta } from './requestMeta'
-import { withHistoryStore } from './historyStore'
+import { withHistoryStore, withHistoryStoreOrThrow, withTransaction } from './historyStore'
 import { persistFindings, type FindingRecord } from './findings'
 import { persistPlayerEvents } from './registry'
+import { stopAnalysisJob } from './serverJobsStore'
 import { logEvent } from './log'
 import { inspectDrillCards } from './analysisSummaryTelemetry'
 type VideoConversationRecord = RequestMeta & {
@@ -113,8 +114,8 @@ export const persistVideoConversation = async (record: VideoConversationRecord):
         ${record.fileMimeType},
         ${record.fileSizeBytes},
         ${record.playerCount},
-        ${JSON.stringify(record.players)}::jsonb,
-        ${JSON.stringify(record.scanResponse)}::jsonb,
+        ${JSON.stringify(record.players)}::text::jsonb,
+        ${JSON.stringify(record.scanResponse)}::text::jsonb,
         ${record.clientIp},
         ${record.userAgent},
         ${supabaseProjectUrl},
@@ -137,8 +138,11 @@ export const persistVideoConversation = async (record: VideoConversationRecord):
   })
 }
 
-export const persistAnalysisStart = async (record: AnalysisStartRecord): Promise<void> => {
-  await withHistoryStore(async (db) => {
+export const persistAnalysisStart = async (
+  record: AnalysisStartRecord,
+  tx?: SQL,
+): Promise<void> => {
+  const write = async (db: SQL) => {
     await db`
       insert into analysis_history (
         server_job_id,
@@ -192,10 +196,16 @@ export const persistAnalysisStart = async (record: AnalysisStartRecord): Promise
         analysis_kind = coalesce(analysis_history.analysis_kind, excluded.analysis_kind),
         updated_at = now();
     `
-  })
+  }
+  if (tx) await write(tx)
+  else await withHistoryStore(write)
 }
 
-export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promise<void> => {
+export const persistAnalysisStatus = async (
+  record: AnalysisStatusRecord,
+  requirePersistence = false,
+  workerAttempt?: number,
+): Promise<void> => {
   const summaryJson = record.status.summary ? JSON.stringify(record.status.summary) : null
   const errorCode = record.status.error_code ?? (record.status.error ? 'ANALYSIS_FAILED' : null)
   const completedAt = record.status.complete ? new Date().toISOString() : null
@@ -205,20 +215,39 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
   } | null
   const shouldPersistFindings = Boolean(record.status.complete && Array.isArray(summary?.findings))
 
-  await withHistoryStore(async (db) =>
+  const persist = async (db: SQL) =>
     db.begin(async (tx) => {
       // A cancelled analysis stays cancelled: late worker completions must not
       // resurrect it (cancellation is an explicit terminal state).
       const existing = await tx<{ complete: boolean; error_code: string | null }[]>`
       select complete, error_code from analysis_history
       where server_job_id = ${record.serverJobId}
-      limit 1;
+      limit 1 for update;
     `
+      if (!existing?.[0]) {
+        const removed = await tx`
+          select key from server_jobs
+          where kind = 'analysis' and key = ${record.serverJobId} and status = 'cancelled';
+        `
+        if (removed.length) return
+      }
       if (existing?.[0]?.complete && existing[0].error_code === 'ANALYSIS_CANCELLED') {
         await tx`
         update analysis_history set last_polled_at = now()
         where server_job_id = ${record.serverJobId};
       `
+        return
+      }
+
+      if (workerAttempt !== undefined) {
+        const [claim] = await tx`
+          select key from server_jobs where kind = 'analysis' and key = ${record.serverJobId}
+            and status = 'processing' and attempts = ${workerAttempt}
+          for update;
+        `
+        if (!claim) throw new Error('Analysis queue claim expired.')
+      }
+      if (existing?.[0]?.complete && !existing[0].error_code && !record.status.complete) {
         return
       }
 
@@ -253,8 +282,8 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
         ${record.status.progress},
         ${record.status.complete},
         ${record.status.video_ready},
-        ${summaryJson}::jsonb,
-        ${JSON.stringify(record.status)}::jsonb,
+        ${summaryJson}::text::jsonb,
+        ${JSON.stringify(record.status)}::text::jsonb,
         ${errorCode},
         ${record.status.error},
         ${record.requestedBy || null},
@@ -285,7 +314,11 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
       // Findings are final only on completion — persist them once (replace any
       // prior rows for idempotency across the worker + poll double-persist).
       if (shouldPersistFindings) {
-        await persistFindings(record.serverJobId, summary?.findings as FindingRecord[], tx as unknown as SQL)
+        await persistFindings(
+          record.serverJobId,
+          summary?.findings as FindingRecord[],
+          tx as unknown as SQL,
+        )
         // Materialize the event timeline for trend queries (§26).
         const owner = await getAnalysisOwner(record.serverJobId, tx as unknown as SQL)
         await persistPlayerEvents(
@@ -311,8 +344,10 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
         values (${record.serverJobId}, ${record.status.stage}, ${record.status.stage_name});
       `
       }
-    }),
-  )
+    })
+
+  if (requirePersistence) await withHistoryStoreOrThrow(persist)
+  else await withHistoryStore(persist)
 
   try {
     if (
@@ -331,27 +366,50 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
   }
 }
 
-export const deleteAnalysis = async (auth0Id: string, serverJobId: string): Promise<boolean> => {
-  return (
-    (await withHistoryStore(async (db) =>
-      db.begin(async (tx) => {
-        const owned = await tx<{ server_job_id: string }[]>`
-      select server_job_id from analysis_history
-      where auth0_id = ${auth0Id} and server_job_id = ${serverJobId}
-      limit 1;
+export const cancelAnalysis = async (
+  auth0Id: string,
+  serverJobId: string,
+): Promise<string | null> =>
+  withTransaction(async (tx) => {
+    const [analysis] = await tx<{ engine_job_id: string }[]>`
+      update analysis_history
+      set stage = -1, stage_name = 'Cancelled', complete = true, video_ready = false,
+          summary_json = null, error_code = 'ANALYSIS_CANCELLED',
+          error_message = 'Analysis cancelled.', completed_at = now(), updated_at = now(),
+          status_json = jsonb_build_object(
+            'stage', -1, 'stage_name', 'Cancelled', 'progress', coalesce(progress, 0),
+            'complete', true, 'video_ready', false, 'summary', null,
+            'error', 'Analysis cancelled.', 'error_code', 'ANALYSIS_CANCELLED', 'retryable', false
+          )
+      where auth0_id = ${auth0Id} and server_job_id = ${serverJobId} and not complete
+      returning engine_job_id;
     `
-        if (!owned?.[0]) return false
-        await tx`delete from findings where server_job_id = ${serverJobId};`
-        await tx`delete from clips where server_job_id = ${serverJobId};`
-        await tx`delete from player_events where server_job_id = ${serverJobId};`
-        await tx`delete from chat_messages where server_job_id = ${serverJobId};`
-        await tx`delete from analysis_stages where server_job_id = ${serverJobId};`
-        await tx`delete from analysis_history where server_job_id = ${serverJobId};`
-        return true
-      }),
-    )) ?? false
-  )
-}
+    if (!analysis) return null
+    await stopAnalysisJob(tx, serverJobId, analysis.engine_job_id, false)
+    await tx`
+      insert into analysis_stages (server_job_id, stage, stage_name)
+      values (${serverJobId}, -1, 'Cancelled');
+    `
+    return analysis.engine_job_id
+  })
+
+export const deleteAnalysis = async (auth0Id: string, serverJobId: string): Promise<boolean> =>
+  withTransaction(async (tx) => {
+    const [owned] = await tx<{ engine_job_id: string }[]>`
+      select engine_job_id from analysis_history
+      where auth0_id = ${auth0Id} and server_job_id = ${serverJobId}
+      for update;
+    `
+    if (!owned) return false
+    await stopAnalysisJob(tx, serverJobId, owned.engine_job_id, true)
+    await tx`delete from findings where server_job_id = ${serverJobId};`
+    await tx`delete from clips where server_job_id = ${serverJobId};`
+    await tx`delete from player_events where server_job_id = ${serverJobId};`
+    await tx`delete from chat_messages where server_job_id = ${serverJobId};`
+    await tx`delete from analysis_stages where server_job_id = ${serverJobId};`
+    await tx`delete from analysis_history where server_job_id = ${serverJobId};`
+    return true
+  })
 
 // ── Analysis policy lives in ./analysisPolicy ────────────────────────────────
 // Quota, tier, usage, and retention behaviour moved out of the persistence

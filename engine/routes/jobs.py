@@ -4,13 +4,14 @@ Legacy `/analyze`, `/status` and `/download` compatibility lives in
 `routes/legacy.py`; artefact serving lives in `routes/files.py`.
 """
 
+import time
 import uuid
 
 from fastapi import APIRouter, Header, Request
 
 from core import db, events, jobs, storage
 from core.errors import EngineError
-from core.job_params import JobRequest, build_params
+from core.job_params import JobRequest, build_params, source_available
 
 from .files import serve
 
@@ -20,14 +21,17 @@ router = APIRouter()
 @router.post("/jobs", status_code=202)
 def create_job(req: JobRequest):
     job_id = req.job_id or uuid.uuid4().hex
-    if (existing := jobs.get(job_id)) is not None:
-        return jobs.view(existing)
-    return jobs.view(jobs.create(job_id, build_params(req), req.callback_url or ""))
+    return jobs.view(jobs.create(job_id, lambda: build_params(req), req.callback_url or ""))
 
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str):
     return jobs.view(jobs.require(job_id))
+
+
+@router.get("/jobs/{job_id}/source")
+def job_source(job_id: str):
+    return {"available": source_available(job_id)}
 
 
 @router.get("/jobs/{job_id}/events")
@@ -64,23 +68,33 @@ def job_file(job_id: str, name: str):
 
 
 @router.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: str):
-    return jobs.view(jobs.cancel(job_id))
+def cancel_job(job_id: str, reserve_missing: bool = False):
+    return jobs.view(jobs.cancel(job_id, reserve_missing=reserve_missing))
 
 
 @router.post("/jobs/{job_id}/retry", status_code=202)
 def retry_job(job_id: str):
+    job = jobs.require(job_id)
+    if job["state"] == "cancelled" and not job["params"]:
+        raise EngineError("JOB_CANCELLED", "This analysis was removed.", status=409)
     return jobs.view(jobs.retry(job_id))
 
 
 @router.delete("/jobs/{job_id}")
-def delete_job(job_id: str):
-    job = jobs.require(job_id)
-    if job["state"] in jobs.ACTIVE:
+def delete_job(job_id: str, preserve_cancellation: bool = False):
+    if jobs.require(job_id)["state"] in jobs.ACTIVE:
         raise EngineError(
             "JOB_ACTIVE", "Cancel the job before deleting it.", status=409
         )
-    storage.backend().delete_prefix(f"results/{job_id}")
-    db.run("DELETE FROM events WHERE stream=?", (job_id,))
-    db.run("DELETE FROM jobs WHERE id=?", (job_id,))
+    storage.backend().delete_prefix(f"results/{job_id}/")
+    with db.transaction():
+        db.run("DELETE FROM events WHERE stream=?", (job_id,))
+        if preserve_cancellation:
+            db.run(
+                "UPDATE jobs SET state='cancelled', params='{}', callback_url='', "
+                "cancel=1, error=NULL, degraded='[]', finished_at=? WHERE id=?",
+                (time.time(), job_id),
+            )
+        else:
+            db.run("DELETE FROM jobs WHERE id=?", (job_id,))
     return {"ok": True}

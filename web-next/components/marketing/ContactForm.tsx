@@ -117,7 +117,7 @@ export default function ContactForm() {
           className="h-10 rounded-[6px] bg-primary px-5 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
         >
           <Send className="size-4" />
-          Send message
+          Open email draft
         </Button>
         <p className="mt-2 flex items-center gap-1.5 text-caption leading-4 text-muted-foreground">
           <Mail className="size-3.5" aria-hidden />

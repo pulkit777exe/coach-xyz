@@ -1,8 +1,8 @@
 import pytest
 
-from core import scan_service, storage
+from core import config, db, jobs, scan_service, sessions, storage
 from core.errors import EngineError
-from core.job_params import JobRequest, build_params
+from core.job_params import JobRequest, build_params, source_available
 from core.scan_service import validate_scan_storage_key
 
 
@@ -101,3 +101,40 @@ def test_routes_jobs_has_no_dead_exports():
 
     assert not hasattr(jobs_route, "RAW_KEY")
     assert not hasattr(jobs_route, "__all__")
+
+
+def test_reanalysis_reuses_the_exact_clip_and_athlete_after_the_scan_expires(monkeypatch):
+    monkeypatch.setattr(jobs, "submit", lambda _job_id: None)
+    token = sessions.new_token()
+    side = storage.raw_key(token, "side")
+    primary = storage.raw_key(token, "primary")
+    replacement = storage.raw_key(token, "side")
+    original = {"player_index": 2, "signature": [0.1, 0.2]}
+    for key in (side, primary, replacement):
+        path = storage.backend().path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+
+    sessions.add_angle(token, "primary", {"video_key": primary, "players": []})
+    sessions.add_angle(token, "side", {"video_key": side, "players": [original], "sha256": "scan"})
+    req = JobRequest(session_token=token, video_key=side, angle="side", player_index=2)
+    original_params = jobs.create("original", lambda: build_params(req))["params"]
+    db.run("UPDATE jobs SET state='completed' WHERE id='original'")
+
+    sessions.add_angle(token, "side", {"video_key": replacement, "players": []})
+    with pytest.raises(EngineError, match="selected clip changed"):
+        build_params(req)
+
+    monkeypatch.setattr(config.settings, "session_ttl_s", -1)
+    assert sessions.expire() == 1
+    assert sessions.purge_uploads() == 2
+    assert source_available("original")
+
+    rerun = JobRequest(source_job_id="original")
+    child = jobs.create("child", lambda: build_params(rerun))
+    assert child["params"] == original_params
+    db.run("DELETE FROM jobs WHERE id='original'")
+    assert sessions.purge_uploads() == 0
+    db.run("DELETE FROM jobs WHERE id='child'")
+    assert sessions.purge_uploads() == 1
+    assert not storage.backend().exists(side)

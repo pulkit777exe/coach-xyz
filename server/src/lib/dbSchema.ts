@@ -663,4 +663,93 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `create unique index if not exists share_tokens_token_hash_idx
       on share_tokens (token_hash) where token_hash is not null;`,
   ],
+  [
+    `do $migration$
+    begin
+      perform pg_advisory_xact_lock(hashtext('coachxyz_server_jobs_state_check'));
+      if not exists (
+        select 1 from pg_constraint
+        where conrelid = 'server_jobs'::regclass and conname = 'server_jobs_state_check'
+      ) then
+        alter table server_jobs drop constraint if exists server_jobs_status_check;
+        alter table server_jobs add constraint server_jobs_state_check
+          check (status in ('queued', 'processing', 'completed', 'failed', 'cancelled'));
+      end if;
+    end $migration$;`,
+    `alter table usage_records add column if not exists analysis_job_id text;`,
+    `alter table usage_records add column if not exists source_analysis_job_id text;`,
+  ],
+  [
+    `create unique index if not exists usage_records_analysis_job_idx
+      on usage_records (analysis_job_id) where analysis_job_id is not null;`,
+    `create index if not exists usage_records_source_analysis_idx
+      on usage_records (source_analysis_job_id, created_at desc)
+      where source_analysis_job_id is not null;`,
+    `create index if not exists analysis_history_reanalysis_source_idx
+      on analysis_history (reanalyzed_from_job_id, requested_at desc)
+      where reanalyzed_from_job_id is not null;`,
+    `create table if not exists coachxyz_schema_migrations (
+      name text primary key,
+      applied_at timestamptz not null default now()
+    );`,
+  ],
+  [
+    `do $migration$
+    begin
+      perform pg_advisory_xact_lock(hashtext('coachxyz_copy_legacy_reports'));
+      if exists (
+        select 1 from pg_class c join pg_constraint fk on fk.conrelid = c.oid
+        where c.oid = to_regclass('reports') and c.relkind in ('r', 'p')
+          and fk.contype = 'f' and fk.confrelid = 'students'::regclass
+      ) and not exists (
+        select 1 from coachxyz_schema_migrations where name = 'copy_legacy_reports'
+      ) then
+        insert into coach_reports (
+          id, auth0_id, student_id, report_type, title, period_start, period_end,
+          content_json, created_at, updated_at
+        )
+        select id, auth0_id, student_id, report_type, title, period_start, period_end,
+               content_json, created_at, updated_at
+        from reports
+        on conflict (id) do nothing;
+        insert into coachxyz_schema_migrations (name) values ('copy_legacy_reports');
+      end if;
+    end $migration$;`,
+  ],
+  [
+    `do $migration$
+    declare
+      target record;
+    begin
+      perform pg_advisory_xact_lock(hashtext('coachxyz_normalize_json_documents'));
+      if not exists (
+        select 1 from coachxyz_schema_migrations where name = 'normalize_json_documents'
+      ) then
+        for target in select * from (values
+          ('server_jobs', 'payload'),
+          ('analysis_history', 'summary_json'),
+          ('analysis_history', 'status_json'),
+          ('video_conversations', 'players_json'),
+          ('video_conversations', 'scan_response_json'),
+          ('coach_reports', 'content_json'),
+          ('findings', 'evidence_frames'),
+          ('findings', 'model_versions'),
+          ('chat_messages', 'timestamp_refs'),
+          ('chat_messages', 'event_refs'),
+          ('coach_notifications', 'data'),
+          ('audit_logs', 'meta')
+        ) as columns(relation_name, column_name)
+        loop
+          execute format(
+            'update %1$I set %2$I = (%2$I #>> ''{}'')::jsonb '
+            'where case when jsonb_typeof(%2$I) = ''string'' '
+            'and pg_input_is_valid(%2$I #>> ''{}'', ''jsonb'') '
+            'then jsonb_typeof((%2$I #>> ''{}'')::jsonb) in (''object'', ''array'') else false end',
+            target.relation_name, target.column_name
+          );
+        end loop;
+        insert into coachxyz_schema_migrations (name) values ('normalize_json_documents');
+      end if;
+    end $migration$;`,
+  ],
 ]

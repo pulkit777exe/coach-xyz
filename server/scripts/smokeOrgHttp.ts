@@ -287,7 +287,13 @@ async function main() {
       period_end: '2026-09-30',
     },
   })
-  check('create report → 201', r.status === 201 && r.json?.report?.id, r.json)
+  check(
+    'create report → 201 with structured content',
+    r.status === 201 &&
+      Boolean(r.json?.report?.id) &&
+      typeof r.json?.report?.content_json === 'object',
+    r.json,
+  )
   reportId = r.json?.report?.id ?? ''
 
   r = await call('GET', `/api/org/${coachId}/reports/${reportId}`, {

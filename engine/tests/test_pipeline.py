@@ -31,7 +31,7 @@ def pick_athlete(video_path: str) -> dict:
 def params(video_path: str, **extra) -> dict:
     return {
         "video_key": upload(video_path),
-        "sha256": "abc",
+        "sha256": media_video.sha256_file(video_path),
         "angle": "side",
         "sport": "basketball",
         "render": True,

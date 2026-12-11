@@ -18,6 +18,10 @@ export default new Elysia().get('/api/download/:jobId', async ({ params, request
     return resolved.body
   }
   const serverJob = resolved.serverJob
+  if (serverJob.cancellation_progress !== undefined) {
+    set.status = 404
+    return buildError('JOB_NOT_FOUND', 'Video is unavailable for a cancelled analysis.', false)
+  }
 
   const gate = await gateRateLimit(request, set, {
     check: () => checkDownloadLimit(capabilityLimitKey(request, queryCaller)),
@@ -29,24 +33,29 @@ export default new Elysia().get('/api/download/:jobId', async ({ params, request
   }
 
   try {
-    const engineResponse = await getDownloadStream(serverJob.engine_job_id, requestIdFrom(request))
+    const engineResponse = await getDownloadStream(
+      serverJob.engine_job_id,
+      requestIdFrom(request),
+      request.headers.get('range'),
+    )
     const contentType = engineResponse.headers?.get('content-type') ?? 'video/mp4'
-    const contentLength = engineResponse.headers?.get('content-length')
     // The stream is gated by an attribution token / service identity. A shared
     // or browser cache must never replay one caller's video to another, so
     // this is explicitly private and uncacheable.
     const headers: Record<string, string> = {
       'Content-Type': contentType,
       'Content-Disposition': 'inline; filename="coachai_analysis.mp4"',
-      'Accept-Ranges': 'bytes',
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     }
-    if (contentLength) {
-      headers['Content-Length'] = contentLength
+    for (const name of ['accept-ranges', 'content-length', 'content-range']) {
+      const value = engineResponse.headers.get(name)
+      if (value !== null) headers[name] = value
     }
-    const response = new Response(engineResponse.body, { headers })
-    // Increment download count after successful stream creation
+    const response = new Response(engineResponse.body, { status: engineResponse.status, headers })
+    if (!engineResponse.ok || request.headers.has('range')) return response
+
+    // A range read is normally a player fetching another buffer window.
     await markAnalysisDownloaded(serverJob.server_job_id)
     // Video export is a sensitive action (§29) — audit the verified caller
     // against the owning org.

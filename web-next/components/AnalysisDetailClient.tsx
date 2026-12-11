@@ -136,7 +136,7 @@ export default function AnalysisDetailClient({
     setReanalyzePending(true)
     try {
       const res = await reanalyzeAnalysis(auth0Id, jobId)
-      toast.success('Deep-dive reanalysis queued.')
+      toast.success('Reanalysis queued.')
       setReanalyzeConfirm(false)
       router.push(`/dashboard/analysis/${encodeURIComponent(res.job_id)}`)
     } catch (err) {
@@ -482,56 +482,38 @@ export default function AnalysisDetailClient({
         >
           New analysis
         </Link>
-        {canManageAnalysis && status?.complete ? (
-          data.video_key ? (
-            reanalyzeConfirm ? (
-              <div className="flex items-center gap-2 rounded-[6px] border border-warning/40 bg-warning/10 px-2 py-1">
-                <span className="text-meta text-foreground">
-                  {data.model
-                    ? `Re-run uses quota & compute; reuses ${data.model}.`
-                    : 'Re-run uses quota & compute.'}
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void handleReanalyze()}
-                  disabled={reanalyzePending}
-                >
-                  {reanalyzePending ? 'Queuing…' : 'Confirm'}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setReanalyzeConfirm(false)}
-                  disabled={reanalyzePending}
-                >
-                  Cancel
-                </Button>
-              </div>
-            ) : (
+        {canManageAnalysis && status?.complete && !ec && !em ? (
+          reanalyzeConfirm ? (
+            <div className="flex items-center gap-2 rounded-[6px] border border-warning/40 bg-warning/10 px-2 py-1">
+              <span className="text-meta text-foreground">
+                Re-run the original clip using its saved athlete and camera view?
+              </span>
               <Button
-                variant="outline"
                 size="sm"
+                variant="outline"
                 onClick={() => void handleReanalyze()}
                 disabled={reanalyzePending}
               >
-                Deep-dive reanalysis
+                {reanalyzePending ? 'Queuing…' : 'Confirm'}
               </Button>
-            )
-          ) : (
-            <div className="flex flex-col items-start gap-1">
               <Button
-                variant="outline"
                 size="sm"
-                disabled
-                title="Source video unavailable for this analysis."
+                variant="ghost"
+                onClick={() => setReanalyzeConfirm(false)}
+                disabled={reanalyzePending}
               >
-                Deep-dive reanalysis
+                Cancel
               </Button>
-              <span className="text-meta text-muted-foreground">
-                Source video unavailable for this legacy analysis.
-              </span>
             </div>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleReanalyze()}
+              disabled={reanalyzePending}
+            >
+              Re-run original clip
+            </Button>
           )
         ) : null}
         <CopyButton
@@ -648,7 +630,7 @@ export default function AnalysisDetailClient({
 
       {data.analysis_kind === 'reanalyze' || data.reanalyzed_from_job_id ? (
         <div className="mb-6 rounded-[6px] border border-border bg-card p-4 text-meta text-muted-foreground">
-          <span className="font-medium text-foreground">Deep-dive reanalysis</span>
+          <span className="font-medium text-foreground">Reanalysis</span>
           {data.reanalyzed_from_job_id ? (
             <>
               {' · source '}
@@ -1262,7 +1244,7 @@ export default function AnalysisDetailClient({
                   Reanalysis lineage
                 </dt>
                 <dd className="text-foreground mt-1 text-meta leading-[1.5]">
-                  {data.analysis_kind === 'reanalyze' ? 'Deep-dive reanalysis' : 'Analysis'}
+                  {data.analysis_kind === 'reanalyze' ? 'Reanalysis' : 'Analysis'}
                   {data.reanalyzed_from_job_id ? (
                     <>
                       {' · source '}

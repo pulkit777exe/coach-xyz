@@ -7,10 +7,12 @@
 // Terminal rows are kept for auditability; completed rows are eligible for
 // pruning by the retention sweep.
 
+import type { SQL } from 'bun'
+
 import { withHistoryStore } from './historyStore'
 
 export type DurableJobKind = 'analysis' | 'ai_report'
-export type DurableJobStatus = 'queued' | 'processing' | 'completed' | 'failed'
+export type DurableJobStatus = 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled'
 
 export interface DurableJob<T = Record<string, unknown>> {
   kind: DurableJobKind
@@ -38,32 +40,26 @@ export interface EnqueueOptions {
   maxAttempts?: number
 }
 
-/** Idempotent enqueue: re-enqueuing a (kind, key) that is not yet completed
- * resets it to queued rather than duplicating the work. */
+/** The first submission owns its queue key and subsequent deliveries reuse it. */
 export const enqueueDurableJob = async <T extends Record<string, unknown>>(
   kind: DurableJobKind,
   key: string,
   payload: T,
   opts: EnqueueOptions = {},
+  tx?: SQL,
 ): Promise<void> => {
   const maxAttempts =
     opts.maxAttempts && opts.maxAttempts > 0 ? Math.floor(opts.maxAttempts) : DEFAULT_MAX_ATTEMPTS
-  const result = await withHistoryStore(async (db) => {
+  const write = async (db: SQL) => {
     await db`
       insert into server_jobs (kind, key, payload, priority, status, max_attempts, next_attempt_at, created_at, updated_at)
-      values (${kind}, ${key}, ${JSON.stringify(payload)}::jsonb, ${opts.priority ?? 0},
+      values (${kind}, ${key}, ${JSON.stringify(payload)}::text::jsonb, ${opts.priority ?? 0},
               'queued', ${maxAttempts}, now(), now(), now())
-      on conflict (kind, key) do update set
-        payload = excluded.payload,
-        priority = excluded.priority,
-        max_attempts = excluded.max_attempts,
-        status = case when server_jobs.status = 'completed' then server_jobs.status else 'queued' end,
-        next_attempt_at = case when server_jobs.status = 'completed' then server_jobs.next_attempt_at else now() end,
-        last_error = case when server_jobs.status = 'completed' then server_jobs.last_error else null end,
-        updated_at = now();
+      on conflict (kind, key) do nothing;
     `
     return true as const
-  })
+  }
+  const result = tx ? await write(tx) : await withHistoryStore(write)
   if (result === null) {
     throw new Error('QUEUE_UNAVAILABLE')
   }
@@ -97,20 +93,29 @@ export const claimDueJobs = async <T = Record<string, unknown>>(
   return claimed ?? []
 }
 
-export const completeJob = async (kind: DurableJobKind, key: string): Promise<void> => {
-  await withHistoryStore(async (db) => {
-    await db`
+export const completeJob = async (
+  kind: DurableJobKind,
+  key: string,
+  attempt?: number,
+): Promise<boolean> => {
+  const rows = await withHistoryStore(
+    (db) =>
+      db<{ key: string }[]>`
       update server_jobs
       set status = 'completed', finished_at = now(), updated_at = now(), last_error = null
-      where kind = ${kind} and key = ${key};
-    `
-  })
+      where kind = ${kind} and key = ${key} and status = 'processing'
+        and (${attempt ?? null}::int is null or attempts = ${attempt ?? null})
+      returning key;
+    `,
+  )
+  return Boolean(rows?.[0])
 }
 
 export interface JobFailure {
   message: string
   /** When true the job goes straight to failed; otherwise it sleeps and retries. */
   permanent?: boolean
+  attempt?: number
 }
 
 /** Record a failure; returns the new status so the caller can mirror it.
@@ -120,7 +125,7 @@ export const failJob = async (
   kind: DurableJobKind,
   key: string,
   failure: JobFailure,
-): Promise<DurableJobStatus> => {
+): Promise<DurableJobStatus | 'lease_lost'> => {
   const permanent = failure.permanent ?? false
   const rows = await withHistoryStore(
     (db) =>
@@ -136,13 +141,15 @@ export const failJob = async (
                                             power(2, greatest(attempts - 1, 0)))::bigint
                                       || ' milliseconds')::interval
                                   ) end,
+          finished_at = case when ${permanent} or attempts >= max_attempts then now() end,
           last_error = ${failure.message.slice(0, 2000)},
           updated_at = now()
-        where kind = ${kind} and key = ${key}
+        where kind = ${kind} and key = ${key} and status = 'processing'
+          and (${failure.attempt ?? null}::int is null or attempts = ${failure.attempt ?? null})
         returning status;
       `,
   )
-  return (rows?.[0]?.status ?? 'failed') as DurableJobStatus
+  return (rows?.[0]?.status as DurableJobStatus | undefined) ?? 'lease_lost'
 }
 
 /** Requeue jobs stuck in `processing` past the timeout (worker died mid-job). */
@@ -205,6 +212,55 @@ export const failStuckJobs = async (
   return rows ?? []
 }
 
+export const stopAnalysisJob = async (
+  tx: SQL,
+  key: string,
+  engineJobId: string,
+  removeArtifacts: boolean,
+): Promise<void> => {
+  await tx`
+    insert into server_jobs (kind, key, payload, status)
+    values (
+      'analysis', ${key},
+      jsonb_build_object('engine_job_id', ${engineJobId}::text, 'remove_artifacts', ${removeArtifacts}::boolean),
+      'cancelled'
+    )
+    on conflict (kind, key) do update set
+      payload = excluded.payload,
+      status = 'cancelled', finished_at = null, next_attempt_at = now(), updated_at = now();
+  `
+}
+
+export const takePendingCancellations = async () =>
+  (await withHistoryStore(
+    (db) =>
+      db<{ key: string; engine_job_id: string; remove_artifacts: boolean }[]>`
+      update server_jobs set next_attempt_at = now() + interval '30 seconds'
+      where (kind, key) in (
+        select kind, key from server_jobs
+        where kind = 'analysis' and status = 'cancelled'
+          and finished_at is null and next_attempt_at <= now()
+        order by next_attempt_at
+        limit 4 for update skip locked
+      )
+      returning key, payload->>'engine_job_id' as engine_job_id,
+                coalesce((payload->>'remove_artifacts')::boolean, false) as remove_artifacts;
+    `,
+  )) ?? []
+
+export const confirmEngineCancellation = async (
+  key: string,
+  removeArtifacts: boolean,
+): Promise<void> => {
+  await withHistoryStore(async (db) => {
+    await db`
+      update server_jobs set finished_at = now(), updated_at = now()
+      where kind = 'analysis' and key = ${key} and status = 'cancelled' and finished_at is null
+        and coalesce((payload->>'remove_artifacts')::boolean, false) = ${removeArtifacts};
+    `
+  })
+}
+
 export const queueCounts = async (
   kind: DurableJobKind,
 ): Promise<{ waiting: number; failed: number }> => {
@@ -229,13 +285,14 @@ export const pruneTerminalJobs = async (retentionMs: number): Promise<number> =>
   const rows = await withHistoryStore(
     (db) =>
       db<{ count: string | number }[]>`
-        select count(*) as count from (
+        with pruned as (
           delete from server_jobs
-          where status in ('completed', 'failed')
+          where status in ('completed', 'failed', 'cancelled')
             and finished_at is not null
             and finished_at < now() - (${Math.max(1, retentionMs)} || ' milliseconds')::interval
           returning 1
-        ) t;
+        )
+        select count(*) as count from pruned;
       `,
   )
   return Number(rows?.[0]?.count ?? 0)

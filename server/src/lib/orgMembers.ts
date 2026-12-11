@@ -77,7 +77,7 @@ export const ensureOrgOwner = async (auth0Id: string): Promise<void> => {
       insert into org_members (org_auth0_id, member_auth0_id, member_email, role, status)
       select ${auth0Id}, ${auth0Id}, u.email, 'owner', 'active'
       from (select 1) src
-      left join users u on u.auth0_id = ${auth0Id}
+      left join coach_users u on u.auth0_id = ${auth0Id}
       on conflict (org_auth0_id, member_auth0_id) do nothing;
     `
   })
@@ -91,7 +91,7 @@ const loadMemberById = async (
   const rows = await db<MemberRow[]>`
     select ${db.unsafe(MEMBER_SELECT_COLUMNS)}
     from org_members m
-    left join users u on u.auth0_id = m.member_auth0_id
+    left join coach_users u on u.auth0_id = m.member_auth0_id
     where m.org_auth0_id = ${orgAuth0Id} and m.id = ${id}
     limit 1;
   `
@@ -104,13 +104,13 @@ export const listOrgMembers = async (orgAuth0Id: string): Promise<OrgMember[]> =
     insert into org_members (org_auth0_id, member_auth0_id, member_email, role, status)
     select ${orgAuth0Id}, ${orgAuth0Id}, u.email, 'owner', 'active'
     from (select 1) src
-    left join users u on u.auth0_id = ${orgAuth0Id}
+    left join coach_users u on u.auth0_id = ${orgAuth0Id}
     on conflict (org_auth0_id, member_auth0_id) do nothing;
   `
     const rows = await db<MemberRow[]>`
     select ${db.unsafe(MEMBER_SELECT_COLUMNS)}
     from org_members m
-    left join users u on u.auth0_id = m.member_auth0_id
+    left join coach_users u on u.auth0_id = m.member_auth0_id
     where m.org_auth0_id = ${orgAuth0Id}
     order by
       case m.role
@@ -136,7 +136,7 @@ export const listMembershipsForUser = async (memberAuth0Id: string): Promise<Org
     await db`
     insert into org_members (org_auth0_id, member_auth0_id, member_email, role, status)
     select ${memberAuth0Id}, ${memberAuth0Id}, u.email, 'owner', 'active'
-    from users u where u.auth0_id = ${memberAuth0Id}
+    from coach_users u where u.auth0_id = ${memberAuth0Id}
     on conflict (org_auth0_id, member_auth0_id) do nothing;
   `
     const rows = await db<OrgMembership[]>`
@@ -145,7 +145,7 @@ export const listMembershipsForUser = async (memberAuth0Id: string): Promise<Org
       m.role,
       coalesce(u.name, u.nickname, m.member_email, m.org_auth0_id) as display_name
     from org_members m
-    left join users u on u.auth0_id = m.org_auth0_id
+    left join coach_users u on u.auth0_id = m.org_auth0_id
     where m.member_auth0_id = ${memberAuth0Id}
       and m.status = 'active'
     order by
@@ -216,7 +216,7 @@ export const inviteOrgMember = async (
   if (!email) return null
   const run = async (db: any) => {
     const account = await db<{ auth0_id: string }[]>`
-      select auth0_id from users where lower(email) = ${email} limit 1;
+      select auth0_id from coach_users where lower(email) = ${email} limit 1;
     `
     const memberAuth0Id = account?.[0]?.auth0_id ?? null
     if (memberAuth0Id === orgAuth0Id) return null

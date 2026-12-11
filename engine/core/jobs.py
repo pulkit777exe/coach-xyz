@@ -8,6 +8,7 @@ import json
 import logging
 import shutil
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from . import config, db, events, storage
@@ -69,19 +70,26 @@ def view(job: dict) -> dict:
     return out
 
 
-def create(job_id: str, params: dict, callback_url: str = "") -> dict:
+def create(
+    job_id: str, params: dict | Callable[[], dict], callback_url: str = ""
+) -> dict:
     """Idempotent: creating an existing id returns the existing job."""
-    existing = get(job_id)
-    if existing:
-        return existing
     callback_url = events.safe_callback_url(callback_url)
-    db.run(
-        "INSERT INTO jobs(id, state, params, callback_url, created_at) VALUES (?,?,?,?,?)",
-        (job_id, "queued", db.dumps(params), callback_url, time.time()),
-    )
-    events.emit(job_id, "job.queued", {"meta": params.get("meta", {})})
-    submit(job_id)
-    return get(job_id)
+    with db.transaction():
+        if (existing := get(job_id)) is not None:
+            return existing
+        if callable(params):
+            params = params()
+        created = db.run(
+            "INSERT INTO jobs(id, state, params, callback_url, created_at) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(id) DO NOTHING",
+            (job_id, "queued", db.dumps(params), callback_url, time.time()),
+        ).rowcount
+        if created:
+            events.emit(job_id, "job.queued", {"meta": params.get("meta", {})})
+    if created:
+        submit(job_id)
+    return require(job_id)
 
 
 def submit(job_id: str) -> None:
@@ -107,12 +115,27 @@ def is_cancelled(job_id: str) -> bool:
     return bool(row and row["cancel"])
 
 
-def cancel(job_id: str) -> dict:
-    job = require(job_id)
-    if job["state"] == "queued":
-        _finish(job_id, "cancelled", event=("job.cancelled", {}))
-    elif job["state"] == "running":
-        db.run("UPDATE jobs SET cancel=1 WHERE id=?", (job_id,))
+def cancel(job_id: str, reserve_missing: bool = False) -> dict:
+    with db.transaction():
+        job = get(job_id)
+        if job is None and reserve_missing:
+            now = time.time()
+            db.run(
+                "INSERT INTO jobs(id, state, params, cancel, created_at, finished_at) "
+                "VALUES (?, 'cancelled', '{}', 1, ?, ?)",
+                (job_id, now, now),
+            )
+            events.emit(job_id, "job.cancelled", {})
+        elif job is None:
+            return require(job_id)
+        elif job["state"] == "queued":
+            db.run(
+                "UPDATE jobs SET state='cancelled', cancel=1, finished_at=? WHERE id=?",
+                (time.time(), job_id),
+            )
+            events.emit(job_id, "job.cancelled", {})
+        elif job["state"] == "running":
+            db.run("UPDATE jobs SET cancel=1 WHERE id=?", (job_id,))
     return require(job_id)
 
 
@@ -138,6 +161,8 @@ def _finish(
 ) -> None:
     """Set the final state and announce it in one transaction, so a reader never sees one without the other."""
     with db.transaction():
+        if is_cancelled(job_id):
+            state, error, event = "cancelled", None, ("job.cancelled", {})
         db.run(
             "UPDATE jobs SET state=?, error=?, finished_at=? WHERE id=?",
             (state, db.dumps(error) if error else None, time.time(), job_id),
@@ -153,10 +178,13 @@ def _run(job_id: str) -> None:
     if not job or job["state"] != "queued":
         return
     started = time.time()
-    db.run(
-        "UPDATE jobs SET state='running', started_at=?, attempts=attempts+1 WHERE id=?",
+    claimed = db.run(
+        "UPDATE jobs SET state='running', started_at=?, attempts=attempts+1 "
+        "WHERE id=? AND state='queued' AND cancel=0",
         (started, job_id),
-    )
+    ).rowcount
+    if not claimed:
+        return
     events.emit(job_id, "job.started", {"attempt": job["attempts"] + 1})
     try:
         headline = pipeline.run(job_id, job["params"])
@@ -180,6 +208,11 @@ def _run(job_id: str) -> None:
         _finish(job_id, "failed", err, ("job.failed", err))
     finally:
         shutil.rmtree(config.settings.data_dir / "work" / job_id, ignore_errors=True)
+        if is_cancelled(job_id):
+            try:
+                storage.backend().delete_prefix(f"results/{job_id}/")
+            except Exception:
+                log.exception("failed to remove cancelled job artifacts: %s", job_id)
 
 
 def recover() -> int:
@@ -188,8 +221,11 @@ def recover() -> int:
         "SELECT id FROM jobs WHERE state IN ('queued','running') ORDER BY created_at"
     )
     for row in stale:
-        db.run("UPDATE jobs SET state='queued' WHERE id=?", (row["id"],))
-        submit(row["id"])
+        if is_cancelled(row["id"]):
+            _finish(row["id"], "cancelled", event=("job.cancelled", {}))
+        else:
+            db.run("UPDATE jobs SET state='queued' WHERE id=?", (row["id"],))
+            submit(row["id"])
     return len(stale)
 
 
@@ -202,7 +238,7 @@ def purge() -> int:
         (cutoff,),
     )
     for row in old:
-        store.delete_prefix(f"results/{row['id']}")
+        store.delete_prefix(f"results/{row['id']}/")
         db.run("DELETE FROM events WHERE stream=?", (row["id"],))
         db.run("DELETE FROM jobs WHERE id=?", (row["id"],))
     db.run("DELETE FROM events WHERE stream LIKE 'scan:%' AND ts < ?", (cutoff,))

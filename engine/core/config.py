@@ -60,6 +60,8 @@ class Settings:
 
     session_ttl_s: float
     result_ttl_s: float
+    cache_ttl_s: float
+    cache_max_bytes: int
 
     @property
     def production(self) -> bool:
@@ -103,6 +105,8 @@ def load() -> Settings:
         proxy_fps=_num("PROXY_FPS", 5),
         session_ttl_s=_num("SESSION_TTL_S", 6 * 3600),
         result_ttl_s=_num("RESULT_TTL_S", 7 * 86400),
+        cache_ttl_s=max(0, _num("CACHE_TTL_S", 7 * 86400)),
+        cache_max_bytes=max(0, int(_num("CACHE_MAX_MB", 1024))) * 1024 * 1024,
     )
 
 

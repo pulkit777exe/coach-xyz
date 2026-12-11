@@ -111,6 +111,48 @@ describe('resolveJobStatus', () => {
     expect(seams.persist).not.toHaveBeenCalled()
   })
 
+  test('polling a queued job before engine registration keeps it in progress', async () => {
+    const seams = baseSeams()
+    const outcome = await resolveJobStatus('srv-1', request(), {
+      ...seams,
+      getJob: async () => ({ ...job, engine_submission_pending: true }),
+    })
+    expect(outcome.body).toMatchObject({ stage_name: 'Queued', complete: false })
+    expect(seams.persist).not.toHaveBeenCalled()
+  })
+
+  test('a durable cancellation bypasses the engine entirely', async () => {
+    const seams = baseSeams()
+    const pollEngine = mock(async () => ({ status: 'transient_error' as const }))
+    const outcome = await resolveJobStatus('srv-1', request(), {
+      ...seams,
+      getJob: async () => ({ ...job, cancellation_progress: 35 }),
+      pollEngine,
+    })
+    expect(outcome.body).toMatchObject({
+      error_code: 'ANALYSIS_CANCELLED',
+      complete: true,
+      video_ready: false,
+      progress: 35,
+    })
+    expect(pollEngine).not.toHaveBeenCalled()
+  })
+
+  test('expired engine output keeps completed coaching history and disables playback', async () => {
+    const seams = baseSeams()
+    const outcome = await resolveJobStatus('srv-1', request(), {
+      ...seams,
+      getPersisted: async () => persisted,
+    })
+    expect(outcome.body).toMatchObject({
+      state: 'completed',
+      summary: { form_score: 8 },
+      complete: true,
+      video_ready: false,
+    })
+    expect(seams.persist).not.toHaveBeenCalled()
+  })
+
   test('engine not_found persists a failed status and returns failed', async () => {
     const seams = baseSeams()
     const outcome = await resolveJobStatus('srv-1', request(), {

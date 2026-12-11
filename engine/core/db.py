@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS jobs (
     started_at REAL,
     finished_at REAL
 );
+CREATE INDEX IF NOT EXISTS jobs_source_key ON jobs(json_extract(params, '$.video_key'));
+CREATE TABLE IF NOT EXISTS retired_uploads (
+    key TEXT PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     stream TEXT NOT NULL,

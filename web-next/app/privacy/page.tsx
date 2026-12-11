@@ -25,7 +25,7 @@ const sections = [
   {
     title: 'Who we share it with',
     body: [
-      'Service providers who help run CoachXYZ — including Auth0 for sign-in, Resend for transactional email, and our infrastructure hosts — under data-processing terms that only allow them to act on our instructions.',
+      'CoachXYZ uses Auth0 for sign-in, Resend for transactional email and infrastructure providers to host the service. When model-based clip review is enabled, the engine sends review footage to Google Gemini for analysis.',
       'Players you explicitly connect: when you invite an athlete to your roster, that athlete can see the analyses, scores and attendance records their coach shares with them.',
       'Authorities or legal process only where required by law and pursued through a validated request.',
     ],
@@ -33,8 +33,8 @@ const sections = [
   {
     title: 'Retention',
     body: [
-      'We keep your videos and analyses for as long as your account is active. When you delete a video or a report, the associated content is removed from active storage and purged from backups within 30 days.',
-      'Attendance, roster and report history is retained as part of your coaching record. Removing your account deletes it in full — but only after a person has reviewed your deletion request, as described below.',
+      'Upload sessions, rendered videos and analysis history have separate retention periods. An analysis summary may remain available after the source clip or rendered video expires. Deleting an analysis removes it from the workspace and queues removal of its rendered files.',
+      'Attendance, roster and report history are part of your coaching record. Contact help@coachxyz.app for the retention settings that apply to your workspace or to ask about copies held in backups.',
     ],
   },
   {
@@ -87,7 +87,7 @@ export default function PrivacyPage() {
             Privacy Policy
           </h1>
           <p className="mt-3 text-body leading-5 text-muted-foreground tabular-nums">
-            Last updated: December 3, 2026
+            Last updated: December 11, 2026
           </p>
         </div>
       </section>

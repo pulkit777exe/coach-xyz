@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
-import { ENGINE_URL } from '../lib/engine'
-import { getAnalysisQueueStats } from '../lib/workerLifecycle'
+import { ENGINE_URL, engineServiceHeaders } from '../lib/engine'
+import { getAnalysisQueueStats, hasRecentQueuePoll } from '../lib/workerLifecycle'
 import { withHistoryStore } from '../lib/historyStore'
 import { SERVICE_HEADERS, serviceTokenMatches } from '../lib/serviceGuard'
 import { buildError } from '../lib/errors'
@@ -27,8 +27,12 @@ export const healthRoute = new Elysia({ prefix: '/health' })
     try {
       const t = Date.now()
       const result = await withHistoryStore(async (db) => {
-        await db`select 1`
-        return true as const
+        const [schema] = await db<{ ready: boolean }[]>`
+          select to_regclass('server_jobs') is not null
+             and to_regclass('analysis_history') is not null
+             and to_regclass('coach_users') is not null as ready;
+        `
+        return schema?.ready ?? false
       })
       dbOk = result === true
       dbLatency = Date.now() - t
@@ -45,12 +49,20 @@ export const healthRoute = new Elysia({ prefix: '/health' })
     // Check engine
     let engineOk = false
     let engineLatency = 0
+    let modelReviewConfigured = false
     try {
       const t = Date.now()
-      const res = await fetch(`${ENGINE_URL}/health`, {
+      const res = await fetch(`${ENGINE_URL}/health/deep`, {
+        headers: engineServiceHeaders(),
         signal: AbortSignal.timeout(5000),
       })
-      engineOk = res.ok
+      const engine = (await res.json()) as {
+        pose_model?: boolean
+        workspace_ready?: boolean
+        gemini_key?: boolean
+      }
+      engineOk = res.ok && engine.pose_model === true && engine.workspace_ready === true
+      modelReviewConfigured = engine.gemini_key === true
       engineLatency = Date.now() - t
     } catch (err) {
       console.warn(
@@ -79,13 +91,9 @@ export const healthRoute = new Elysia({ prefix: '/health' })
       )
     }
 
-    const status = !dbOk
-      ? 'unhealthy'
-      : !engineOk
-        ? 'degraded'
-        : failed > 10
-          ? 'degraded'
-          : 'healthy'
+    const workerOk = hasRecentQueuePoll()
+    const ready = dbOk && engineOk && workerOk
+    const status = !ready ? 'unhealthy' : failed > 10 ? 'degraded' : 'healthy'
 
     set.status = status === 'unhealthy' ? 503 : 200
 
@@ -93,8 +101,12 @@ export const healthRoute = new Elysia({ prefix: '/health' })
       status,
       checks: {
         database: { ok: dbOk, latency_ms: dbLatency },
-        engine: { ok: engineOk, latency_ms: engineLatency },
-        queue: { ok: dbOk, waiting, failed },
+        engine: {
+          ok: engineOk,
+          latency_ms: engineLatency,
+          model_review_configured: modelReviewConfigured,
+        },
+        queue: { ok: dbOk && workerOk, waiting, failed },
       },
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),

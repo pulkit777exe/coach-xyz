@@ -18,7 +18,10 @@ import { generateAiReport, persistAiReportRecord, updateAiReportJob } from './ai
  * extra attempt.
  */
 export class UnrecoverableError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly engineCode?: string,
+  ) {
     super(message)
     this.name = 'UnrecoverableError'
   }
@@ -49,6 +52,7 @@ export const getReportWorkerConcurrency = (): number =>
 export interface AnalysisPayload {
   server_job_id: string
   engine_job_id: string
+  source_job_id?: string
   session_token: string | null
   player_index: number | null
   video_key: string | null
@@ -75,7 +79,7 @@ export interface AiReportPayload {
 
 /** Idempotency: skip jobs already in a terminal queue state. */
 export function isTerminalJobState(state: string | null | undefined): boolean {
-  return state === 'completed' || state === 'failed'
+  return state === 'completed' || state === 'failed' || state === 'cancelled'
 }
 
 /**
@@ -90,7 +94,13 @@ export function classifyProcessorError(
   const engineError = isCoachAIError(error)
     ? error
     : wrapEngineError({
-        message: error instanceof Error ? error.message : fallbackMessage,
+        ...(error instanceof UnrecoverableError && error.engineCode
+          ? {
+              code: error.engineCode,
+              retryable: false,
+              message: error.message.replace(`${error.engineCode}: `, ''),
+            }
+          : { message: error instanceof Error ? error.message : fallbackMessage }),
       })
   return {
     retryable: isQueueRetryable(engineError),
@@ -103,7 +113,7 @@ export function classifyProcessorError(
 /** Extract the `CODE` prefix from an UnrecoverableError `CODE: message`. */
 export function extractUnrecoverableCode(failedReason: string | null | undefined): string | null {
   if (!failedReason) return null
-  const match = failedReason.match(/^(\w+):/)
+  const match = failedReason.match(/^(?:UnrecoverableError:\s*)?([A-Z][A-Z_0-9]+):/)
   return match ? match[1] : null
 }
 
@@ -138,54 +148,53 @@ export async function runAnalysisProcessor(
     return { ok: true, skipped: 'already_terminal' }
   }
 
-  const { engine_job_id, session_token, player_index, video_key, angle } = data
+  const { engine_job_id, source_job_id, session_token, player_index, video_key, angle } = data
 
   try {
     await deps.analyzeVideo(
-      { engine_job_id, session_token, player_index, video_key, angle },
+      { engine_job_id, source_job_id, session_token, player_index, video_key, angle },
       data.server_job_id,
     )
   } catch (error) {
     const mapped = classifyProcessorError(error)
     if (!mapped.retryable) {
-      throw new UnrecoverableError(`${mapped.code}: ${mapped.message}`)
+      throw new UnrecoverableError(`${mapped.code}: ${mapped.message}`, mapped.code)
     }
     throw mapped.error
   }
 
-  // Persist completed status immediately so history is accurate even if the
-  // client never polls again (browser closed, network drop, etc.)
-  try {
-    const statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
-    if (statusResult.status === 'found') {
-      const engineStatus = statusResult.data
-      const serverJob = await deps.getJob(data.server_job_id)
-      await deps.persistAnalysisStatus({
-        serverJobId: data.server_job_id,
-        engineJobId: engine_job_id,
-        sessionToken: data.session_token,
-        playerIndex: data.player_index,
-        model: serverJob?.model ?? defaultModel,
-        status: {
-          stage: engineStatus.stage ?? 6,
-          stage_name: engineStatus.stage_name ?? 'Complete',
-          progress: engineStatus.progress ?? 100,
-          complete: engineStatus.complete,
-          video_ready: engineStatus.video_ready ?? false,
-          summary: engineStatus.summary ?? null,
-          error: engineStatus.error ?? null,
-          error_code: engineStatus.error_code ?? null,
-          retryable: engineStatus.retryable ?? false,
-        },
-      })
-    }
-  } catch (persistErr) {
-    logEvent('error', 'worker_completion_persist_error', {
-      engine_job_id,
-      error: persistErr instanceof Error ? persistErr.message : 'unknown',
-      timestamp: new Date().toISOString(),
-    })
+  // A successful engine call only completes the queue job once history is saved.
+  const statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
+  if (statusResult.status !== 'found' || !statusResult.data.complete) {
+    throw new Error('Engine result is not available yet.')
   }
+  const engineStatus = statusResult.data
+  if (engineStatus.error || engineStatus.state === 'failed') {
+    throw new UnrecoverableError(engineStatus.error ?? 'Engine analysis failed.')
+  }
+
+  const serverJob = await deps.getJob(data.server_job_id)
+  await deps.persistAnalysisStatus(
+    {
+      serverJobId: data.server_job_id,
+      engineJobId: engine_job_id,
+      sessionToken: data.session_token,
+      playerIndex: data.player_index,
+      model: serverJob?.model ?? defaultModel,
+      status: {
+        stage: engineStatus.stage ?? 6,
+        stage_name: engineStatus.stage_name ?? 'Complete',
+        progress: engineStatus.progress ?? 100,
+        complete: true,
+        video_ready: engineStatus.video_ready ?? false,
+        summary: engineStatus.summary ?? null,
+        error: null,
+        error_code: null,
+        retryable: false,
+      },
+    },
+    true,
+  )
 
   return { ok: true }
 }
@@ -287,27 +296,18 @@ export async function handleAnalysisFailure(
     const unrecoverable = (event.failedReason ?? '').includes('UnrecoverableError')
 
     let errorCode = 'ANALYSIS_FAILED'
-    let retryable = true
+    const retryable = !unrecoverable
     if (unrecoverable && event.failedReason) {
       const code = extractUnrecoverableCode(event.failedReason)
       if (code) {
         errorCode = code
-        retryable = false
       }
     }
 
     const failureMessage =
       unrecoverable && event.failedReason
-        ? event.failedReason
+        ? event.failedReason.replace(/^UnrecoverableError:\s*(?:[A-Z][A-Z_0-9]+:\s*)?/, '')
         : 'Analysis failed after retries. Please try again.'
-
-    await deps.markEngineJobFailed(
-      bullJob.data.engine_job_id,
-      failureMessage,
-      errorCode,
-      retryable,
-      bullJob.data.server_job_id,
-    )
 
     // Persist failed status to history so it appears even if the client stops polling.
     try {
@@ -337,6 +337,20 @@ export async function handleAnalysisFailure(
         timestamp: new Date().toISOString(),
       })
     }
+
+    await deps
+      .markEngineJobFailed(
+        bullJob.data.engine_job_id,
+        failureMessage,
+        errorCode,
+        retryable,
+        bullJob.data.server_job_id,
+      )
+      .catch(() => {
+        logEvent('warn', 'engine_failure_cleanup_pending', {
+          engine_job_id: bullJob.data.engine_job_id,
+        })
+      })
 
     logEvent('error', unrecoverable ? 'job_unrecoverable' : 'job_exhausted', {
       engine_job_id: bullJob.data.engine_job_id,
@@ -393,7 +407,6 @@ export async function handleReportFailure(
 
 // ── Sweeps ───────────────────────────────────────────────────────────────────
 
-
 /** Retention sweep (§30): prune analyses past RETENTION_DAYS. */
 export async function pruneOldAnalyses(
   prune: () => Promise<number> = pruneRetention,
@@ -449,7 +462,6 @@ export function startSweeps(
     },
   }
 }
-
 
 /** Wrap a boot routine so concurrent/repeat calls run it exactly once. */
 export function createIdempotentBoot(start: () => Promise<void>): () => Promise<void> {

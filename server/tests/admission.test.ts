@@ -462,6 +462,7 @@ describe('admitAnalysis', () => {
 describe('admitReanalysis', () => {
   const source: ReanalysisAdmission['source'] = {
     jobId: 'job-source-1',
+    engineJobId: 'source-engine-job-1',
     auth0Id: OWNER,
     requestedBy: 'auth0|coach-1',
     sessionToken: '11111111-1111-1111-1111-111111111111',
@@ -471,15 +472,17 @@ describe('admitReanalysis', () => {
     videoKey: 'videos/source.mp4',
   }
 
-  const request = (owner: string | null = OWNER): Request =>
-    analyzeRequest(VALID_BODY, owner)
+  const request = (owner: string | null = OWNER): Request => analyzeRequest(VALID_BODY, owner)
 
   test('admits reanalysis through shared admission internals (rate key, quota, tier, persist, enqueue, usage)', async () => {
     setToken(SECRET)
     const rate = makeRate()
     const queue = makeQueue()
     const store = makeStore({ memberships: [{ org_auth0_id: ORG }], tier: 'pro' })
-    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(rate, queue, store))
+    const outcome = await admitReanalysis(
+      { request: request(OWNER), source },
+      makeSeams(rate, queue, store),
+    )
 
     expect(outcome.ok).toBe(true)
     if (!outcome.ok) throw new Error('unreachable')
@@ -495,6 +498,7 @@ describe('admitReanalysis', () => {
     expect(queue.jobs).toHaveLength(1)
     expect(queue.jobs[0].priority).toBe(15)
     expect(queue.jobs[0].owner_ids).toEqual([OWNER, 'auth0|coach-1'])
+    expect(queue.jobs[0].source_job_id).toBe(source.engineJobId)
     expect(queue.jobs[0].session_token).toBe(source.sessionToken)
     expect(queue.jobs[0].player_index).toBe(source.playerIndex)
     expect(queue.jobs[0].video_key).toBe(source.videoKey)
@@ -515,7 +519,7 @@ describe('admitReanalysis', () => {
     expect(record.analysisKind).toBe('reanalyze')
 
     // Usage recorded as reanalysis (not normal analysis).
-    expect(store.usage).toEqual([{ org: ORG, kind: 'analysis_reanalyze' }])
+    expect(store.usage).toEqual([{ org: OWNER, kind: 'analysis_reanalyze' }])
   })
 
   test('cooldown rejects before quota/persist/enqueue', async () => {
@@ -527,7 +531,10 @@ describe('admitReanalysis', () => {
       tier: 'elite',
       recentReanalysis: 'job-prev',
     })
-    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(rate, queue, store))
+    const outcome = await admitReanalysis(
+      { request: request(OWNER), source },
+      makeSeams(rate, queue, store),
+    )
 
     expect(outcome.ok).toBe(false)
     if (outcome.ok) throw new Error('unreachable')
@@ -547,7 +554,10 @@ describe('admitReanalysis', () => {
     const rate = makeRate([`reanalyze:${OWNER}`])
     const queue = makeQueue()
     const store = makeStore({ memberships: [{ org_auth0_id: ORG }] })
-    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(rate, queue, store))
+    const outcome = await admitReanalysis(
+      { request: request(OWNER), source },
+      makeSeams(rate, queue, store),
+    )
 
     expect(outcome.ok).toBe(false)
     if (outcome.ok) throw new Error('unreachable')
@@ -568,7 +578,10 @@ describe('admitReanalysis', () => {
       quota: { allowed: false, retryAfterSec: 77 },
       tier: 'elite',
     })
-    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(rate, queue, store))
+    const outcome = await admitReanalysis(
+      { request: request(OWNER), source },
+      makeSeams(rate, queue, store),
+    )
 
     expect(outcome.ok).toBe(false)
     if (outcome.ok) throw new Error('unreachable')
@@ -580,14 +593,17 @@ describe('admitReanalysis', () => {
     expect(store.usage).toEqual([])
   })
 
-  test('falls back to owner org scope when membership lookup fails', async () => {
+  test('uses the source workspace and falls back to free priority when the tier lookup fails', async () => {
     setToken(SECRET)
     const queue = makeQueue()
     const store = makeStore({ membershipsError: true, tierError: true })
-    const outcome = await admitReanalysis({ request: request(OWNER), source }, makeSeams(makeRate(), queue, store))
+    const outcome = await admitReanalysis(
+      { request: request(OWNER), source },
+      makeSeams(makeRate(), queue, store),
+    )
 
     expect(outcome.ok).toBe(true)
-    // membership resolution fell back to owner, tier fell back to free => base 10.
+    // The source workspace is authoritative. A missing tier uses base priority.
     expect(queue.jobs[0].priority).toBe(10)
     expect(queue.jobs[0].owner_ids).toEqual([OWNER, 'auth0|coach-1'])
     expect(store.usage).toEqual([{ org: OWNER, kind: 'analysis_reanalyze' }])

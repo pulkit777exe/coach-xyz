@@ -1,6 +1,9 @@
 import type { CoachAIError, JobStatus, ScanResult } from '../types'
 
-export const ENGINE_URL = process.env.ENGINE_URL ?? 'http://localhost:8001'
+const engineAddress = process.env.ENGINE_URL?.trim() || 'http://localhost:8001'
+export const ENGINE_URL = (
+  /^https?:\/\//i.test(engineAddress) ? engineAddress : `http://${engineAddress}`
+).replace(/\/+$/, '')
 
 /**
  * Raw engine status payload. Same wire shape as JobStatus (the response type)
@@ -58,6 +61,8 @@ export type EngineRequestOpts<T> = {
   /** Omitted for held-open streams (scan-progress): plain fetch, no abort. */
   timeoutMs?: number
   accept?: string
+  range?: string | null
+  redirect?: RequestInit['redirect']
   /** Non-ok mapping (default: structured errors pass through). */
   mapNotOk?: (res: Response) => Promise<T>
   /** Connectivity mapping (default: throw ENGINE_UNAVAILABLE). */
@@ -86,9 +91,15 @@ export const engineRequest = async <T>(path: string, opts: EngineRequestOpts<T>)
     }
   }
   if (opts.accept) headers['Accept'] = opts.accept
+  if (opts.range) headers.Range = opts.range
 
   try {
-    const init: RequestInit = { method: opts.method ?? 'GET', headers, body }
+    const init: RequestInit = {
+      method: opts.method ?? 'GET',
+      headers,
+      body,
+      redirect: opts.redirect,
+    }
     const res =
       opts.timeoutMs === undefined
         ? await fetch(`${ENGINE_URL}${path}`, init)
@@ -185,20 +196,62 @@ export const scanFromKey = async (
 export const getDownloadStream = async (
   engineJobId: string,
   requestId?: string | null,
+  range?: string | null,
 ): Promise<Response> => {
+  const timeoutMs = 60_000
   return engineRequest<Response>(`/download/${engineJobId}`, {
     method: 'GET',
     requestId,
-    timeoutMs: 60_000,
-    mapNotOk: async () => {
-      throw engineError('JOB_NOT_FOUND', 'Job not found or expired.')
+    timeoutMs,
+    range,
+    redirect: 'manual',
+    mapNotOk: async (res) => {
+      // Follow the engine's signed object URL with a clean set of headers.
+      // Service credentials and diagnostic headers are scoped to the engine.
+      const location = res.headers.get('location')
+      if (res.status === 302 && location) {
+        const signedUrl = new URL(location)
+        if (!['http:', 'https:'].includes(signedUrl.protocol)) {
+          throw engineError('ENGINE_UNAVAILABLE', 'Invalid media URL.')
+        }
+        const media = await withTimeout(
+          signedUrl.toString(),
+          { headers: range ? { Range: range } : {}, redirect: 'error' },
+          timeoutMs,
+        )
+        if (media.ok || media.status === 416) return media
+        if (media.status === 404) throw engineError('JOB_NOT_FOUND', 'Video not found or expired.')
+        throw engineError('ENGINE_UNAVAILABLE', 'Video storage is temporarily unavailable.')
+      }
+      if (res.status === 416) return res
+      if (res.status === 404) throw engineError('JOB_NOT_FOUND', 'Job not found or expired.')
+      return throwNonOk(res)
     },
     parse: async (res) => res,
   })
 }
 
+export const checkEngineAnalysisSource = async (
+  engineJobId: string,
+  requestId?: string | null,
+): Promise<boolean> =>
+  engineRequest<boolean>(`/jobs/${encodeURIComponent(engineJobId)}/source`, {
+    method: 'GET',
+    requestId,
+    timeoutMs: 10_000,
+    mapNotOk: async (res) => {
+      if (res.status === 409) return false
+      return throwNonOk(res)
+    },
+    parse: async (res) => {
+      const body = (await res.json()) as { available?: boolean }
+      return body.available === true
+    },
+  })
+
 export type AnalyzePayload = {
   engine_job_id: string
+  source_job_id?: string
   session_token: string | null
   player_index: number | null
   video_key: string | null
@@ -241,16 +294,38 @@ export const getEngineJobStatus = async (
   })
 }
 
+export const cancelEngineAnalysis = async (
+  engineJobId: string,
+  requestId?: string | null,
+): Promise<void> =>
+  engineRequest<void>(`/jobs/${encodeURIComponent(engineJobId)}/cancel?reserve_missing=true`, {
+    method: 'POST',
+    requestId,
+    timeoutMs: 10_000,
+    parse: async () => undefined,
+  })
+
+export const deleteEngineAnalysis = async (
+  engineJobId: string,
+  requestId?: string | null,
+): Promise<void> =>
+  engineRequest<void>(`/jobs/${encodeURIComponent(engineJobId)}?preserve_cancellation=true`, {
+    method: 'DELETE',
+    requestId,
+    timeoutMs: 20_000,
+    parse: async () => undefined,
+  })
+
+/** Stop engine work after the server has persisted terminal failure. */
 export const markEngineJobFailed = async (
   engineJobId: string,
-  message: string,
-  code: string,
-  retryable: boolean,
+  _message: string,
+  _code: string,
+  _retryable: boolean,
   requestId?: string | null,
 ): Promise<void> => {
-  await engineRequest<void>(`/fail/${engineJobId}`, {
+  await engineRequest<void>(`/jobs/${encodeURIComponent(engineJobId)}/cancel`, {
     method: 'POST',
-    body: { message, code, retryable },
     requestId,
     timeoutMs: 10_000,
     mapNotOk: async (res) => {

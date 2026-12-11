@@ -1,4 +1,8 @@
-import type { AnalysisSummaryFailure, AnalysisSummaryProvenance } from './analysisSummary'
+import type {
+  AnalysisSummaryFailure,
+  AnalysisSummaryProvenance,
+  AnalysisSummaryReadModel,
+} from './analysisSummary'
 
 function formatFailurePrefix(failure: AnalysisSummaryFailure): string {
   return [failure.code, failure.stage].filter(Boolean).join(' · ')
@@ -119,4 +123,62 @@ export function formatProvenanceShare(
   ]
     .filter(Boolean)
     .join(' · ')
+}
+
+function scoredAction(summary: AnalysisSummaryReadModel): string | null {
+  const events = summary.shotEvents.filter(
+    (event) => event.event_state === 'confirmed' && Number.isFinite(event.form_score),
+  )
+  const [first] = events
+  return first?.event_type && events.every((event) => event.event_type === first.event_type)
+    ? first.event_type
+    : null
+}
+
+/** A difference is descriptive only and requires like-for-like evidence. */
+export function scoreComparisonIssue(
+  a: AnalysisSummaryReadModel,
+  b: AnalysisSummaryReadModel,
+  aAthlete: string | null,
+  bAthlete: string | null,
+): string | null {
+  if (!aAthlete || aAthlete !== bAthlete) return 'Link both clips to the same roster athlete.'
+  if (!a.sport || a.sport !== b.sport) return 'Choose clips from the same sport.'
+  const action = scoredAction(a)
+  if (!action || action !== scoredAction(b)) return 'Choose clips with the same scored action.'
+  if (
+    !a.angle ||
+    a.angle !== b.angle ||
+    a.angleSource !== 'declared' ||
+    b.angleSource !== 'declared'
+  )
+    return 'Use the same declared camera view in both clips.'
+
+  const aPack = a.sportPackVersionRaw ?? a.provenance?.sportPackVersion
+  const bPack = b.sportPackVersionRaw ?? b.provenance?.sportPackVersion
+  if (
+    !aPack ||
+    aPack !== bPack ||
+    !a.composite?.method ||
+    a.composite.method !== b.composite?.method
+  ) {
+    return 'Re-run both clips with the same scoring configuration.'
+  }
+  const reviewMethod = a.eventDetection?.method
+  if (
+    !reviewMethod ||
+    reviewMethod !== b.eventDetection?.method ||
+    [a, b].some(
+      (summary) =>
+        summary.needsReview ||
+        summary.eventCounts.uncertain > 0 ||
+        summary.eventCounts.candidate > 0 ||
+        summary.formScore === null ||
+        summary.composite?.coverage == null ||
+        summary.composite.minimumCoverage == null ||
+        summary.composite.coverage < summary.composite.minimumCoverage,
+    )
+  )
+    return 'Both clips need complete review and sufficient measured coverage.'
+  return null
 }

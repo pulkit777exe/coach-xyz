@@ -203,8 +203,8 @@ describe('hardening scope regressions', () => {
         resolveCaller: async () => scopedCoach(),
         getUserAnalysisById: async () => analysis as never,
         getStudent: async () => ({ id: analysis.student_id, team_id: 'team-b' }) as never,
-        failEngineJobForServerJob: async () => undefined,
-        persistAnalysisStatus: async () => undefined,
+        cancelAnalysis: async () => 'engine-job-1',
+        deliverCancellation: async () => undefined,
       })
       const res = await app.handle(
         new Request(
@@ -224,7 +224,7 @@ describe('hardening scope regressions', () => {
         resolveCaller: async () => scopedCoach(),
         getUserAnalysisById: async () => analysis as never,
         getStudent: async () => ({ id: analysis.student_id, team_id: 'team-b' }) as never,
-        failEngineJobForServerJob: async () => undefined,
+        deliverCancellation: async () => undefined,
         deleteAnalysis: async () => {
           deleted = true
           return true
@@ -320,8 +320,8 @@ describe('hardening scope regressions', () => {
           getUserAnalysisById: async () =>
             (label === 'reanalyze' ? completeAnalysis : analysis) as never,
           getStudent: async () => ({ id: analysis.student_id, team_id: 'team-a' }) as never,
-          failEngineJobForServerJob: async () => undefined,
-          persistAnalysisStatus: async () => undefined,
+          cancelAnalysis: async () => 'engine-job-1',
+          deliverCancellation: async () => undefined,
           deleteAnalysis: async () => true,
           updateAnalysisDisplayName: async () => analysis as never,
           ...deps,
@@ -353,8 +353,8 @@ describe('hardening scope regressions', () => {
           getUserAnalysisById: async () =>
             (label === 'reanalyze' ? completeAnalysis : analysis) as never,
           getStudent: async () => ({ id: analysis.student_id, team_id: 'team-a' }) as never,
-          failEngineJobForServerJob: async () => undefined,
-          persistAnalysisStatus: async () => undefined,
+          cancelAnalysis: async () => 'engine-job-1',
+          deliverCancellation: async () => undefined,
           deleteAnalysis: async () => true,
           updateAnalysisDisplayName: async () => analysis as never,
         })
@@ -385,8 +385,8 @@ describe('hardening scope regressions', () => {
           getUserAnalysisById: async () =>
             (label === 'reanalyze' ? unlinkedComplete : unlinked) as never,
           getStudent: async () => null as never,
-          failEngineJobForServerJob: async () => undefined,
-          persistAnalysisStatus: async () => undefined,
+          cancelAnalysis: async () => 'engine-job-1',
+          deliverCancellation: async () => undefined,
           deleteAnalysis: async () => true,
           updateAnalysisDisplayName: async () => unlinked as never,
         })
@@ -426,7 +426,7 @@ describe('hardening scope regressions', () => {
         resolveCaller: async () => ownerCaller(),
         getUserAnalysisById: async () => unlinked as never,
         getStudent: async () => null as never,
-        failEngineJobForServerJob: async () => undefined,
+        deliverCancellation: async () => undefined,
         deleteAnalysis: async () => true,
       })
       const delRes = await deleteApp.handle(
@@ -494,8 +494,8 @@ describe('hardening scope regressions', () => {
           makeCaller({ verified: 'auth0|coach-1', role: 'head_coach', teamIds: ['team-a'] }),
         getUserAnalysisById: async () => analysis as never,
         getStudent: async () => ({ id: analysis.student_id, team_id: 'team-a' }) as never,
-        failEngineJobForServerJob: async () => undefined,
-        persistAnalysisStatus: async () => undefined,
+        cancelAnalysis: async () => 'engine-job-1',
+        deliverCancellation: async () => undefined,
       })
       const res = await app.handle(
         new Request(
@@ -516,7 +516,7 @@ describe('hardening scope regressions', () => {
           makeCaller({ verified: 'auth0|coach-1', role: 'head_coach', teamIds: ['team-a'] }),
         getUserAnalysisById: async () => analysis as never,
         getStudent: async () => ({ id: analysis.student_id, team_id: 'team-a' }) as never,
-        failEngineJobForServerJob: async () => undefined,
+        deliverCancellation: async () => undefined,
         deleteAnalysis: async () => true,
       })
       const res = await app.handle(

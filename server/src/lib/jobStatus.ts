@@ -109,6 +109,23 @@ export const resolveJobStatus = async (
   const access = checkAccess(request, serverJob)
   if (!access.ok) return { ok: false, status: access.status, body: access.body }
 
+  if (serverJob.cancellation_progress !== undefined) {
+    return {
+      ok: true,
+      status: 200,
+      body: statusResponse(serverJobId, {
+        state: 'failed',
+        stage: -1,
+        stage_name: 'Cancelled',
+        progress: serverJob.cancellation_progress,
+        complete: true,
+        error: 'Analysis cancelled.',
+        error_code: 'ANALYSIS_CANCELLED',
+        retryable: false,
+      }),
+    }
+  }
+
   // Read engine job status via HTTP (engine computes stage_name and video_ready)
   const result = await pollEngine(serverJob.engine_job_id, requestId(request))
 
@@ -126,8 +143,34 @@ export const resolveJobStatus = async (
     }
   }
 
-  // Handle truly not found — the job expired or was never created
+  if (result.status === 'not_found' && serverJob.engine_submission_pending) {
+    return { ok: true, status: 200, body: statusResponse(serverJobId, {}) }
+  }
+
   if (result.status === 'not_found') {
+    const persisted = await getPersisted(serverJobId)
+    if (persisted?.complete) {
+      // Engine artifacts can expire before Postgres history.
+      const failed = Boolean(persisted.error_code || persisted.error_message)
+      const maySee = await medical(persisted.auth0_id, access.callerSub)
+      return {
+        ok: true,
+        status: 200,
+        body: statusResponse(serverJobId, {
+          state: failed ? 'failed' : 'completed',
+          stage: persisted.stage ?? (failed ? -1 : 6),
+          stage_name: persisted.stage_name ?? (failed ? 'Failed' : 'Complete'),
+          progress: persisted.progress ?? 100,
+          complete: true,
+          summary: maySee ? persisted.summary_json : redact(persisted.summary_json),
+          video_ready: false,
+          error: persisted.error_message,
+          error_code: persisted.error_code,
+          retryable: false,
+        }),
+      }
+    }
+
     // Persist the failed status before returning so it shows in history
     await persist({
       serverJobId: serverJob.server_job_id,

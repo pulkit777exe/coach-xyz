@@ -49,15 +49,17 @@ async def analyze(request: Request):
     req = JobRequest(
         job_id=job_id,
         session_token=body.get("session_token"),
+        source_job_id=body.get("source_job_id"),
         video_key=body.get("video_key"),
         angle=body.get("requested_angle") or body.get("angle"),
         player_index=body.get("player_index"),
         sport=body.get("sport"),
         render=body.get("render", True),
     )
-    if jobs.get(job_id) is None:
-        jobs.create(job_id, build_params(req))
-    elif jobs.get(job_id)["state"] in ("failed", "cancelled"):
+    existing = jobs.get(job_id)
+    if existing is None:
+        jobs.create(job_id, lambda: build_params(req))
+    elif existing["state"] == "failed":
         jobs.retry(job_id)
     while True:
         job = jobs.require(job_id)

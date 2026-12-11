@@ -213,8 +213,8 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                 note: null,
               },
               {
-                label: 'Video',
-                value: data.analysis.video_ready ? 'Available' : 'Not available',
+                label: 'Link access',
+                value: 'Summary only',
                 note: null,
               },
             ].map((card) => (

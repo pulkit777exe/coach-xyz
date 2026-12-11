@@ -10,7 +10,7 @@ pipeline also accepts an internal-only `research` param (not exposed here).
 
 from pydantic import BaseModel, Field
 
-from . import sessions, sports
+from . import jobs, sessions, sports, storage
 from .errors import EngineError, invalid
 from .storage import RAW_KEY
 
@@ -20,6 +20,9 @@ class JobRequest(BaseModel):
         default=None, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$"
     )
     session_token: str | None = Field(default=None, max_length=80)
+    source_job_id: str | None = Field(
+        default=None, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$"
+    )
     video_key: str | None = None
     sha256: str | None = None
     angle: str | None = None
@@ -30,12 +33,33 @@ class JobRequest(BaseModel):
     meta: dict = Field(default_factory=dict)
 
 
+def reanalysis_source(job_id: str) -> dict:
+    job = jobs.get(job_id)
+    if job and job["state"] == "completed" and job["params"].get("video_key"):
+        return job["params"]
+    raise EngineError(
+        "SOURCE_VIDEO_UNAVAILABLE",
+        "The original clip is unavailable. Upload the video to start a new analysis.",
+        status=409,
+        retryable=False,
+    )
+
+
+def source_available(job_id: str) -> bool:
+    params = reanalysis_source(job_id)
+    return storage.backend().exists(params["video_key"])
+
+
 def build_params(req: JobRequest) -> dict:
     """Resolve a request into the immutable pipeline params the pipeline runs on.
 
     Returns only pipeline params (no job_id/callback_url). ``research`` is an
     internal pipeline param and is intentionally not part of the public request.
     """
+    if req.source_job_id:
+        original = reanalysis_source(req.source_job_id)
+        return {**original, "meta": req.meta, "render": req.render}
+
     requested_angle = sessions.angle_label(req.angle)
     sport = (req.sport or "").lower()
     allowed_sports = set(sports.KNOWN) | {"generic"}
@@ -51,6 +75,13 @@ def build_params(req: JobRequest) -> dict:
                 status=404,
             )
         angle, entry = found
+        if req.video_key is not None and req.video_key != entry["video_key"]:
+            raise EngineError(
+                "SESSION_EXPIRED",
+                "The selected clip changed. Scan the current clip before analyzing it.",
+                status=409,
+                retryable=False,
+            )
         player = None
         if req.player_index is not None:
             player = next(

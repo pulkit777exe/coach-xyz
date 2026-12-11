@@ -7,6 +7,7 @@ import {
   formatProvenanceDetail,
   formatProvenanceShare,
   formatProvenanceSummary,
+  scoreComparisonIssue,
 } from '../analysisSummaryCompat'
 
 describe('readAnalysisSummary', () => {
@@ -245,7 +246,9 @@ describe('readAnalysisSummary', () => {
   })
 
   it('accepts a carrier whose summary_json is a JSON string', () => {
-    const s = readAnalysisSummary({ summary_json: JSON.stringify({ form_score: 4, total_events: 2 }) })
+    const s = readAnalysisSummary({
+      summary_json: JSON.stringify({ form_score: 4, total_events: 2 }),
+    })
     expect(s.formScore).toBe(4)
     expect(s.eventCounts.confirmed).toBe(2)
   })
@@ -331,8 +334,8 @@ describe('readAnalysisSummary', () => {
     const proto = readAnalysisSummary({ movement_map: { ...map, camera_motion: '__proto__' } })
     expect(proto.movementMap?.cameraMotion).toBe('unknown')
     expect(
-      readAnalysisSummary({ movement_map: { ...map, camera_motion: 'constructor' } })
-        .movementMap?.cameraMotion,
+      readAnalysisSummary({ movement_map: { ...map, camera_motion: 'constructor' } }).movementMap
+        ?.cameraMotion,
     ).toBe('unknown')
     expect(
       readAnalysisSummary({ movement_map: { ...map, camera_motion: 'PANNING' } }).movementMap
@@ -426,5 +429,40 @@ describe('analysis summary contract fixture (v5)', () => {
     expect(summary.composite?.status).toBe('experimental_unvalidated')
     expect(summary.provenance?.engine).toBe('0.2.0')
     expect(summary.needsReview).toBe(false)
+  })
+})
+
+describe('score comparison', () => {
+  const comparable = readAnalysisSummary({
+    form_score: 7,
+    sport: 'basketball',
+    sport_pack_version: 1,
+    angle: 'side',
+    angle_source: 'declared',
+    shot_events: [{ event_state: 'confirmed', event_type: 'free_throw', form_score: 7 }],
+    event_detection: { method: 'motion_peak_plus_model_review', candidate: 0, uncertain: 0 },
+    composite: { coverage: 0.9, minimum_coverage: 0.65, method: 'weighted_ideal_ranges_v1' },
+  })
+
+  it('allows descriptive score differences for comparable evidence', () => {
+    expect(scoreComparisonIssue(comparable, comparable, 'athlete', 'athlete')).toBeNull()
+  })
+
+  it('withholds score differences across athletes, actions, views, packs and partial reviews', () => {
+    expect(scoreComparisonIssue(comparable, comparable, 'athlete', 'other')).toMatch(/same roster/)
+    const changedAction = {
+      ...comparable,
+      shotEvents: comparable.shotEvents.map((event) => ({ ...event, event_type: 'layup' })),
+    }
+    const differing = [
+      changedAction,
+      { ...comparable, angle: 'front' },
+      { ...comparable, angleSource: 'detected' },
+      { ...comparable, sportPackVersionRaw: 2 },
+      { ...comparable, needsReview: true },
+    ]
+    for (const other of differing) {
+      expect(scoreComparisonIssue(comparable, other, 'athlete', 'athlete')).toBeTruthy()
+    }
   })
 })

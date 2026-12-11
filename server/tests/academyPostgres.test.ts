@@ -1,0 +1,362 @@
+import { randomUUID } from 'node:crypto'
+
+import { beforeAll, describe, expect, test } from 'bun:test'
+
+import {
+  cancelAnalysis,
+  deleteAnalysis,
+  getAnalysisByServerJobId,
+  persistAnalysisStatus,
+} from '../src/lib/analyses'
+import {
+  claimDueJobs,
+  completeJob,
+  confirmEngineCancellation,
+  enqueueDurableJob,
+  failJob,
+  reclaimStuckJobs,
+  takePendingCancellations,
+} from '../src/lib/serverJobsStore'
+import { countTodayOrgAnalyses } from '../src/lib/analysisPolicy'
+import { SCHEMA_LEVELS } from '../src/lib/dbSchema'
+import { deleteReport, getReport } from '../src/lib/orgReports'
+import downloadRoute from '../src/routes/download'
+import { enqueueAnalysis } from '../src/lib/workerLifecycle'
+import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
+import { setAttendanceBatch } from '../src/lib/orgAttendance'
+import { inviteOrgMember, listMembershipsForUser, listOrgMembers } from '../src/lib/orgMembers'
+
+describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on Postgres', () => {
+  beforeAll(ensureInitialized, 30_000)
+
+  test('bootstraps an owner and resolves staff and player memberships from coach_users', async () => {
+    const suffix = randomUUID()
+    const orgId = `fixture|owner-${suffix}`
+    const staffId = `fixture|staff-${suffix}`
+    const playerId = `fixture|player-${suffix}`
+    const staffEmail = `staff-${suffix}@example.com`
+    const playerEmail = `player-${suffix}@example.com`
+
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`
+        insert into coach_users (auth0_id, email, name, email_verified)
+        values (${orgId}, ${`owner-${suffix}@example.com`}, 'Academy Owner', true),
+               (${staffId}, ${staffEmail}, 'Test Coach', true),
+               (${playerId}, ${playerEmail}, 'Test Player', true);
+      `
+    })
+
+    const initialMembers = await listOrgMembers(orgId)
+    expect(initialMembers).toMatchObject([{ member_auth0_id: orgId, role: 'owner' }])
+    expect(
+      await inviteOrgMember(orgId, orgId, { email: staffEmail, role: 'head_coach' }),
+    ).toMatchObject({ member_auth0_id: staffId, role: 'head_coach' })
+    expect(
+      await inviteOrgMember(orgId, orgId, { email: playerEmail, role: 'player' }),
+    ).toMatchObject({ member_auth0_id: playerId, role: 'player' })
+    expect(await listMembershipsForUser(staffId)).toContainEqual({
+      org_auth0_id: orgId,
+      role: 'head_coach',
+      display_name: 'Academy Owner',
+    })
+    expect(await listMembershipsForUser(playerId)).toContainEqual({
+      org_auth0_id: orgId,
+      role: 'player',
+      display_name: 'Academy Owner',
+    })
+  })
+
+  test('imports reports from the legacy table once without reviving deleted reports', async () => {
+    const orgId = `fixture|legacy-reports-${randomUUID()}`
+    const reportId = randomUUID()
+    const migration = SCHEMA_LEVELS.flat().find((sql) =>
+      sql.includes('coachxyz_copy_legacy_reports'),
+    )
+    if (!migration) throw new Error('Missing report migration')
+    let fixtureCreated = false
+
+    try {
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`create table reports (like coach_reports including all);`
+        fixtureCreated = true
+        await db`alter table reports add foreign key (student_id) references students(id);`
+        await db`
+          insert into reports (id, auth0_id, title)
+          values (${reportId}, ${orgId}, 'Existing coaching report');
+        `
+        await db.unsafe(migration)
+      })
+      expect(await getReport(orgId, reportId)).toMatchObject({
+        title: 'Existing coaching report',
+        content_json: {},
+      })
+      expect(await deleteReport(orgId, reportId)).toBe(true)
+      await withHistoryStoreOrThrow(async (db) => {
+        await db.unsafe(migration)
+      })
+      expect(await getReport(orgId, reportId)).toBeNull()
+    } finally {
+      if (fixtureCreated) {
+        await withHistoryStoreOrThrow(async (db) => {
+          await db`drop table reports;`
+        })
+      }
+    }
+  })
+
+  test('rolls back an earlier attendance row when a later row fails and accepts a retry', async () => {
+    const orgId = `fixture|attendance-${randomUUID()}`
+    const studentId = await withHistoryStoreOrThrow(async (db) => {
+      const [student] = await db<{ id: string }[]>`
+        insert into students (auth0_id, full_name)
+        values (${orgId}, 'Test Athlete')
+        returning id;
+      `
+      if (!student) throw new Error('Failed to create attendance fixture')
+      return student.id
+    })
+    const entry = { studentId, sessionDate: '2026-12-10', status: 'present' } as const
+
+    await expect(
+      setAttendanceBatch(orgId, [entry, { ...entry, studentId: randomUUID() }]),
+    ).rejects.toThrow()
+
+    const persisted = await withHistoryStoreOrThrow(
+      (db) => db`select id from attendance where auth0_id = ${orgId};`,
+    )
+    expect(persisted).toHaveLength(0)
+    expect(await setAttendanceBatch(orgId, [entry])).toMatchObject([
+      { student_id: studentId, status: 'present' },
+    ])
+  })
+  test('rolls back the analysis registry if the queue insert fails', async () => {
+    const jobId = randomUUID()
+    const engineId = randomUUID()
+    const job = {
+      server_job_id: jobId,
+      engine_job_id: engineId,
+      session_token: null,
+      player_index: null,
+      video_key: null,
+      priority: 2 ** 40,
+    }
+    const record = {
+      serverJobId: jobId,
+      engineJobId: engineId,
+      sessionToken: null,
+      playerIndex: null,
+      model: 'fixture',
+      clientIp: null,
+      userAgent: null,
+    }
+    await expect(enqueueAnalysis(job, record)).rejects.toThrow()
+    expect(await getAnalysisByServerJobId(jobId)).toBeNull()
+  })
+
+  test('cancels queued and claimed jobs and rejects late worker transitions', async () => {
+    const orgId = `fixture|cancellation-${randomUUID()}`
+    const queuedId = randomUUID()
+    const claimedId = randomUUID()
+    const engineId = randomUUID()
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`
+        insert into analysis_history (auth0_id, server_job_id, engine_job_id, model)
+        values (${orgId}, ${queuedId}, ${engineId}, 'fixture'),
+               (${orgId}, ${claimedId}, ${engineId}, 'fixture');
+      `
+    })
+    await enqueueDurableJob('analysis', claimedId, { engine_job_id: engineId })
+    expect((await claimDueJobs('analysis', 10)).some(({ key }) => key === claimedId)).toBe(true)
+    await enqueueDurableJob('analysis', queuedId, { engine_job_id: engineId })
+
+    expect(await cancelAnalysis(orgId, queuedId)).toBe(engineId)
+    expect(await cancelAnalysis(orgId, claimedId)).toBe(engineId)
+    expect(await cancelAnalysis(orgId, claimedId)).toBeNull()
+    await enqueueDurableJob('analysis', queuedId, { engine_job_id: engineId })
+    expect(await claimDueJobs('analysis', 10)).toHaveLength(0)
+    expect(await completeJob('analysis', claimedId)).toBe(false)
+    expect(await failJob('analysis', claimedId, { message: 'late failure' })).toBe('lease_lost')
+
+    await persistAnalysisStatus({
+      serverJobId: claimedId,
+      engineJobId: engineId,
+      sessionToken: null,
+      playerIndex: null,
+      model: 'fixture',
+      status: {
+        stage: 6,
+        stage_name: 'Complete',
+        progress: 100,
+        complete: true,
+        video_ready: true,
+        summary: null,
+        error: null,
+        error_code: null,
+        retryable: false,
+      },
+    })
+    expect(await getAnalysisByServerJobId(claimedId)).toMatchObject({
+      error_code: 'ANALYSIS_CANCELLED',
+      video_ready: false,
+    })
+  })
+  test('rejects stale worker updates after the queue reclaims a job', async () => {
+    const key = randomUUID()
+    await enqueueDurableJob('ai_report', key, { fixture: 'report' })
+    const [oldClaim] = await claimDueJobs('ai_report', 1)
+    expect(oldClaim?.key).toBe(key)
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`update server_jobs set started_at = now() - interval '1 hour' where key = ${key};`
+    })
+    await reclaimStuckJobs('ai_report', 60_000)
+    await enqueueDurableJob('ai_report', key, { unexpected: true })
+    const [newClaim] = await claimDueJobs('ai_report', 1)
+    expect(newClaim?.key).toBe(key)
+    expect(newClaim.payload).toEqual({ fixture: 'report' })
+    expect(newClaim.attempts).toBe(oldClaim.attempts + 1)
+    expect(await failJob('ai_report', key, { message: 'late', attempt: oldClaim.attempts })).toBe(
+      'lease_lost',
+    )
+    expect(await completeJob('ai_report', key, oldClaim.attempts)).toBe(false)
+    expect(await completeJob('ai_report', key, newClaim.attempts)).toBe(true)
+  })
+
+  test('deleting an analysis revokes history and leaves durable artifact cleanup', async () => {
+    const orgId = `fixture|deletion-${randomUUID()}`
+    const jobId = randomUUID()
+    const engineId = randomUUID()
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`
+        insert into analysis_history (auth0_id, server_job_id, engine_job_id, model)
+        values (${orgId}, ${jobId}, ${engineId}, 'fixture');
+      `
+    })
+
+    await cancelAnalysis(orgId, jobId)
+    expect(await deleteAnalysis(orgId, jobId)).toBe(true)
+    await confirmEngineCancellation(jobId, false)
+    expect(await getAnalysisByServerJobId(jobId)).toBeNull()
+    expect(await takePendingCancellations()).toContainEqual({
+      key: jobId,
+      engine_job_id: engineId,
+      remove_artifacts: true,
+    })
+    await persistAnalysisStatus(
+      {
+        serverJobId: jobId,
+        engineJobId: engineId,
+        sessionToken: null,
+        playerIndex: null,
+        model: 'fixture',
+        status: {
+          stage: 6,
+          stage_name: 'Complete',
+          progress: 100,
+          complete: true,
+          video_ready: true,
+          summary: null,
+          error: null,
+          error_code: null,
+          retryable: false,
+        },
+      },
+      true,
+    )
+    expect(await getAnalysisByServerJobId(jobId)).toBeNull()
+  })
+  test('serves private partial media responses with the correct status and byte headers', async () => {
+    const jobId = randomUUID()
+    const engineId = randomUUID()
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`
+        insert into analysis_history (server_job_id, engine_job_id, model)
+        values (${jobId}, ${engineId}, 'fixture');
+      `
+    })
+    const fixture = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 18001,
+      fetch(request) {
+        const url = new URL(request.url)
+        const range = request.headers.get('range')
+        if (url.pathname === `/download/${engineId}`) {
+          return Response.redirect(new URL('/signed-object', url), 302)
+        }
+        if (url.pathname !== '/signed-object') return new Response(null, { status: 404 })
+        if (request.headers.has('x-request-id')) return new Response(null, { status: 403 })
+        if (range === 'bytes=3-5') {
+          return new Response('345', {
+            status: 206,
+            headers: { 'content-range': 'bytes 3-5/10', 'content-length': '3' },
+          })
+        }
+        return new Response(null, {
+          status: 416,
+          headers: { 'content-range': 'bytes */10' },
+        })
+      },
+    })
+    try {
+      const url = `http://localhost/api/download/${jobId}`
+      const partial = await downloadRoute.handle(
+        new Request(url, { headers: { Range: 'bytes=3-5' } }),
+      )
+      expect(partial.status).toBe(206)
+      expect(partial.headers.get('content-range')).toBe('bytes 3-5/10')
+      expect(partial.headers.get('content-length')).toBe('3')
+      expect(partial.headers.get('cache-control')).toBe('private, no-store')
+      expect(await partial.text()).toBe('345')
+
+      const unsatisfiable = await downloadRoute.handle(
+        new Request(url, { headers: { Range: 'bytes=20-' } }),
+      )
+      expect(unsatisfiable.status).toBe(416)
+      expect(unsatisfiable.headers.get('content-range')).toBe('bytes */10')
+    } finally {
+      fixture.stop(true)
+    }
+  })
+
+  test('serializes daily quota reservations and keeps them after an analysis is deleted', async () => {
+    const orgId = `fixture|quota-${randomUUID()}`
+    const previousLimit = process.env.ORG_DAILY_ANALYSIS_LIMIT
+    process.env.ORG_DAILY_ANALYSIS_LIMIT = '1'
+    try {
+      const entries = [randomUUID(), randomUUID()]
+      const results = await Promise.allSettled(
+        entries.map((id) =>
+          enqueueAnalysis(
+            {
+              server_job_id: id,
+              engine_job_id: id,
+              session_token: null,
+              player_index: null,
+              video_key: null,
+            },
+            {
+              serverJobId: id,
+              engineJobId: id,
+              sessionToken: null,
+              playerIndex: null,
+              model: 'fixture',
+              auth0Id: orgId,
+              clientIp: null,
+              userAgent: null,
+            },
+            orgId,
+          ),
+        ),
+      )
+      expect(results.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1)
+      expect(results.find((outcome) => outcome.status === 'rejected')).toMatchObject({
+        reason: { reason: 'quota' },
+      })
+      const admitted = entries[results.findIndex((outcome) => outcome.status === 'fulfilled')]
+      expect(await deleteAnalysis(orgId, admitted)).toBe(true)
+      expect(await countTodayOrgAnalyses(orgId)).toBe(1)
+    } finally {
+      if (previousLimit === undefined) delete process.env.ORG_DAILY_ANALYSIS_LIMIT
+      else process.env.ORG_DAILY_ANALYSIS_LIMIT = previousLimit
+    }
+  })
+})

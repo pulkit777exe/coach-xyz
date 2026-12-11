@@ -17,7 +17,7 @@ rule 1 — raw hex literals in className / inline style
 rule 2 — dark: colour pairs, first-party (classified)
   A literal hue over token (remitted to darkVariantTokens): 4
   C token → token / transparent: 2
-  D same token, alpha shifted: 9
+  D same token, alpha shifted: 8
   S sanctioned non-colour (none): 7
   violations: 0
   vendored (path-exempt, rule 2): 8 pairs

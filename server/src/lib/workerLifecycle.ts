@@ -17,10 +17,17 @@ import {
   persistAiReportRecord,
   updateAiReportJob,
 } from './aiReportData'
-import { persistAnalysisStatus } from './analyses'
-import { analyzeVideo, getEngineJobStatus, markEngineJobFailed } from './engine'
-import { shutdownHistoryStore } from './historyStore'
-import { getJob, saveJob } from './jobs'
+import { reserveAnalysisAdmission } from './analysisPolicy'
+import { persistAnalysisStart, persistAnalysisStatus } from './analyses'
+import {
+  analyzeVideo,
+  cancelEngineAnalysis,
+  deleteEngineAnalysis,
+  getEngineJobStatus,
+  markEngineJobFailed,
+} from './engine'
+import { historyStoreEnabled, shutdownHistoryStore, withTransaction } from './historyStore'
+import { getJob } from './jobs'
 import { logEvent } from './log'
 import { notifyAnalysisOutcome } from './notificationsEvents'
 import {
@@ -42,6 +49,7 @@ import {
 import {
   claimDueJobs,
   completeJob,
+  confirmEngineCancellation,
   enqueueDurableJob,
   failJob,
   failStuckJobs,
@@ -49,6 +57,7 @@ import {
   queueCounts,
   reclaimStuckJobs,
   retryDelayMs,
+  takePendingCancellations,
 } from './serverJobsStore'
 import { isDbBackingOff } from './historyStore'
 import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
@@ -65,31 +74,41 @@ let drainTimer: ReturnType<typeof setInterval> | null = null
 let shuttingDown = false
 let analysisInFlight = 0
 let reportInFlight = 0
+let isDraining = false
+let nextCancellationSweepAt = 0
+let lastQueuePollAt = 0
+
+export const hasRecentQueuePoll = (): boolean =>
+  lastQueuePollAt > 0 && Date.now() - lastQueuePollAt < Math.max(15_000, ANALYSIS_POLL_MS * 5)
 
 // ── Enqueue paths ────────────────────────────────────────────────────────────
 
-/** Shared enqueue path for analyze-video and me/analyze-video. */
-export async function enqueueAnalysis(job: AnalysisPayload): Promise<void> {
-  // The analysis row is already written by admission (persistAnalysisStart);
-  // this upsert is the safety net for enqueue paths that bypass admission.
-  await saveJob({
-    server_job_id: job.server_job_id,
-    engine_job_id: job.engine_job_id,
-    session_token: job.session_token,
-    player_index: job.player_index,
-    model: DEFAULT_MODEL,
-    created_at: Date.now(),
-    owner_ids: job.owner_ids ?? [],
+/** Store the analysis registry entry and queue job in one transaction. */
+export async function enqueueAnalysis(
+  job: AnalysisPayload,
+  record: Parameters<typeof persistAnalysisStart>[0],
+  orgAuth0Id?: string | null,
+): Promise<void> {
+  if (!historyStoreEnabled()) throw new Error('QUEUE_UNAVAILABLE')
+  await withTransaction(async (tx) => {
+    if (orgAuth0Id) {
+      const reserved = await reserveAnalysisAdmission(
+        tx,
+        orgAuth0Id,
+        record.serverJobId,
+        record.reanalyzedFromJobId ?? null,
+      )
+      if (!reserved) return
+    }
+    await persistAnalysisStart(record, tx)
+    await enqueueDurableJob(
+      'analysis',
+      job.server_job_id,
+      { ...job },
+      { priority: job.priority ?? JOB_PRIORITY, maxAttempts: 3 },
+      tx,
+    )
   })
-  await enqueueDurableJob(
-    'analysis',
-    job.server_job_id,
-    { ...job },
-    {
-      priority: job.priority ?? JOB_PRIORITY,
-      maxAttempts: 3,
-    },
-  )
 }
 
 /** Create a queued report job record and enqueue the durable job. */
@@ -98,13 +117,17 @@ export const enqueueAiReport = async (
 ): Promise<string | null> => {
   const reportJobId = randomUUID()
   try {
-    await initAiReportJob({ report_job_id: reportJobId, auth0_id: payload.auth0_id })
-    await enqueueDurableJob(
-      'ai_report',
-      reportJobId,
-      { ...payload, report_job_id: reportJobId },
-      { maxAttempts: 3 },
-    )
+    if (!historyStoreEnabled()) return null
+    await withTransaction(async (tx) => {
+      await initAiReportJob({ report_job_id: reportJobId, auth0_id: payload.auth0_id }, tx)
+      await enqueueDurableJob(
+        'ai_report',
+        reportJobId,
+        { ...payload, report_job_id: reportJobId },
+        { maxAttempts: 3 },
+        tx,
+      )
+    })
     return reportJobId
   } catch (error) {
     if (error instanceof Error && error.message === 'QUEUE_UNAVAILABLE') return null
@@ -143,7 +166,10 @@ const notifyFailure = async (
     { markEngineJobFailed, getJob, persistAnalysisStatus },
     DEFAULT_MODEL,
   )
-  await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'failed')
+  const analysis = await getJob(payload.server_job_id)
+  if (analysis?.cancellation_progress === undefined) {
+    await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'failed')
+  }
 }
 
 async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
@@ -151,16 +177,20 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
   try {
     await runAnalysisProcessor(
       payload,
-      async () => 'processing',
+      async () => {
+        const analysis = await getJob(payload.server_job_id)
+        return analysis?.cancellation_progress !== undefined ? 'cancelled' : 'processing'
+      },
       {
         analyzeVideo,
         getEngineJobStatus,
         getJob,
-        persistAnalysisStatus,
+        persistAnalysisStatus: (record, required) =>
+          persistAnalysisStatus(record, required, job.attempts),
       },
       DEFAULT_MODEL,
     )
-    await completeJob('analysis', job.key)
+    if (!(await completeJob('analysis', job.key, job.attempts))) return
     await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
   } catch (error) {
     const mapped = classifyProcessorError(error)
@@ -168,6 +198,7 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
     const status = await failJob('analysis', job.key, {
       message: `${mapped.code}: ${mapped.message}`,
       permanent,
+      attempt: job.attempts,
     })
     if (status === 'failed') {
       // Preserve the UnrecoverableError marker for permanent failures so the
@@ -180,9 +211,10 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
       logEvent('error', 'analysis_job_failed', {
         engine_job_id: payload.engine_job_id,
         code: mapped.code,
+        message: mapped.message,
         server_job_id: payload.server_job_id,
       })
-    } else {
+    } else if (status === 'queued') {
       logEvent('warn', 'analysis_job_retry_scheduled', {
         engine_job_id: payload.engine_job_id,
         attempt: job.attempts,
@@ -201,13 +233,14 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
       updateAiReportJob,
       persistAiReportRecord,
     })
-    await completeJob('ai_report', job.key)
+    await completeJob('ai_report', job.key, job.attempts)
   } catch (error) {
     const mapped = classifyProcessorError(error, 'Unknown AI report error.')
     const permanent = error instanceof UnrecoverableError || !mapped.retryable
     const status = await failJob('ai_report', job.key, {
       message: `${mapped.code}: ${mapped.message}`,
       permanent,
+      attempt: job.attempts,
     })
     if (status === 'failed') {
       await handleReportFailure(
@@ -227,8 +260,42 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
   }
 }
 
+export async function deliverAnalysisCancellation(
+  key: string,
+  engineJobId: string,
+  removeArtifacts = false,
+): Promise<void> {
+  try {
+    await cancelEngineAnalysis(engineJobId, key)
+    if (removeArtifacts) await deleteEngineAnalysis(engineJobId, key)
+    await confirmEngineCancellation(key, removeArtifacts)
+  } catch (error) {
+    logEvent('warn', 'analysis_cancellation_pending', {
+      server_job_id: key,
+      error: error instanceof Error ? error.message : 'Engine cancellation failed',
+    })
+  }
+}
+
 async function drain(): Promise<void> {
-  if (shuttingDown || isDbBackingOff()) return
+  if (shuttingDown || isDbBackingOff() || isDraining) return
+  isDraining = true
+  try {
+    if (Date.now() >= nextCancellationSweepAt) {
+      nextCancellationSweepAt = Date.now() + 15_000
+      const pending = await takePendingCancellations()
+      for (const { key, engine_job_id, remove_artifacts } of pending) {
+        void deliverAnalysisCancellation(key, engine_job_id, remove_artifacts)
+      }
+    }
+    await drainAvailableJobs()
+    lastQueuePollAt = Date.now()
+  } finally {
+    isDraining = false
+  }
+}
+
+async function drainAvailableJobs(): Promise<void> {
   const analysisCapacity = Math.max(0, getAnalysisWorkerConcurrency() - analysisInFlight)
   const reportCapacity = Math.max(0, getReportWorkerConcurrency() - reportInFlight)
   const analysisBatch = Math.max(0, Math.min(ANALYSIS_DRAIN_BATCH, analysisCapacity))
@@ -356,7 +423,11 @@ const doBootReal = async () => {
   )
   registerSignalHandlers()
   // Drain immediately so work enqueued before boot does not wait for the first tick.
-  void drain()
+  void drain().catch((error) => {
+    logEvent('error', 'queue_drain_error', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+  })
 }
 
 export const bootWorkers = createIdempotentBoot(async () => {
