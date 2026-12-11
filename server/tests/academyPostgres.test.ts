@@ -16,6 +16,7 @@ import {
   failJob,
   takePendingCancellations,
 } from '../src/lib/serverJobsStore'
+import downloadRoute from '../src/routes/download'
 import { enqueueAnalysis } from '../src/lib/workerLifecycle'
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
 import { setAttendanceBatch } from '../src/lib/orgAttendance'
@@ -194,5 +195,57 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       },
     }, true)
     expect(await getAnalysisByServerJobId(jobId)).toBeNull()
+  })
+  test('serves private partial media responses with the correct status and byte headers', async () => {
+    const jobId = randomUUID()
+    const engineId = randomUUID()
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`
+        insert into analysis_history (server_job_id, engine_job_id, model)
+        values (${jobId}, ${engineId}, 'fixture');
+      `
+    })
+    const fixture = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 18001,
+      fetch(request) {
+        const url = new URL(request.url)
+        const range = request.headers.get('range')
+        if (url.pathname === `/download/${engineId}`) {
+          return Response.redirect(new URL('/signed-object', url), 302)
+        }
+        if (url.pathname !== '/signed-object') return new Response(null, { status: 404 })
+        if (request.headers.has('x-request-id')) return new Response(null, { status: 403 })
+        if (range === 'bytes=3-5') {
+          return new Response('345', {
+            status: 206,
+            headers: { 'content-range': 'bytes 3-5/10', 'content-length': '3' },
+          })
+        }
+        return new Response(null, {
+          status: 416,
+          headers: { 'content-range': 'bytes */10' },
+        })
+      },
+    })
+    try {
+      const url = `http://localhost/api/download/${jobId}`
+      const partial = await downloadRoute.handle(
+        new Request(url, { headers: { Range: 'bytes=3-5' } }),
+      )
+      expect(partial.status).toBe(206)
+      expect(partial.headers.get('content-range')).toBe('bytes 3-5/10')
+      expect(partial.headers.get('content-length')).toBe('3')
+      expect(partial.headers.get('cache-control')).toBe('private, no-store')
+      expect(await partial.text()).toBe('345')
+
+      const unsatisfiable = await downloadRoute.handle(
+        new Request(url, { headers: { Range: 'bytes=20-' } }),
+      )
+      expect(unsatisfiable.status).toBe(416)
+      expect(unsatisfiable.headers.get('content-range')).toBe('bytes */10')
+    } finally {
+      fixture.stop(true)
+    }
   })
 })

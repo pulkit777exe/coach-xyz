@@ -106,10 +106,11 @@ jobs:
       - name: Install dependencies
         working-directory: server
         run: bun install --frozen-lockfile
-      - name: Verify membership and attendance on a fresh database
+      - name: Verify academy workflows on a fresh database
         working-directory: server
         env:
           RUN_ACADEMY_DB_TESTS: "1"
+          ENGINE_URL: http://127.0.0.1:18001
           DATABASE_URL: postgres://coachxyz:coachxyz_test@127.0.0.1:5432/coachxyz_test
         run: bun test tests/academyPostgres.test.ts
 
