@@ -7,6 +7,8 @@ import ClipsSection from '@/components/ClipsSection'
 import FindingsTimeline from '@/components/FindingsTimeline'
 import { VideoPlayer, type VideoPlayerHandle } from '@/components/VideoPlayer'
 import { reviewFinding } from '@/lib/library'
+import { getEventDetectionCounts } from '@/lib/analysisDisplay'
+import { summaryNumber } from '@/lib/analysis'
 import type { JobStatus } from '@/types'
 
 interface ChatLayoutProps {
@@ -74,8 +76,8 @@ export default function ChatLayout({
                     Experimental score
                   </span>
                   <span className="font-semibold text-[20px] leading-none tabular-nums text-foreground">
-                    {typeof jobStatus.summary.form_score === 'number'
-                      ? `${jobStatus.summary.form_score}/10`
+                    {summaryNumber(jobStatus.summary, 'form_score') !== null
+                      ? `${summaryNumber(jobStatus.summary, 'form_score')}/10`
                       : '—'}
                   </span>
                 </div>
@@ -85,9 +87,7 @@ export default function ChatLayout({
                     Confirmed events
                   </span>
                   <span className="font-semibold text-[20px] leading-none tabular-nums text-foreground">
-                    {jobStatus.summary.event_detection?.confirmed ??
-                      jobStatus.summary.total_events ??
-                      '—'}
+                    {getEventDetectionCounts({ summary_json: jobStatus.summary }).confirmed ?? '—'}
                   </span>
                 </div>
                 <div className="h-4 w-px bg-border" />

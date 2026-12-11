@@ -4,18 +4,11 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { getDashboardAnalyses, renameAnalysis } from '@/lib/library'
+import { readAnalysisListEntries, type AnalysisListEntry } from '@/lib/analysisSummaryList'
 import { Button } from '@/components/9ui/ui/button'
 import { Input } from '@/components/9ui/ui/input'
 
-type AnalysisListItem = {
-  server_job_id: string
-  display_name?: string | null
-  file_name?: string | null
-  requested_at?: string | null
-  complete?: boolean | null
-  stage_name?: string | null
-  sport?: string | null
-}
+type AnalysisListItem = AnalysisListEntry
 
 export default function ConversationHistorySidebar({
   auth0Id,
@@ -55,26 +48,7 @@ export default function ConversationHistorySidebar({
           ...(filter !== 'all' ? { status: filter } : {}),
         })
         if (requestIdRef.current !== id) return
-        const next = (res.analyses ?? [])
-          .map((a) => {
-            const rec = a as unknown as Record<string, unknown>
-            const summary = rec.summary_json as Record<string, unknown> | null | undefined
-            return {
-              server_job_id: String(rec.server_job_id ?? ''),
-              display_name: typeof rec.display_name === 'string' ? rec.display_name : null,
-              file_name: typeof rec.file_name === 'string' ? rec.file_name : null,
-              requested_at: typeof rec.requested_at === 'string' ? rec.requested_at : null,
-              complete: Boolean(rec.complete),
-              stage_name: typeof rec.stage_name === 'string' ? rec.stage_name : null,
-              sport:
-                typeof summary?.sport === 'string'
-                  ? summary.sport
-                  : typeof rec.sport === 'string'
-                    ? rec.sport
-                    : null,
-            } as AnalysisListItem
-          })
-          .filter((a) => a.server_job_id)
+        const next = readAnalysisListEntries(res.analyses ?? [])
         setItems(next)
         setTotal(typeof res.total === 'number' ? res.total : null)
       } catch (e) {
@@ -126,26 +100,7 @@ export default function ConversationHistorySidebar({
         ...(filter !== 'all' ? { status: filter } : {}),
       })
       if (requestIdRef.current !== id) return
-      const next = (res.analyses ?? [])
-        .map((a) => {
-          const rec = a as unknown as Record<string, unknown>
-          const summary = rec.summary_json as Record<string, unknown> | null | undefined
-          return {
-            server_job_id: String(rec.server_job_id ?? ''),
-            display_name: typeof rec.display_name === 'string' ? rec.display_name : null,
-            file_name: typeof rec.file_name === 'string' ? rec.file_name : null,
-            requested_at: typeof rec.requested_at === 'string' ? rec.requested_at : null,
-            complete: Boolean(rec.complete),
-            stage_name: typeof rec.stage_name === 'string' ? rec.stage_name : null,
-            sport:
-              typeof summary?.sport === 'string'
-                ? summary.sport
-                : typeof rec.sport === 'string'
-                  ? rec.sport
-                  : null,
-          } as AnalysisListItem
-        })
-        .filter((a) => a.server_job_id)
+      const next = readAnalysisListEntries(res.analyses ?? [])
       setItems((prev) => {
         const seen = new Set(prev.map((p) => p.server_job_id))
         return [...prev, ...next.filter((n) => !seen.has(n.server_job_id))]

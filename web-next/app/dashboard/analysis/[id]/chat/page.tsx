@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
+import { readAnalysisListEntries } from '@/lib/analysisSummaryList'
 import { getDashboardAnalyses, getDashboardAnalysisDetail, getOrgContext } from '@/lib/serverData'
 import { getSession } from '@/lib/session'
 import { unstable_noStore as noStore } from 'next/cache'
@@ -31,27 +32,7 @@ export default async function ChatPage({
     notFound()
   }
 
-  const recent = (analyses.analyses ?? [])
-    .slice(0, 30)
-    .map((a) => {
-      const rec = a as Record<string, unknown>
-      const summary = rec.summary_json as Record<string, unknown> | null | undefined
-      return {
-        server_job_id: String(rec.server_job_id ?? ''),
-        display_name: typeof rec.display_name === 'string' ? rec.display_name : null,
-        file_name: typeof rec.file_name === 'string' ? rec.file_name : null,
-        requested_at: typeof rec.requested_at === 'string' ? rec.requested_at : null,
-        complete: Boolean(rec.complete),
-        stage_name: typeof rec.stage_name === 'string' ? rec.stage_name : null,
-        sport:
-          typeof summary?.sport === 'string'
-            ? summary.sport
-            : typeof rec.sport === 'string'
-              ? rec.sport
-              : null,
-      }
-    })
-    .filter((a) => a.server_job_id)
+  const recent = readAnalysisListEntries((analyses.analyses ?? []).slice(0, 30))
 
   return (
     <div className="mx-auto max-w-[1400px] px-4 py-6">

@@ -16,6 +16,7 @@ import {
 } from '@/lib/useChatThread'
 import { Button } from '@/components/9ui/ui/button'
 import { readAnalysisSummary } from '@/lib/analysisSummary'
+import { readSummaryRecord } from '@/lib/analysis'
 
 export default function HistoryChat({
   auth0Id,
@@ -37,9 +38,7 @@ export default function HistoryChat({
   const actualSummary =
     summary !== undefined
       ? summary
-      : initialAnalysis?.summary_json && typeof initialAnalysis.summary_json === 'object'
-        ? (initialAnalysis.summary_json as Record<string, unknown>)
-        : null
+      : readSummaryRecord(initialAnalysis?.summary_json)
 
   return (
     <HistoryChatPanel

@@ -1,19 +1,19 @@
 web-next source reachability from tests
 ========================================================================
-source files                     253
-test files                       97
+source files                     254
+test files                       99
 
-statically imported by a test     190
+statically imported by a test     191
 loaded only by a generic sweep    3    (readdirSync enumeration, no import edge)
 touched by nothing at all         60
-  static import edge              75.1% of files
-  any loader at all (edge+sweep)  76.3% of files
+  static import edge              75.2% of files
+  any loader at all (edge+sweep)  76.4% of files
 
-lines in source                  38994
-lines in untouched files         4699  (12.1%)
+lines in source                  38970
+lines in untouched files         4680  (12.0%)
 
 touched by nothing, by top-level directory
-  app            54 files    4615 lines
+  app            54 files    4596 lines
   lib             6 files      84 lines
 
 components with NO test written for them (sweep-rendered only)
@@ -37,10 +37,10 @@ the 25 largest untouched files
     131  app/dashboard/layout.tsx
     130  app/features/page.tsx
     103  app/contact/page.tsx
-     85  app/dashboard/analysis/[id]/chat/page.tsx
      83  app/dashboard/students/[id]/page.tsx
      75  app/login/page.tsx
      73  app/layout.tsx
+     66  app/dashboard/analysis/[id]/chat/page.tsx
      65  app/dashboard/attendance/page.tsx
      65  app/signup/page.tsx
      63  app/pricing/page.tsx
