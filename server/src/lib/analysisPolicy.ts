@@ -1,3 +1,5 @@
+import { stopAnalysisJob } from './serverJobsStore'
+import { removeAnalysisDerivedRows } from './analysisAggregate'
 // ── Analysis policy (quotas, tiers, usage, retention) ────────────────────────
 // Pure policy + ledger reads/writes for analysis admission and retention:
 // daily org caps, tier lookup, usage ledger, retention window + pruning.
@@ -192,17 +194,17 @@ export const pruneRetention = async (): Promise<number> => {
   return (
     (await withHistoryStore(async (db) =>
       db.begin(async (tx) => {
-        const stale = await tx<{ server_job_id: string }[]>`
-      select server_job_id from analysis_history
-      where requested_at < now() - (${days} || ' days')::interval;
+        const stale = await tx<{ server_job_id: string; engine_job_id: string }[]>`
+      select server_job_id, engine_job_id from analysis_history
+      where requested_at < now() - (${days} || ' days')::interval
+      for update skip locked;
     `
         if (!stale?.length) return 0
         const ids = stale.map((r) => r.server_job_id)
-        await tx`delete from findings where server_job_id = any(${ids});`
-        await tx`delete from clips where server_job_id = any(${ids});`
-        await tx`delete from player_events where server_job_id = any(${ids});`
-        await tx`delete from chat_messages where server_job_id = any(${ids});`
-        await tx`delete from analysis_stages where server_job_id = any(${ids});`
+        for (const row of stale) {
+          await stopAnalysisJob(tx as unknown as SQL, row.server_job_id, row.engine_job_id, true)
+        }
+        await removeAnalysisDerivedRows(tx as unknown as SQL, ids)
         await tx`delete from analysis_history where server_job_id = any(${ids});`
         return ids.length
       }),

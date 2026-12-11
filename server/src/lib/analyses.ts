@@ -1,3 +1,4 @@
+import { removeAnalysisDerivedRows } from './analysisAggregate'
 import type { SQL } from 'bun'
 
 import type { Player } from '../types'
@@ -402,11 +403,7 @@ export const deleteAnalysis = async (auth0Id: string, serverJobId: string): Prom
     `
     if (!owned) return false
     await stopAnalysisJob(tx, serverJobId, owned.engine_job_id, true)
-    await tx`delete from findings where server_job_id = ${serverJobId};`
-    await tx`delete from clips where server_job_id = ${serverJobId};`
-    await tx`delete from player_events where server_job_id = ${serverJobId};`
-    await tx`delete from chat_messages where server_job_id = ${serverJobId};`
-    await tx`delete from analysis_stages where server_job_id = ${serverJobId};`
+    await removeAnalysisDerivedRows(tx, [serverJobId])
     await tx`delete from analysis_history where server_job_id = ${serverJobId};`
     return true
   })
