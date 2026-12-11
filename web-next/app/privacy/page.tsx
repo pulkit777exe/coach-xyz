@@ -25,7 +25,7 @@ const sections = [
   {
     title: 'Who we share it with',
     body: [
-      'Service providers who help run CoachXYZ — including Auth0 for sign-in, Resend for transactional email, Google Gemini when model-based clip review is enabled, and our infrastructure hosts — under data-processing terms that only allow them to act on our instructions.',
+      'CoachXYZ uses Auth0 for sign-in, Resend for transactional email and infrastructure providers to host the service. When model-based clip review is enabled, the engine sends review footage to Google Gemini for analysis.',
       'Players you explicitly connect: when you invite an athlete to your roster, that athlete can see the analyses, scores and attendance records their coach shares with them.',
       'Authorities or legal process only where required by law and pursued through a validated request.',
     ],
