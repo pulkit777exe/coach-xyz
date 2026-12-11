@@ -75,6 +75,18 @@ describe('classifyProcessorError', () => {
 })
 
 describe('runAnalysisProcessor retry mapping', () => {
+  test('a missing engine result leaves the durable job retryable', async () => {
+    const deps = {
+      analyzeVideo: async () => {},
+      getEngineJobStatus: async () => ({ status: 'not_found' as const }),
+      getJob: async () => null,
+      persistAnalysisStatus: async () => {},
+    }
+    await expect(
+      runAnalysisProcessor(analysisData(), async () => 'processing', deps),
+    ).rejects.toThrow('Engine result is not available yet.')
+  })
+
   test('non-retryable engine failure throws UnrecoverableError CODE: message', async () => {
     let calls = 0
     const deps = {

@@ -17,10 +17,10 @@ import {
   persistAiReportRecord,
   updateAiReportJob,
 } from './aiReportData'
-import { persistAnalysisStatus } from './analyses'
+import { persistAnalysisStart, persistAnalysisStatus } from './analyses'
 import { analyzeVideo, cancelEngineAnalysis, getEngineJobStatus, markEngineJobFailed } from './engine'
-import { shutdownHistoryStore } from './historyStore'
-import { getJob, saveJob } from './jobs'
+import { historyStoreEnabled, shutdownHistoryStore, withTransaction } from './historyStore'
+import { getJob } from './jobs'
 import { logEvent } from './log'
 import { notifyAnalysisOutcome } from './notificationsEvents'
 import {
@@ -72,28 +72,22 @@ let nextCancellationSweepAt = 0
 
 // ── Enqueue paths ────────────────────────────────────────────────────────────
 
-/** Shared enqueue path for analyze-video and me/analyze-video. */
-export async function enqueueAnalysis(job: AnalysisPayload): Promise<void> {
-  // The analysis row is already written by admission (persistAnalysisStart);
-  // this upsert is the safety net for enqueue paths that bypass admission.
-  await saveJob({
-    server_job_id: job.server_job_id,
-    engine_job_id: job.engine_job_id,
-    session_token: job.session_token,
-    player_index: job.player_index,
-    model: DEFAULT_MODEL,
-    created_at: Date.now(),
-    owner_ids: job.owner_ids ?? [],
+/** Store the analysis registry entry and queue job in one transaction. */
+export async function enqueueAnalysis(
+  job: AnalysisPayload,
+  record: Parameters<typeof persistAnalysisStart>[0],
+): Promise<void> {
+  if (!historyStoreEnabled()) throw new Error('QUEUE_UNAVAILABLE')
+  await withTransaction(async (tx) => {
+    await persistAnalysisStart(record, tx)
+    await enqueueDurableJob(
+      'analysis',
+      job.server_job_id,
+      { ...job },
+      { priority: job.priority ?? JOB_PRIORITY, maxAttempts: 3 },
+      tx,
+    )
   })
-  await enqueueDurableJob(
-    'analysis',
-    job.server_job_id,
-    { ...job },
-    {
-      priority: job.priority ?? JOB_PRIORITY,
-      maxAttempts: 3,
-    },
-  )
 }
 
 /** Create a queued report job record and enqueue the durable job. */
@@ -102,13 +96,17 @@ export const enqueueAiReport = async (
 ): Promise<string | null> => {
   const reportJobId = randomUUID()
   try {
-    await initAiReportJob({ report_job_id: reportJobId, auth0_id: payload.auth0_id })
-    await enqueueDurableJob(
-      'ai_report',
-      reportJobId,
-      { ...payload, report_job_id: reportJobId },
-      { maxAttempts: 3 },
-    )
+    if (!historyStoreEnabled()) return null
+    await withTransaction(async (tx) => {
+      await initAiReportJob({ report_job_id: reportJobId, auth0_id: payload.auth0_id }, tx)
+      await enqueueDurableJob(
+        'ai_report',
+        reportJobId,
+        { ...payload, report_job_id: reportJobId },
+        { maxAttempts: 3 },
+        tx,
+      )
+    })
     return reportJobId
   } catch (error) {
     if (error instanceof Error && error.message === 'QUEUE_UNAVAILABLE') return null
@@ -147,7 +145,10 @@ const notifyFailure = async (
     { markEngineJobFailed, getJob, persistAnalysisStatus },
     DEFAULT_MODEL,
   )
-  await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'failed')
+  const analysis = await getJob(payload.server_job_id)
+  if (analysis?.cancellation_progress === undefined) {
+    await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'failed')
+  }
 }
 
 async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
@@ -155,7 +156,10 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
   try {
     await runAnalysisProcessor(
       payload,
-      async () => 'processing',
+      async () => {
+        const analysis = await getJob(payload.server_job_id)
+        return analysis?.cancellation_progress !== undefined ? 'cancelled' : 'processing'
+      },
       {
         analyzeVideo,
         getEngineJobStatus,

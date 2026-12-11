@@ -7,6 +7,8 @@
 // Terminal rows are kept for auditability; completed rows are eligible for
 // pruning by the retention sweep.
 
+import type { SQL } from 'bun'
+
 import { withHistoryStore } from './historyStore'
 
 export type DurableJobKind = 'analysis' | 'ai_report'
@@ -45,10 +47,11 @@ export const enqueueDurableJob = async <T extends Record<string, unknown>>(
   key: string,
   payload: T,
   opts: EnqueueOptions = {},
+  tx?: SQL,
 ): Promise<void> => {
   const maxAttempts =
     opts.maxAttempts && opts.maxAttempts > 0 ? Math.floor(opts.maxAttempts) : DEFAULT_MAX_ATTEMPTS
-  const result = await withHistoryStore(async (db) => {
+  const write = async (db: SQL) => {
     await db`
       insert into server_jobs (kind, key, payload, priority, status, max_attempts, next_attempt_at, created_at, updated_at)
       values (${kind}, ${key}, ${JSON.stringify(payload)}::jsonb, ${opts.priority ?? 0},
@@ -64,7 +67,8 @@ export const enqueueDurableJob = async <T extends Record<string, unknown>>(
       where server_jobs.status <> 'cancelled';
     `
     return true as const
-  })
+  }
+  const result = tx ? await write(tx) : await withHistoryStore(write)
   if (result === null) {
     throw new Error('QUEUE_UNAVAILABLE')
   }
@@ -139,6 +143,7 @@ export const failJob = async (
                                             power(2, greatest(attempts - 1, 0)))::bigint
                                       || ' milliseconds')::interval
                                   ) end,
+          finished_at = case when ${permanent} or attempts >= max_attempts then now() end,
           last_error = ${failure.message.slice(0, 2000)},
           updated_at = now()
         where kind = ${kind} and key = ${key} and status = 'processing'

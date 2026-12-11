@@ -143,6 +143,10 @@ export const resolveJobStatus = async (
     }
   }
 
+  if (result.status === 'not_found' && serverJob.engine_submission_pending) {
+    return { ok: true, status: 200, body: statusResponse(serverJobId, {}) }
+  }
+
   // Handle truly not found — the job expired or was never created
   if (result.status === 'not_found') {
     // Persist the failed status before returning so it shows in history

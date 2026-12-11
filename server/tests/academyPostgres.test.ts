@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { cancelAnalysis, getAnalysisByServerJobId, persistAnalysisStatus } from '../src/lib/analyses'
 import { claimDueJobs, completeJob, enqueueDurableJob, failJob } from '../src/lib/serverJobsStore'
+import { enqueueAnalysis } from '../src/lib/workerLifecycle'
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
 import { setAttendanceBatch } from '../src/lib/orgAttendance'
 import { inviteOrgMember, listMembershipsForUser, listOrgMembers } from '../src/lib/orgMembers'
@@ -71,6 +72,30 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       { student_id: studentId, status: 'present' },
     ])
   })
+  test('rolls back the analysis registry if the queue insert fails', async () => {
+    const jobId = randomUUID()
+    const engineId = randomUUID()
+    const job = {
+      server_job_id: jobId,
+      engine_job_id: engineId,
+      session_token: null,
+      player_index: null,
+      video_key: null,
+      priority: 2 ** 40,
+    }
+    const record = {
+      serverJobId: jobId,
+      engineJobId: engineId,
+      sessionToken: null,
+      playerIndex: null,
+      model: 'fixture',
+      clientIp: null,
+      userAgent: null,
+    }
+    await expect(enqueueAnalysis(job, record)).rejects.toThrow()
+    expect(await getAnalysisByServerJobId(jobId)).toBeNull()
+  })
+
   test('cancels queued and claimed jobs and rejects late worker transitions', async () => {
     const orgId = `fixture|cancellation-${randomUUID()}`
     const queuedId = randomUUID()

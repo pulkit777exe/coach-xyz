@@ -203,8 +203,8 @@ describe('hardening scope regressions', () => {
         resolveCaller: async () => scopedCoach(),
         getUserAnalysisById: async () => analysis as never,
         getStudent: async () => ({ id: analysis.student_id, team_id: 'team-b' }) as never,
-        failEngineJobForServerJob: async () => undefined,
-        persistAnalysisStatus: async () => undefined,
+        cancelAnalysis: async () => 'engine-job-1',
+        deliverCancellation: async () => undefined,
       })
       const res = await app.handle(
         new Request(

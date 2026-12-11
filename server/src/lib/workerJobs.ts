@@ -75,7 +75,7 @@ export interface AiReportPayload {
 
 /** Idempotency: skip jobs already in a terminal queue state. */
 export function isTerminalJobState(state: string | null | undefined): boolean {
-  return state === 'completed' || state === 'failed'
+  return state === 'completed' || state === 'failed' || state === 'cancelled'
 }
 
 /**
@@ -153,39 +153,38 @@ export async function runAnalysisProcessor(
     throw mapped.error
   }
 
-  // Persist completed status immediately so history is accurate even if the
-  // client never polls again (browser closed, network drop, etc.)
-  try {
-    const statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
-    if (statusResult.status === 'found') {
-      const engineStatus = statusResult.data
-      const serverJob = await deps.getJob(data.server_job_id)
-      await deps.persistAnalysisStatus({
-        serverJobId: data.server_job_id,
-        engineJobId: engine_job_id,
-        sessionToken: data.session_token,
-        playerIndex: data.player_index,
-        model: serverJob?.model ?? defaultModel,
-        status: {
-          stage: engineStatus.stage ?? 6,
-          stage_name: engineStatus.stage_name ?? 'Complete',
-          progress: engineStatus.progress ?? 100,
-          complete: engineStatus.complete,
-          video_ready: engineStatus.video_ready ?? false,
-          summary: engineStatus.summary ?? null,
-          error: engineStatus.error ?? null,
-          error_code: engineStatus.error_code ?? null,
-          retryable: engineStatus.retryable ?? false,
-        },
-      })
-    }
-  } catch (persistErr) {
-    logEvent('error', 'worker_completion_persist_error', {
-      engine_job_id,
-      error: persistErr instanceof Error ? persistErr.message : 'unknown',
-      timestamp: new Date().toISOString(),
-    })
+  // A successful engine call only completes the queue job once history is saved.
+  const statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
+  if (statusResult.status !== 'found' || !statusResult.data.complete) {
+    throw new Error('Engine result is not available yet.')
   }
+  const engineStatus = statusResult.data
+  if (engineStatus.error || engineStatus.state === 'failed') {
+    throw new UnrecoverableError(engineStatus.error ?? 'Engine analysis failed.')
+  }
+
+  const serverJob = await deps.getJob(data.server_job_id)
+  await deps.persistAnalysisStatus(
+    {
+      serverJobId: data.server_job_id,
+      engineJobId: engine_job_id,
+      sessionToken: data.session_token,
+      playerIndex: data.player_index,
+      model: serverJob?.model ?? defaultModel,
+      status: {
+        stage: engineStatus.stage ?? 6,
+        stage_name: engineStatus.stage_name ?? 'Complete',
+        progress: engineStatus.progress ?? 100,
+        complete: true,
+        video_ready: engineStatus.video_ready ?? false,
+        summary: engineStatus.summary ?? null,
+        error: null,
+        error_code: null,
+        retryable: false,
+      },
+    },
+    true,
+  )
 
   return { ok: true }
 }

@@ -4,6 +4,8 @@
 // The worker in queue.ts imports persistAiReportRecord; routes import the job
 // record helpers and the engine adapter below.
 
+import type { SQL } from 'bun'
+
 import { withTimeout, ENGINE_URL, engineServiceHeaders, isConnectivityError } from './engine'
 import { buildReportContent, createReportRecord } from './orgReports'
 import type { ReportType } from './orgEnums'
@@ -51,21 +53,20 @@ const asJob = (row: AiReportJobRow): AiReportJob => ({
   updated_at: new Date(row.updated_at).getTime(),
 })
 
-export async function initAiReportJob(input: {
-  report_job_id: string
-  auth0_id: string
-}): Promise<AiReportJob> {
-  const rows = await withHistoryStore(
-    (db) =>
-      db<AiReportJobRow[]>`
+export async function initAiReportJob(
+  input: { report_job_id: string; auth0_id: string },
+  tx?: SQL,
+): Promise<AiReportJob> {
+  const write = (db: SQL) =>
+    db<AiReportJobRow[]>`
         insert into ai_report_jobs (report_job_id, auth0_id, status, progress, created_at, updated_at)
         values (${input.report_job_id}, ${input.auth0_id}, 'queued', 0, now(), now())
         on conflict (report_job_id) do update set
           auth0_id = excluded.auth0_id,
           updated_at = now()
         returning report_job_id, auth0_id, status, report_id, error, progress, created_at, updated_at;
-      `,
-  )
+    `
+  const rows = tx ? await write(tx) : await withHistoryStore(write)
   if (!rows?.[0]) throw new Error('ai_report_jobs store unavailable')
   return asJob(rows[0])
 }

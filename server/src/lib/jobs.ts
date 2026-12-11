@@ -15,6 +15,7 @@ export interface ServerJob {
   model: string
   created_at: number
   cancellation_progress?: number
+  engine_submission_pending?: boolean
   /** Verified subs authorized to read this job (owner set). Empty/missing =
    * anonymous job — readable by bearer job id (demo/landing flow). */
   owner_ids?: string[]
@@ -62,11 +63,17 @@ export async function getJob(serverJobId: string): Promise<ServerJob | null> {
           auth0_id: string | null
           requested_by: string | null
           cancellation_progress: number | null
+          engine_submission_pending: boolean
         }[]
       >`
         select server_job_id, engine_job_id, session_token, player_index, model,
                requested_at, auth0_id, requested_by,
-               case when error_code = 'ANALYSIS_CANCELLED' then coalesce(progress, 0) end as cancellation_progress
+               case when error_code = 'ANALYSIS_CANCELLED' then coalesce(progress, 0) end as cancellation_progress,
+               (not complete and exists (
+                 select 1 from server_jobs
+                 where kind = 'analysis' and key = analysis_history.server_job_id
+                   and status in ('queued', 'processing')
+               )) as engine_submission_pending
         from analysis_history where server_job_id = ${serverJobId} limit 1;
       `,
   )
@@ -80,6 +87,7 @@ export async function getJob(serverJobId: string): Promise<ServerJob | null> {
     model: row.model,
     created_at: new Date(row.requested_at).getTime(),
     owner_ids: ownerSet(row.auth0_id, row.requested_by),
+    ...(row.engine_submission_pending ? { engine_submission_pending: true } : {}),
     ...(row.cancellation_progress != null ? { cancellation_progress: row.cancellation_progress } : {}),
   }
 }

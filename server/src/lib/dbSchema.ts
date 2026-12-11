@@ -664,7 +664,7 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       on share_tokens (token_hash) where token_hash is not null;`,
   ],
   [
-    `do $
+    `do $migration$
     begin
       perform pg_advisory_xact_lock(hashtext('coachxyz_server_jobs_state_check'));
       if not exists (
@@ -675,6 +675,6 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
         alter table server_jobs add constraint server_jobs_state_check
           check (status in ('queued', 'processing', 'completed', 'failed', 'cancelled'));
       end if;
-    end $;`,
+    end $migration$;`,
   ],
 ]

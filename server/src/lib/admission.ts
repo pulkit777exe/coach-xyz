@@ -18,7 +18,6 @@ import { resolveJobCaller } from './jobAccess'
 import { verifyAttributionToken } from './attribution'
 import { readRequestMeta, type RequestMeta } from './requestMeta'
 import { enqueueAnalysis, type AnalysisPayload } from './workerLifecycle'
-import { persistAnalysisStart } from './analyses'
 import {
   checkOrgDailyQuota,
   getOrgTier,
@@ -73,14 +72,14 @@ export type AdmissionStore = {
   memberships(owner: string): Promise<Array<{ org_auth0_id: string }>>
   quota(orgAuth0Id: string): Promise<{ allowed: boolean; retryAfterSec: number }>
   tier(orgAuth0Id: string): Promise<OrgTier>
-  persistStart(record: AdmissionPersistRecord): Promise<void>
+  persistStart?(record: AdmissionPersistRecord): Promise<void>
   recordUsage(orgAuth0Id: string, kind: string): Promise<void>
   /** Cooldown lookup for reanalysis (source job id -> recent reanalysis job id). */
   recentReanalysis?: (sourceJobId: string) => Promise<string | null>
 }
 
 export type AdmissionQueue = {
-  enqueue(job: AnalysisPayload): Promise<void>
+  enqueue(job: AnalysisPayload, record: AdmissionPersistRecord): Promise<void>
 }
 
 export type AdmissionSeams = {
@@ -105,7 +104,6 @@ const liveSeams: AdmissionSeams = {
     memberships: listMembershipsForUser,
     quota: checkOrgDailyQuota,
     tier: getOrgTier,
-    persistStart: persistAnalysisStart,
     recordUsage,
     recentReanalysis: getRecentReanalysisJobId,
   },
@@ -196,7 +194,7 @@ const commitAdmission = async (
     priority = plan.priorityBase + (tier === 'elite' ? 10 : tier === 'pro' ? 5 : 0)
   }
 
-  await seams.store.persistStart({
+  const record: AdmissionPersistRecord = {
     ...requestMeta,
     serverJobId,
     engineJobId,
@@ -211,9 +209,10 @@ const commitAdmission = async (
       ? { reanalyzedFromJobId: plan.reanalyzedFromJobId }
       : {}),
     ...(plan.analysisKind !== undefined ? { analysisKind: plan.analysisKind } : {}),
-  })
+  }
 
-  await seams.queue.enqueue({
+  await seams.store.persistStart?.(record)
+  const payload: AnalysisPayload = {
     server_job_id: serverJobId,
     engine_job_id: engineJobId,
     session_token: plan.sessionToken,
@@ -222,7 +221,8 @@ const commitAdmission = async (
     angle: plan.angle,
     priority,
     owner_ids: plan.ownerIds,
-  })
+  }
+  await seams.queue.enqueue(payload, record)
 
   if (orgAuth0Id) {
     await seams.store.recordUsage(orgAuth0Id, plan.usageKind).catch(() => {})

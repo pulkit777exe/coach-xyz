@@ -2,7 +2,7 @@ import type { SQL } from 'bun'
 
 import type { Player } from '../types'
 import type { RequestMeta } from './requestMeta'
-import { withHistoryStore, withTransaction } from './historyStore'
+import { withHistoryStore, withHistoryStoreOrThrow, withTransaction } from './historyStore'
 import { persistFindings, type FindingRecord } from './findings'
 import { persistPlayerEvents } from './registry'
 import { logEvent } from './log'
@@ -137,8 +137,11 @@ export const persistVideoConversation = async (record: VideoConversationRecord):
   })
 }
 
-export const persistAnalysisStart = async (record: AnalysisStartRecord): Promise<void> => {
-  await withHistoryStore(async (db) => {
+export const persistAnalysisStart = async (
+  record: AnalysisStartRecord,
+  tx?: SQL,
+): Promise<void> => {
+  const write = async (db: SQL) => {
     await db`
       insert into analysis_history (
         server_job_id,
@@ -192,10 +195,15 @@ export const persistAnalysisStart = async (record: AnalysisStartRecord): Promise
         analysis_kind = coalesce(analysis_history.analysis_kind, excluded.analysis_kind),
         updated_at = now();
     `
-  })
+  }
+  if (tx) await write(tx)
+  else await withHistoryStore(write)
 }
 
-export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promise<void> => {
+export const persistAnalysisStatus = async (
+  record: AnalysisStatusRecord,
+  requirePersistence = false,
+): Promise<void> => {
   const summaryJson = record.status.summary ? JSON.stringify(record.status.summary) : null
   const errorCode = record.status.error_code ?? (record.status.error ? 'ANALYSIS_FAILED' : null)
   const completedAt = record.status.complete ? new Date().toISOString() : null
@@ -205,7 +213,7 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
   } | null
   const shouldPersistFindings = Boolean(record.status.complete && Array.isArray(summary?.findings))
 
-  await withHistoryStore(async (db) =>
+  const persist = async (db: SQL) =>
     db.begin(async (tx) => {
       // A cancelled analysis stays cancelled: late worker completions must not
       // resurrect it (cancellation is an explicit terminal state).
@@ -311,8 +319,10 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
         values (${record.serverJobId}, ${record.status.stage}, ${record.status.stage_name});
       `
       }
-    }),
-  )
+    })
+
+  if (requirePersistence) await withHistoryStoreOrThrow(persist)
+  else await withHistoryStore(persist)
 
   try {
     if (

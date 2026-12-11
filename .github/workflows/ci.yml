@@ -143,15 +143,6 @@ jobs:
         working-directory: web-next
         run: npm run lint
 
-      - name: Show regenerated web snapshots
-        run: |
-          echo COLOUR_CENSUS_BEGIN
-          node web-next/scripts/colourCensus.mjs
-          echo COLOUR_CENSUS_END
-          echo REACHABILITY_BEGIN
-          node scripts/webReachability.mjs
-          echo REACHABILITY_END
-
       - name: Unit tests (vitest)
         working-directory: web-next
         run: npm test

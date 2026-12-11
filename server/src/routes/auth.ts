@@ -63,6 +63,7 @@ export type AuthRouteDeps = {
   getUserAnalysisById?: typeof defaultGetUserAnalysisById
   deleteAnalysis?: typeof defaultDeleteAnalysis
   cancelAnalysis?: typeof defaultCancelAnalysis
+  deliverCancellation?: typeof deliverAnalysisCancellation
   updateAnalysisDisplayName?: typeof defaultUpdateAnalysisDisplayName
   failEngineJobForServerJob?: typeof defaultFailEngineJobForServerJob
 }
@@ -76,6 +77,7 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
   const getUserAnalysisById = deps.getUserAnalysisById ?? defaultGetUserAnalysisById
   const deleteAnalysis = deps.deleteAnalysis ?? defaultDeleteAnalysis
   const cancelAnalysis = deps.cancelAnalysis ?? defaultCancelAnalysis
+  const deliverCancellation = deps.deliverCancellation ?? deliverAnalysisCancellation
   const updateAnalysisDisplayName =
     deps.updateAnalysisDisplayName ?? defaultUpdateAnalysisDisplayName
   const failEngineJobForServerJob =
@@ -524,7 +526,7 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
           set.status = 409
           return buildError('BAD_REQUEST', 'Analysis changed before cancellation.', false)
         }
-        void deliverAnalysisCancellation(jobId, engineJobId)
+        void deliverCancellation(jobId, engineJobId)
         auditRoute(request, auth0Id, 'analysis.cancelled', 'analysis', jobId)
         set.status = 200
         return { cancelled: true }
