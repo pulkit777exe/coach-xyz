@@ -1,7 +1,9 @@
 // ── Org attendance slice (vertical slice: showing up) ────────────────────────
 // Attendance records (+ summary) and schedule events. Pure move from
 // lib/orgData.ts — all names and signatures are unchanged.
-import { withHistoryStoreOrThrow } from './historyStore'
+import type { SQL } from 'bun'
+
+import { withHistoryStoreOrThrow, withTransaction } from './historyStore'
 import { EVENT_STATUSES, EVENT_TYPES } from './orgEnums'
 import type { AttendanceStatus } from './orgEnums'
 
@@ -85,15 +87,15 @@ export const listAttendance = async (
   })
 }
 
-export const upsertAttendance = async (
+const writeAttendance = async (
+  db: SQL,
   auth0Id: string,
   studentId: string,
   sessionDate: string,
   status: AttendanceStatus,
   note?: string | null,
 ): Promise<AttendanceRecord | null> => {
-  return withHistoryStoreOrThrow(async (db) => {
-    const rows = await db<AttendanceRecord[]>`
+  const rows = await db<AttendanceRecord[]>`
       insert into attendance (auth0_id, student_id, session_date, status, note)
       values (${auth0Id}, ${studentId}, ${sessionDate}::date, ${status}, ${note || null})
       on conflict (auth0_id, student_id, session_date) do update set
@@ -102,9 +104,17 @@ export const upsertAttendance = async (
         updated_at = now()
       returning *;
     `
-    return rows?.[0] ?? null
-  })
+  return rows?.[0] ?? null
 }
+
+export const upsertAttendance = async (
+  auth0Id: string,
+  studentId: string,
+  sessionDate: string,
+  status: AttendanceStatus,
+  note?: string | null,
+): Promise<AttendanceRecord | null> =>
+  withHistoryStoreOrThrow((db) => writeAttendance(db, auth0Id, studentId, sessionDate, status, note))
 
 export const setAttendanceBatch = async (
   auth0Id: string,
@@ -115,18 +125,23 @@ export const setAttendanceBatch = async (
     note?: string | null
   }[],
 ): Promise<AttendanceRecord[]> => {
-  const results: AttendanceRecord[] = []
-  for (const entry of entries) {
-    const record = await upsertAttendance(
-      auth0Id,
-      entry.studentId,
-      entry.sessionDate,
-      entry.status,
-      entry.note,
-    )
-    if (record) results.push(record)
-  }
-  return results
+  if (entries.length === 0) return []
+  return withTransaction(async (tx) => {
+    const results: AttendanceRecord[] = []
+    for (const entry of entries) {
+      const record = await writeAttendance(
+        tx,
+        auth0Id,
+        entry.studentId,
+        entry.sessionDate,
+        entry.status,
+        entry.note,
+      )
+      if (!record) throw new Error('Attendance write returned no record')
+      results.push(record)
+    }
+    return results
+  })
 }
 
 export const deleteAttendance = async (

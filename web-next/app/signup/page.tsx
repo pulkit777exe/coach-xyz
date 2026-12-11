@@ -1,12 +1,11 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getSession } from '@/lib/session'
-import { STARTER_PLAN_SUMMARY } from '@/lib/pricing'
 import { Button } from '@/components/9ui/ui/button'
 
 export const metadata = { title: 'Sign up | CoachXYZ' }
 
-const perks = ['6 sports', '60s analysis', 'Reports']
+const perks = ['Team rosters', 'Video review', 'Reports']
 
 export default async function SignupPage() {
   const session = await getSession()
@@ -21,13 +20,13 @@ export default async function SignupPage() {
       className="grid min-h-[calc(100vh-56px)] place-items-center bg-background px-6 py-10"
     >
       <div className="w-full max-w-[400px] rounded-[8px] border border-border bg-background p-6 text-body leading-5 text-foreground-strong">
-        <span className="inline-flex rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-label font-semibold text-link">
-          New
-        </span>
-        <h1 className="mt-3 text-[24px] font-bold leading-tight tracking-[-0.01em]">
+        <h1 className="text-[24px] font-bold leading-tight tracking-[-0.01em]">
           Create your coaching workspace
         </h1>
-        <p className="mt-1.5 text-body leading-5 text-muted-foreground">{STARTER_PLAN_SUMMARY}</p>
+        <p className="mt-1.5 text-body leading-5 text-muted-foreground">
+          Set up a workspace for your coaching team. If your academy invited you, open that
+          invitation to join its workspace.
+        </p>
         <div className="mt-6">
           <Button
             nativeButton={false}

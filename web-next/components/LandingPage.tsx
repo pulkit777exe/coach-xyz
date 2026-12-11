@@ -4,7 +4,6 @@ import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { MAX_FILE_SIZE_BYTES } from '@/types'
 import { Button } from '@/components/9ui/ui/button'
-import TypewriterHighlight from '@/components/TypewriterHighlight'
 import { ArrowRight, Check, Play, ChevronDown, Globe } from 'lucide-react'
 
 interface LandingPageProps {
@@ -37,7 +36,7 @@ const PREVIEW_CARDS = [
 ]
 
 const LIFECYCLE_STEPS = [
-  { l: 'Upload', sub: 'Any format' },
+  { l: 'Upload', sub: 'MP4, MOV or AVI' },
   { l: 'Detect', sub: 'MediaPipe' },
   { l: 'Analyze', sub: 'Gemini AI' },
   { l: 'Deliver', sub: 'Video + report' },
@@ -78,13 +77,13 @@ const TIMELINE_STEPS = [
   { n: '1', t: 'Upload your clip', d: 'Drag MP4/MOV/AVI up to 500 MB. Auto-validated.' },
   {
     n: '2',
-    t: 'We detect every athlete',
-    d: 'MediaPipe finds each player with boxes + confidence.',
+    t: 'Choose an athlete to track',
+    d: 'Review detected candidates and select the athlete you want to analyse.',
   },
   {
     n: '3',
-    t: 'Gemini reviews & corrects',
-    d: 'Qualitative read of each attempt, labelled as judged evidence.',
+    t: 'Review detected attempts',
+    d: 'See pose measurements and qualitative feedback where the footage supports them.',
   },
   { n: '4', t: 'You get annotated video', d: 'Pose overlays, HUD stats, coaching cues.' },
   { n: '5', t: 'Share & track progress', d: 'Link to roster, reports and trends.' },
@@ -92,12 +91,12 @@ const TIMELINE_STEPS = [
 
 const FAQS = [
   {
-    q: 'Why is AI analysis your personal platform to develop coaching?',
-    a: 'Every rep is measured, timestamped and explained — no manual tagging.',
+    q: 'What does a clip analysis cover?',
+    a: 'The analysis follows one selected athlete and timestamps detected attempts. Coverage depends on the camera view and athlete visibility.',
   },
   {
-    q: 'How do I use the embedded analytics dashboard?',
-    a: 'Connect roster, schedule sessions, and generate reports in one click.',
+    q: 'What can I manage in the coaching workspace?',
+    a: 'Organize athletes by team, schedule sessions, take attendance and prepare reports.',
   },
   {
     q: 'How is feedback personal for the student?',
@@ -132,7 +131,7 @@ const FOOTER_COLUMNS = [
   {
     title: 'For teams',
     links: [
-      { href: '/signup', label: 'Get started free' },
+      { href: '/signup', label: 'Create a workspace' },
       { href: '/contact', label: 'Request a demo' },
       { href: '/#analyze', label: 'Analyze a video' },
     ],
@@ -177,26 +176,26 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
       {/* ── Hero — Notion: huge centered headline, plain surface ─────────── */}
       <section className={`${surface} px-6 pt-16 pb-14 lg:px-8`}>
         <div className="mx-auto max-w-[1120px] text-center">
-          <p className={eyebrow}>AI-powered coaching</p>
+          <p className={eyebrow}>For coaching academies and teams</p>
           <h1 className="mx-auto mt-5 max-w-[900px] text-balance text-[38px] font-bold leading-[1.05] tracking-[-0.02em] text-foreground-strong sm:text-[56px] lg:text-[68px]">
-            Analyze, protect &amp; elevate every <TypewriterHighlight />
+            Review training footage and manage your teams
           </h1>
           <p className="mx-auto mt-6 max-w-[640px] text-balance text-[18px] leading-7 text-muted-foreground lg:text-[20px]">
-            CoachXYZ makes high-performance video analysis effortless — upload footage, get
-            criterion-level evidence and an annotated video. Six sports, one pipeline.
+            Review one athlete at a time, link feedback to their roster profile, and manage
+            schedules, attendance and reports in the same workspace.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Button
               onClick={open}
               className="h-10 rounded-[6px] bg-primary px-6 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
             >
-              Start analyzing for free
+              Choose a training clip
             </Button>
             <Link
               href="/contact"
               className="inline-flex h-10 items-center rounded-[6px] border border-input bg-transparent px-6 text-body leading-5 font-medium text-link hover:bg-muted transition-colors"
             >
-              Talk to an expert
+              Discuss academy access
             </Link>
           </div>
 
@@ -395,7 +394,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
                   </div>
                 </div>
                 <p className="mt-2 text-center text-[10px] font-medium tracking-[0.08em] text-muted-foreground/70 uppercase">
-                  Preview • 60s pipeline
+                  Analysis preview
                 </p>
               </div>
             </div>
@@ -449,7 +448,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
               </p>
               <ul className="mt-3 space-y-2 text-body leading-5 text-muted-foreground">
                 <li className="flex gap-2">
-                  <Check className="size-4 shrink-0 text-check" /> Event timeline for every rep
+                  <Check className="size-4 shrink-0 text-check" /> Timeline of detected attempts
                 </li>
                 <li className="flex gap-2">
                   <Check className="size-4 shrink-0 text-check" /> Session summary with strengths
@@ -467,7 +466,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
       {/* ── Artifacts — what every job hands back ─────────────────────────── */}
       <section className={`px-6 py-14 lg:px-8 ${surface}`}>
         <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>What every job hands back</h2>
+          <h2 className={`text-center ${sectionTitle}`}>Analysis outputs</h2>
           <div
             className={`mx-auto mt-8 max-w-[760px] overflow-hidden rounded-[8px] border ${hairline} ${band}`}
           >
@@ -507,7 +506,7 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
                 k: '2',
                 d: 'evidence lanes — measured values never blend with qualitative judgement',
               },
-              { k: '≥65%', d: 'measured coverage required before any aggregate score is emitted' },
+              { k: '≥65%', d: 'measured criterion coverage required to score an individual attempt' },
               {
                 k: 'F01–F14',
                 d: 'structured failure codes — missing evidence is never scored as zero',
@@ -558,7 +557,7 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
         <div className={`mx-auto max-w-[760px] rounded-[8px] border p-6 ${hairline} ${surface}`}>
           <h2 className={`text-center ${sectionTitle}`}>Drop your training video here</h2>
           <p className={`mt-3 text-center text-body leading-5 ${textMuted}`}>
-            Six sports • Auto player detection • 60s analysis
+            Six sport packs · Single-athlete review
           </p>
           <div
             onDragOver={(e) => {
@@ -621,36 +620,6 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
         </div>
       </section>
 
-      {/* ── testimonials ─────────────────────────────────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${surface}`}>
-        <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>What coaches say</h2>
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
-            {[
-              {
-                q: 'CoachXYZ cut our review time in half. Players get precise fixes same day.',
-                a: 'David R., Performance Coach',
-              },
-              {
-                q: 'The parent feedback loop is now async — we share reports, they see progress.',
-                a: 'Ana M., Academy Director',
-              },
-              {
-                q: 'Attendance + video in one place. No more spreadsheets.',
-                a: 'James L., Head Coach',
-              },
-            ].map((c) => (
-              <div key={c.q} className={`p-6 ${card}`}>
-                <p className="text-title leading-[1.6] text-foreground-strong">
-                  &ldquo;{c.q}&rdquo;
-                </p>
-                <p className={`mt-3 text-meta ${textMuted}`}>— {c.a}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ── FAQ ──────────────────────────────────────────────────────────── */}
       <section className={`px-6 py-14 lg:px-8 ${band}`}>
         <div className="mx-auto max-w-[760px]">
@@ -692,7 +661,7 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
               onClick={open}
               className="mt-5 h-10 rounded-[6px] bg-primary px-5 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
             >
-              Start for free
+              Create a workspace
             </Button>
           </div>
           <div
@@ -732,13 +701,6 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
                   CoachXYZ
                 </span>
               </Link>
-              <blockquote className="mt-5 max-w-[280px] border-l-2 border-input pl-4 text-body italic leading-[1.6] text-muted-foreground">
-                &ldquo;CoachXYZ cut our review time in half. Players get precise fixes same
-                day.&rdquo;
-              </blockquote>
-              <cite className="mt-2 block pl-4 text-meta not-italic text-muted-foreground/70">
-                — David R., Performance Coach
-              </cite>
             </div>
 
             {FOOTER_COLUMNS.map((col) => (
@@ -760,7 +722,7 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
             className={`mt-10 flex flex-col gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between ${hairline}`}
           >
             <p className="text-meta text-muted-foreground">
-              Get product updates — no spam, unsubscribe anytime.
+              Email us to ask about product updates.
             </p>
             <form onSubmit={subscribe} className="flex gap-2">
               <label htmlFor="footer-subscribe" className="sr-only">
@@ -773,14 +735,14 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
                 type="email"
                 required
                 placeholder="you@academy.com"
-                className={`h-9 w-[220px] rounded-[6px] border bg-background px-3 text-body leading-5 text-foreground-strong transition-colors duration-150 placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${hairline}`}
+                className={`h-9 w-full min-w-0 rounded-[6px] border bg-background px-3 text-body leading-5 text-foreground-strong transition-colors duration-150 placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${hairline}`}
               />
               <Button
                 type="submit"
                 size="sm"
                 className="h-9 rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
               >
-                Subscribe
+                Open email draft
               </Button>
             </form>
           </div>
@@ -791,7 +753,6 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
           >
             <div className="flex flex-wrap items-center gap-4 text-meta text-muted-foreground">
               <span>© {new Date().getFullYear()} CoachXYZ, Inc.</span>
-              <span className="text-muted-foreground">Cookie settings</span>
             </div>
             <span
               className={`inline-flex h-8 items-center gap-1.5 rounded-full border bg-background px-3 text-meta font-medium text-foreground dark:bg-transparent ${hairline}`}

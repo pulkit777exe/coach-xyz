@@ -82,6 +82,37 @@ jobs:
         working-directory: server
         run: bun test
 
+  postgres:
+    name: academy workflows (Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: coachxyz_test
+          POSTGRES_USER: coachxyz
+          POSTGRES_PASSWORD: coachxyz_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coachxyz -d coachxyz_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        working-directory: server
+        run: bun install --frozen-lockfile
+      - name: Verify membership and attendance on a fresh database
+        working-directory: server
+        env:
+          RUN_ACADEMY_DB_TESTS: "1"
+          DATABASE_URL: postgres://coachxyz:coachxyz_test@127.0.0.1:5432/coachxyz_test
+        run: bun test tests/academyPostgres.test.ts
+
   web-next:
     name: web-next (Next.js)
     runs-on: ubuntu-latest

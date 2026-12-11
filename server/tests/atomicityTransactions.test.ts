@@ -55,9 +55,9 @@ describe('atomicity/transaction helpers', () => {
   })
 
   test('inviteOrgMember uses provided tx and does not require global store', async () => {
-    // Responses in order: select users, select existing member, insert returning, loadMemberById select
+    // Responses in order: select coach_users, select existing member, insert returning, loadMemberById select
     const { db, calls } = fakeDb([
-      [{ auth0_id: 'auth0|member' }], // users lookup
+      [{ auth0_id: 'auth0|member' }], // coach_users lookup
       [], // existing member lookup
       [{ id: 'm-1' }], // insert returning id
       [
@@ -86,7 +86,7 @@ describe('atomicity/transaction helpers', () => {
     expect(member?.role).toBe('head_coach')
     // Ensure we actually used the provided tx (queries ran).
     const sqls = calls.map((c) => c.sql.toLowerCase())
-    expect(calls[0].sql.toLowerCase()).toContain('select auth0_id from users where lower(email)')
+    expect(calls[0].sql.toLowerCase()).toContain('select auth0_id from coach_users where lower(email)')
     expect(calls[0].values).toEqual(['m@example.com'])
     expect(sqls.some((s) => s.includes('insert into org_members'))).toBe(true)
     expect(sqls.some((s) => s.includes('from org_members'))).toBe(true)
