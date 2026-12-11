@@ -1,0 +1,153 @@
+COACHXYZ - DECISIONS / REVIEW CHECKLIST
+Date: 2026-12-02
+Prepared for: product/owner review
+Purpose: Items that need your explicit decision, confirmation, or environment access before I change behavior or claim release readiness.
+
+How to use:
+- For each item, mark: APPROVE / CHANGE / DEFER / BLOCKED.
+- Add short notes where needed.
+- I will only implement selected behavior-changing options with tests, audit, and docs. No silent behavior changes.
+
+================================================================================
+A. PRODUCT DECISIONS (BEHAVIOR CHANGES - NEED YOUR CALL)
+================================================================================
+
+A1) Invite redeem confirmation behavior
+- Current behavior (implemented in this session, safer default): AcceptInviteClient requires an explicit "Accept invitation" click before redeeming a single-use token. 401 shows "Log in to accept" with returnTo=/invite?token=...
+- Previous behavior: auto-redeemed on mount.
+- Options:
+  [A] KEEP explicit confirmation (recommended). Safer against link preview/prefetch/accidental single-use consumption.
+  [B] REVERT to auto-redeem on mount. Lower friction, higher accidental-consumption risk.
+  [C] AUTO-REDEEM with stronger warning/interstitial copy and audit; only if product explicitly wants zero-click.
+- Recommendation: A.
+- Risk/impact: Behavior change affects invite UX; A is safer. B/C need careful UX and audit consideration.
+- Code: web-next/components/AcceptInviteClient.tsx
+- Your decision: [ ] A  [ ] B  [ ] C  Notes: ________________________________
+
+A2) Analysis mutation authorization (cancel/delete/rename/reanalyze)
+- Current behavior: uses `player.manage` as conservative proxy for non-owner analysis mutations. Reanalysis also requires complete analysis, source video_key, rate limit, 24h/source cooldown, org daily quota, and emits audit/usage.
+- Options:
+  [A] KEEP proxy and document clearly. Minimal change; may be too broad/narrow depending on intended role model.
+  [B] ADD dedicated capability (e.g. analysis.manage or analysis.delete/manage split) + role map + route checks + UI gating + tests/audit docs (recommended before broadening access).
+- Recommendation: B for clarity and least privilege; A acceptable only as short-term documented posture.
+- Risk/impact: Authz model affects who can delete/cancel/rename/reanalyze analyses. Wrong choice can expose or block operations.
+- Code: server/src/routes/auth.ts, permissions model, web action gating, tests, docs/runbooks/release-gate-v2.md
+- Your decision: [ ] A  [ ] B  Notes: ________________________________
+
+A3) Email export recipient allowlist
+- Current behavior: email export recipients currently allow org owner, active org members, or target student email (403 otherwise).
+- Options:
+  [A] KEEP current allowlist.
+  [B] ORG OWNER/MEMBERS ONLY. Tighter, may block legitimate student-email workflows.
+  [C] STUDENT EMAIL ONLY with explicit org setting + audit. Narrow but potentially restrictive.
+  [D] CUSTOM policy (specify): ____________________________________________
+- Recommendation: needs product/legal input. If unsure, A with explicit audit/review until decided; do not loosen silently.
+- Risk/impact: Data sharing/privacy/compliance. Changes affect report/export email routes and UX.
+- Code: server email export/report routes, server/src/lib/mailer.ts, audit, tests.
+- Your decision: [ ] A  [ ] B  [ ] C  [ ] D  Notes: ________________________________
+
+A4) Unlinked-analysis sharing rule
+- Current behavior: team-scoped staff denied for unlinked analyses; owner-only. Prevents accidental exposure of analyses not tied to a student/team.
+- Options:
+  [A] KEEP owner-only (recommended until ownership is explicit).
+  [B] ALLOW with explicit org-wide permission/capability and audit.
+  [C] REQUIRE linking before sharing. Safest workflow, more friction.
+- Recommendation: A or C.
+- Risk/impact: Unlinked analyses have ambiguous ownership/scope; sharing can leak data across teams.
+- Code: server/src/routes/share.ts, permissions, UI, tests.
+- Your decision: [ ] A  [ ] B  [ ] C  Notes: ________________________________
+
+A5) Audit governance / retention / redaction owner
+- Current behavior: key mutations emit audits; coverage is incomplete. No finalized retention/redaction/review owner policy documented as enforced.
+- Options:
+  [A] DEFINE minimum policy now (recommended): required fields, retention period, redaction rules, review owner, alerting for sensitive exports/deletes/shares.
+  [B] DEFER formal policy, keep best-effort audits only. Risky for compliance/operations.
+- Recommendation: A before expanding audit surface or broad release claims.
+- Risk/impact: Compliance, incident response, privacy, storage cost. Not a silent code-only change; needs owner decision.
+- Code/docs: server/src/lib/audit.ts, web AuditClient, route emitters, docs/runbooks/release-gate-v2.md.
+- Your decision: [ ] A  [ ] B  Notes: ________________________________
+- If A, please specify: retention period ___, redaction rules ___, review owner ___, alert channels ___.
+
+================================================================================
+B. ENV / DB / RELEASE GATES (NEED ACCESS OR EXECUTION CONFIRMATION)
+================================================================================
+
+B1) Neon/staging DB smoke (env-gated)
+- Required checks:
+  - schedule_events.team_id column/index exists; migration idempotent.
+  - share_tokens.token_hash backfill complete (null_hash=0, token_mismatch=0 as applicable); legacy token lookup behavior OK.
+  - analysis_history reanalysis columns exist: video_key, reanalyzed_from_job_id, analysis_kind.
+- Evidence needed: SQL output + app startup logs on staging/Neon.
+- Runbook: docs/runbooks/release-gate-v2.md sections 3.1-3.3.
+- Status: BLOCKED in this environment.
+- Your action: [ ] I will run  [ ] Provide DB access  [ ] Defer  Notes: ______
+
+B2) Legacy video_key backfill (env-gated, manual)
+- Current behavior: deep-dive reanalysis returns 409 SOURCE_VIDEO_UNAVAILABLE when source analysis has no video_key. UI now disables button with explanation.
+- Needed: manual/env-gated backfill plan only if reliable mapping exists; verify before write. Do not guess mappings.
+- Risk: wrong backfill can attach wrong source video/provenance.
+- Your action: [ ] Approve manual backfill plan  [ ] Defer  [ ] Not needed  Notes: ______
+
+B3) Live smoke (env-gated)
+- Requires: DATABASE_URL/Neon, SERVICE_TOKEN on server+web, Auth0, Resend, running server/web/engine.
+- Commands: npm run smoke; optional smokeTwoFaces; manual QA per docs/runbooks/manual-qa.md.
+- Cover: upload/analyze, scan, chat, share, download, invite/report/attendance email, role-scoped org flows.
+- Your action: [ ] I will run  [ ] Provide env/services  [ ] Defer  Notes: ______
+
+B4) Node/npm CI parity + clean-worktree release gate
+- Current state: worktree is dirty with many unrelated pre-existing changes; all session changes uncommitted. Full release gate not claimable from dirty tree.
+- Required: isolate intended changes, clean baseline, run npm run check, npm run build, Node/npm CI parity, targeted smoke/evidence.
+- Known env-sensitive: server clipsStore DB integration timeout when DB unreachable/slow; web dateSingleSource ENOENT app/__fixture_parallel in some environments.
+- Your action: [ ] I will isolate/confirm scope  [ ] You propose split plan  [ ] Defer  Notes: ______
+
+================================================================================
+C. V2 LARGER ITEMS (NEED PRIORITIZATION / PRODUCT DIRECTION)
+================================================================================
+
+C1) V2-A Conversation history/model
+- Already done: conversation sidebar filters/pagination, chat clear, chat timestamps/provenance, history q/status filters, additive message pagination API (limit/offset, total/hasMore, default-preserving).
+- Remaining: dedicated conversation model/metadata, unread/read state, pin/archive, computed message-count metadata on analysis list (perf care), UI adoption of "load earlier messages".
+- Needs decision: schema/product for unread/pin/archive; perf acceptance for message-count subqueries.
+- Priority: [ ] High [ ] Medium [ ] Low [ ] Defer
+- Notes: ________________________________
+
+C2) V2-B Structured drill cards
+- Already done: read model + fallback rendering, contract validation in engine, observe-only engine/server drill-card telemetry.
+- Remaining: coach edit/assignment workflow, richer chat drill-card actions, PDF/rich export schema, deeper LLM structured-output enforcement beyond current contract/observe-only telemetry.
+- Needs decision: coach workflow/permissions for editing assignments; export schema/branding; how strict LLM enforcement should be (reject vs fallback vs retry).
+- Priority: [ ] High [ ] Medium [ ] Low [ ] Defer
+- Notes: ________________________________
+
+C3) V2-C Comparison / deep-dive
+- Already done: compare beta, compare-with-source links, conservative reanalysis (permission, 24h/source cooldown, org quota, source video_key guard, provenance fields, usage/audit), factual compare metadata, visible missing-video_key handling.
+- Remaining: stricter reanalysis cost/tier gating, model/param controls, saved comparisons, trend comparisons, richer provenance diff visualization, legacy video_key backfill (env/DB-gated), cost/token instrumentation/UI.
+- Needs decision: pricing/tier/cost policy, allowed reanalysis model/params, saved comparison schema/permissions, cost instrumentation source-of-truth.
+- Priority: [ ] High [ ] Medium [ ] Low [ ] Defer
+- Notes: ________________________________
+
+================================================================================
+D. RECOMMENDED ORDER (MY CALL, IF YOU WANT ME TO CONTINUE)
+================================================================================
+
+1. Confirm A1-A5 decisions (especially A1 invite confirmation, A2 mutation authz). I can implement the selected options with tests/audit/docs.
+2. Run/enable B1-B4 env+release gates on a clean isolated baseline; I can prepare commands/checklists and fix issues surfaced.
+3. After decisions, execute V2 increments by priority: C1/C2/C3 in small PR-sized slices.
+4. Avoid: silent behavior changes, DB writes without env-gated plan, or claiming release-ready without clean-gate evidence.
+
+================================================================================
+E. RESPONSE TEMPLATE (COPY/PASTE BACK)
+================================================================================
+
+A1 Invite confirmation: [A/B/C] - 
+A2 Mutation authz: [A/B] - 
+A3 Email export recipients: [A/B/C/D] - 
+A4 Unlinked-analysis sharing: [A/B/C] - 
+A5 Audit governance: [A/B] - retention/review owner/redaction: 
+B1 Neon/staging DB smoke: [run/access/defer] - 
+B2 Legacy video_key backfill: [plan/defer/not needed] - 
+B3 Live smoke: [run/access/defer] - 
+B4 Clean-worktree release gate: [isolate/propose split/defer] - 
+C1 V2-A priority: [High/Med/Low/Defer] - 
+C2 V2-B priority: [High/Med/Low/Defer] - 
+C3 V2-C priority: [High/Med/Low/Defer] - 
+Global notes / constraints: 
