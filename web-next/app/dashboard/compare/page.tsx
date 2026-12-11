@@ -89,12 +89,14 @@ export default async function ComparePage({
   }
   const analyses = Array.from(options.values())
 
-  const aSum = aDetail?.analysis
-    ? readAnalysisSummary(aDetail.analysis.summary_json ?? aDetail.analysis)
-    : null
-  const bSum = bDetail?.analysis
-    ? readAnalysisSummary(bDetail.analysis.summary_json ?? bDetail.analysis)
-    : null
+  const aSum =
+    aDetail?.analysis.summary_json != null
+      ? readAnalysisSummary(aDetail.analysis.summary_json)
+      : null
+  const bSum =
+    bDetail?.analysis.summary_json != null
+      ? readAnalysisSummary(bDetail.analysis.summary_json)
+      : null
 
   return (
     <div className="mx-auto max-w-[1200px] px-4 py-6">
