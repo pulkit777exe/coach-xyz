@@ -663,4 +663,18 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `create unique index if not exists share_tokens_token_hash_idx
       on share_tokens (token_hash) where token_hash is not null;`,
   ],
+  [
+    `do $
+    begin
+      perform pg_advisory_xact_lock(hashtext('coachxyz_server_jobs_state_check'));
+      if not exists (
+        select 1 from pg_constraint
+        where conrelid = 'server_jobs'::regclass and conname = 'server_jobs_state_check'
+      ) then
+        alter table server_jobs drop constraint if exists server_jobs_status_check;
+        alter table server_jobs add constraint server_jobs_state_check
+          check (status in ('queued', 'processing', 'completed', 'failed', 'cancelled'));
+      end if;
+    end $;`,
+  ],
 ]

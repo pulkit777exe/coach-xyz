@@ -10,7 +10,7 @@
 import { withHistoryStore } from './historyStore'
 
 export type DurableJobKind = 'analysis' | 'ai_report'
-export type DurableJobStatus = 'queued' | 'processing' | 'completed' | 'failed'
+export type DurableJobStatus = 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled'
 
 export interface DurableJob<T = Record<string, unknown>> {
   kind: DurableJobKind
@@ -60,7 +60,8 @@ export const enqueueDurableJob = async <T extends Record<string, unknown>>(
         status = case when server_jobs.status = 'completed' then server_jobs.status else 'queued' end,
         next_attempt_at = case when server_jobs.status = 'completed' then server_jobs.next_attempt_at else now() end,
         last_error = case when server_jobs.status = 'completed' then server_jobs.last_error else null end,
-        updated_at = now();
+        updated_at = now()
+      where server_jobs.status <> 'cancelled';
     `
     return true as const
   })
@@ -97,14 +98,16 @@ export const claimDueJobs = async <T = Record<string, unknown>>(
   return claimed ?? []
 }
 
-export const completeJob = async (kind: DurableJobKind, key: string): Promise<void> => {
-  await withHistoryStore(async (db) => {
-    await db`
+export const completeJob = async (kind: DurableJobKind, key: string): Promise<boolean> => {
+  const rows = await withHistoryStore((db) =>
+    db<{ key: string }[]>`
       update server_jobs
       set status = 'completed', finished_at = now(), updated_at = now(), last_error = null
-      where kind = ${kind} and key = ${key};
-    `
-  })
+      where kind = ${kind} and key = ${key} and status = 'processing'
+      returning key;
+    `,
+  )
+  return Boolean(rows?.[0])
 }
 
 export interface JobFailure {
@@ -120,7 +123,7 @@ export const failJob = async (
   kind: DurableJobKind,
   key: string,
   failure: JobFailure,
-): Promise<DurableJobStatus> => {
+): Promise<DurableJobStatus | 'lease_lost'> => {
   const permanent = failure.permanent ?? false
   const rows = await withHistoryStore(
     (db) =>
@@ -138,11 +141,11 @@ export const failJob = async (
                                   ) end,
           last_error = ${failure.message.slice(0, 2000)},
           updated_at = now()
-        where kind = ${kind} and key = ${key}
+        where kind = ${kind} and key = ${key} and status = 'processing'
         returning status;
       `,
   )
-  return (rows?.[0]?.status ?? 'failed') as DurableJobStatus
+  return (rows?.[0]?.status as DurableJobStatus | undefined) ?? 'lease_lost'
 }
 
 /** Requeue jobs stuck in `processing` past the timeout (worker died mid-job). */
@@ -205,6 +208,30 @@ export const failStuckJobs = async (
   return rows ?? []
 }
 
+export const takePendingCancellations = async () =>
+  (await withHistoryStore((db) =>
+    db<{ key: string; engine_job_id: string }[]>`
+      update server_jobs set next_attempt_at = now() + interval '30 seconds'
+      where (kind, key) in (
+        select kind, key from server_jobs
+        where kind = 'analysis' and status = 'cancelled'
+          and finished_at is null and next_attempt_at <= now()
+        order by next_attempt_at
+        limit 4 for update skip locked
+      )
+      returning key, payload->>'engine_job_id' as engine_job_id;
+    `,
+  )) ?? []
+
+export const confirmEngineCancellation = async (key: string): Promise<void> => {
+  await withHistoryStore(async (db) => {
+    await db`
+      update server_jobs set finished_at = now(), updated_at = now()
+      where kind = 'analysis' and key = ${key} and status = 'cancelled' and finished_at is null;
+    `
+  })
+}
+
 export const queueCounts = async (
   kind: DurableJobKind,
 ): Promise<{ waiting: number; failed: number }> => {
@@ -229,13 +256,14 @@ export const pruneTerminalJobs = async (retentionMs: number): Promise<number> =>
   const rows = await withHistoryStore(
     (db) =>
       db<{ count: string | number }[]>`
-        select count(*) as count from (
+        with pruned as (
           delete from server_jobs
-          where status in ('completed', 'failed')
+          where status in ('completed', 'failed', 'cancelled')
             and finished_at is not null
             and finished_at < now() - (${Math.max(1, retentionMs)} || ' milliseconds')::interval
           returning 1
-        ) t;
+        )
+        select count(*) as count from pruned;
       `,
   )
   return Number(rows?.[0]?.count ?? 0)

@@ -18,7 +18,7 @@ import {
   updateAiReportJob,
 } from './aiReportData'
 import { persistAnalysisStatus } from './analyses'
-import { analyzeVideo, getEngineJobStatus, markEngineJobFailed } from './engine'
+import { analyzeVideo, cancelEngineAnalysis, getEngineJobStatus, markEngineJobFailed } from './engine'
 import { shutdownHistoryStore } from './historyStore'
 import { getJob, saveJob } from './jobs'
 import { logEvent } from './log'
@@ -42,6 +42,7 @@ import {
 import {
   claimDueJobs,
   completeJob,
+  confirmEngineCancellation,
   enqueueDurableJob,
   failJob,
   failStuckJobs,
@@ -49,6 +50,7 @@ import {
   queueCounts,
   reclaimStuckJobs,
   retryDelayMs,
+  takePendingCancellations,
 } from './serverJobsStore'
 import { isDbBackingOff } from './historyStore'
 import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
@@ -65,6 +67,8 @@ let drainTimer: ReturnType<typeof setInterval> | null = null
 let shuttingDown = false
 let analysisInFlight = 0
 let reportInFlight = 0
+let isDraining = false
+let nextCancellationSweepAt = 0
 
 // ── Enqueue paths ────────────────────────────────────────────────────────────
 
@@ -160,7 +164,7 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
       },
       DEFAULT_MODEL,
     )
-    await completeJob('analysis', job.key)
+    if (!(await completeJob('analysis', job.key))) return
     await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
   } catch (error) {
     const mapped = classifyProcessorError(error)
@@ -182,7 +186,7 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
         code: mapped.code,
         server_job_id: payload.server_job_id,
       })
-    } else {
+    } else if (status === 'queued') {
       logEvent('warn', 'analysis_job_retry_scheduled', {
         engine_job_id: payload.engine_job_id,
         attempt: job.attempts,
@@ -227,8 +231,34 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
   }
 }
 
+export async function deliverAnalysisCancellation(key: string, engineJobId: string): Promise<void> {
+  try {
+    await cancelEngineAnalysis(engineJobId, key)
+    await confirmEngineCancellation(key)
+  } catch (error) {
+    logEvent('warn', 'analysis_cancellation_pending', {
+      server_job_id: key,
+      error: error instanceof Error ? error.message : 'Engine cancellation failed',
+    })
+  }
+}
+
 async function drain(): Promise<void> {
-  if (shuttingDown || isDbBackingOff()) return
+  if (shuttingDown || isDbBackingOff() || isDraining) return
+  isDraining = true
+  try {
+    if (Date.now() >= nextCancellationSweepAt) {
+      nextCancellationSweepAt = Date.now() + 15_000
+      const pending = await takePendingCancellations()
+      for (const { key, engine_job_id } of pending) void deliverAnalysisCancellation(key, engine_job_id)
+    }
+    await drainAvailableJobs()
+  } finally {
+    isDraining = false
+  }
+}
+
+async function drainAvailableJobs(): Promise<void> {
   const analysisCapacity = Math.max(0, getAnalysisWorkerConcurrency() - analysisInFlight)
   const reportCapacity = Math.max(0, getReportWorkerConcurrency() - reportInFlight)
   const analysisBatch = Math.max(0, Math.min(ANALYSIS_DRAIN_BATCH, analysisCapacity))
@@ -356,7 +386,11 @@ const doBootReal = async () => {
   )
   registerSignalHandlers()
   // Drain immediately so work enqueued before boot does not wait for the first tick.
-  void drain()
+  void drain().catch((error) => {
+    logEvent('error', 'queue_drain_error', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+  })
 }
 
 export const bootWorkers = createIdempotentBoot(async () => {

@@ -109,6 +109,23 @@ export const resolveJobStatus = async (
   const access = checkAccess(request, serverJob)
   if (!access.ok) return { ok: false, status: access.status, body: access.body }
 
+  if (serverJob.cancellation_progress !== undefined) {
+    return {
+      ok: true,
+      status: 200,
+      body: statusResponse(serverJobId, {
+        state: 'failed',
+        stage: -1,
+        stage_name: 'Cancelled',
+        progress: serverJob.cancellation_progress,
+        complete: true,
+        error: 'Analysis cancelled.',
+        error_code: 'ANALYSIS_CANCELLED',
+        retryable: false,
+      }),
+    }
+  }
+
   // Read engine job status via HTTP (engine computes stage_name and video_ready)
   const result = await pollEngine(serverJob.engine_job_id, requestId(request))
 

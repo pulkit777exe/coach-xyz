@@ -8,7 +8,7 @@ import {
   getUserStats,
   getAnalysisStages,
   deleteAnalysis as defaultDeleteAnalysis,
-  persistAnalysisStatus as defaultPersistAnalysisStatus,
+  cancelAnalysis as defaultCancelAnalysis,
   updateAnalysisDisplayName as defaultUpdateAnalysisDisplayName,
 } from '../lib/analyses'
 import {
@@ -43,6 +43,7 @@ import { badRequest, buildError } from '../lib/errors'
 import { serviceGuard, serviceGuardEnabled, SERVICE_HEADERS } from '../lib/serviceGuard'
 import { auditRoute } from '../lib/audit'
 import { admitReanalysis } from '../lib/admission'
+import { deliverAnalysisCancellation } from '../lib/workerLifecycle'
 import { redactWellness, resolveMedicalAccess } from '../lib/permissions'
 
 export function generateSimpleResponse(
@@ -61,7 +62,7 @@ export type AuthRouteDeps = {
   getStudentFindings?: typeof defaultGetStudentFindings
   getUserAnalysisById?: typeof defaultGetUserAnalysisById
   deleteAnalysis?: typeof defaultDeleteAnalysis
-  persistAnalysisStatus?: typeof defaultPersistAnalysisStatus
+  cancelAnalysis?: typeof defaultCancelAnalysis
   updateAnalysisDisplayName?: typeof defaultUpdateAnalysisDisplayName
   failEngineJobForServerJob?: typeof defaultFailEngineJobForServerJob
 }
@@ -74,7 +75,7 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
   const getStudentFindings = deps.getStudentFindings ?? defaultGetStudentFindings
   const getUserAnalysisById = deps.getUserAnalysisById ?? defaultGetUserAnalysisById
   const deleteAnalysis = deps.deleteAnalysis ?? defaultDeleteAnalysis
-  const persistAnalysisStatus = deps.persistAnalysisStatus ?? defaultPersistAnalysisStatus
+  const cancelAnalysis = deps.cancelAnalysis ?? defaultCancelAnalysis
   const updateAnalysisDisplayName =
     deps.updateAnalysisDisplayName ?? defaultUpdateAnalysisDisplayName
   const failEngineJobForServerJob =
@@ -499,9 +500,6 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
           )
         },
       )
-      // Cancel a running analysis. Failing the engine job stops status polling
-      // from ever completing it, and the cancel-guard in persistAnalysisStatus
-      // keeps late worker completions from resurrecting it.
       .post('/api/auth/user/:auth0Id/analyses/:jobId/cancel', async ({ params, request, set }) => {
         const { auth0Id, jobId } = params
         if (!auth0Id || !jobId) {
@@ -517,28 +515,16 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
           set.status = authz.status
           return authz.body
         }
-        if (analysis.complete) {
-          return badRequest(set, 'Analysis is already complete')
+        if (analysis.error_code === 'ANALYSIS_CANCELLED') return { cancelled: true }
+        if (analysis.complete) return badRequest(set, 'Analysis is already complete')
+        const engineJobId = await cancelAnalysis(auth0Id, jobId)
+        if (!engineJobId) {
+          const current = await getUserAnalysisById(auth0Id, jobId)
+          if (current?.error_code === 'ANALYSIS_CANCELLED') return { cancelled: true }
+          set.status = 409
+          return buildError('BAD_REQUEST', 'Analysis changed before cancellation.', false)
         }
-        await failEngineJobForServerJob(jobId, 'Analysis cancelled.')
-        await persistAnalysisStatus({
-          serverJobId: jobId,
-          engineJobId: analysis.engine_job_id,
-          sessionToken: analysis.session_token,
-          playerIndex: analysis.player_index,
-          model: analysis.model,
-          status: {
-            stage: -1,
-            stage_name: 'Cancelled',
-            progress: analysis.progress ?? 0,
-            complete: true,
-            video_ready: false,
-            summary: null,
-            error: 'Analysis cancelled.',
-            error_code: 'ANALYSIS_CANCELLED',
-            retryable: false,
-          },
-        })
+        void deliverAnalysisCancellation(jobId, engineJobId)
         auditRoute(request, auth0Id, 'analysis.cancelled', 'analysis', jobId)
         set.status = 200
         return { cancelled: true }

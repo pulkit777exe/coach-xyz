@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 
 import { beforeAll, describe, expect, test } from 'bun:test'
 
+import { cancelAnalysis, getAnalysisByServerJobId, persistAnalysisStatus } from '../src/lib/analyses'
+import { claimDueJobs, completeJob, enqueueDurableJob, failJob } from '../src/lib/serverJobsStore'
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
 import { setAttendanceBatch } from '../src/lib/orgAttendance'
 import { inviteOrgMember, listMembershipsForUser, listOrgMembers } from '../src/lib/orgMembers'
@@ -68,5 +70,52 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
     expect(await setAttendanceBatch(orgId, [entry])).toMatchObject([
       { student_id: studentId, status: 'present' },
     ])
+  })
+  test('cancels queued and claimed jobs and rejects late worker transitions', async () => {
+    const orgId = `fixture|cancellation-${randomUUID()}`
+    const queuedId = randomUUID()
+    const claimedId = randomUUID()
+    const engineId = randomUUID()
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`
+        insert into analysis_history (auth0_id, server_job_id, engine_job_id, model)
+        values (${orgId}, ${queuedId}, ${engineId}, 'fixture'),
+               (${orgId}, ${claimedId}, ${engineId}, 'fixture');
+      `
+    })
+    await enqueueDurableJob('analysis', claimedId, { engine_job_id: engineId })
+    expect((await claimDueJobs('analysis', 10)).some(({ key }) => key === claimedId)).toBe(true)
+    await enqueueDurableJob('analysis', queuedId, { engine_job_id: engineId })
+
+    expect(await cancelAnalysis(orgId, queuedId)).toBe(engineId)
+    expect(await cancelAnalysis(orgId, claimedId)).toBe(engineId)
+    expect(await cancelAnalysis(orgId, claimedId)).toBeNull()
+    await enqueueDurableJob('analysis', queuedId, { engine_job_id: engineId })
+    expect(await claimDueJobs('analysis', 10)).toHaveLength(0)
+    expect(await completeJob('analysis', claimedId)).toBe(false)
+    expect(await failJob('analysis', claimedId, { message: 'late failure' })).toBe('lease_lost')
+
+    await persistAnalysisStatus({
+      serverJobId: claimedId,
+      engineJobId: engineId,
+      sessionToken: null,
+      playerIndex: null,
+      model: 'fixture',
+      status: {
+        stage: 6,
+        stage_name: 'Complete',
+        progress: 100,
+        complete: true,
+        video_ready: true,
+        summary: null,
+        error: null,
+        error_code: null,
+        retryable: false,
+      },
+    })
+    expect(await getAnalysisByServerJobId(claimedId)).toMatchObject({
+      error_code: 'ANALYSIS_CANCELLED',
+      video_ready: false,
+    })
   })
 })

@@ -18,6 +18,10 @@ export default new Elysia().get('/api/download/:jobId', async ({ params, request
     return resolved.body
   }
   const serverJob = resolved.serverJob
+  if (serverJob.cancellation_progress !== undefined) {
+    set.status = 404
+    return buildError('JOB_NOT_FOUND', 'Video is unavailable for a cancelled analysis.', false)
+  }
 
   const gate = await gateRateLimit(request, set, {
     check: () => checkDownloadLimit(capabilityLimitKey(request, queryCaller)),

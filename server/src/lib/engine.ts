@@ -59,7 +59,7 @@ export type EngineRequestOpts<T> = {
   timeoutMs?: number
   accept?: string
   range?: string | null
-  redirect?: RequestRedirect
+  redirect?: RequestInit['redirect']
   /** Non-ok mapping (default: structured errors pass through). */
   mapNotOk?: (res: Response) => Promise<T>
   /** Connectivity mapping (default: throw ENGINE_UNAVAILABLE). */
@@ -271,6 +271,17 @@ export const getEngineJobStatus = async (
       ({ status: 'found', data: (await res.json()) as EngineJobStatus }) as const,
   })
 }
+
+export const cancelEngineAnalysis = async (
+  engineJobId: string,
+  requestId?: string | null,
+): Promise<void> =>
+  engineRequest<void>(`/jobs/${encodeURIComponent(engineJobId)}/cancel?reserve_missing=true`, {
+    method: 'POST',
+    requestId,
+    timeoutMs: 10_000,
+    parse: async () => undefined,
+  })
 
 export const markEngineJobFailed = async (
   engineJobId: string,

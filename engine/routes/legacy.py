@@ -55,9 +55,10 @@ async def analyze(request: Request):
         sport=body.get("sport"),
         render=body.get("render", True),
     )
-    if jobs.get(job_id) is None:
+    existing = jobs.get(job_id)
+    if existing is None:
         jobs.create(job_id, build_params(req))
-    elif jobs.get(job_id)["state"] in ("failed", "cancelled"):
+    elif existing["state"] == "failed":
         jobs.retry(job_id)
     while True:
         job = jobs.require(job_id)

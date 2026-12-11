@@ -64,8 +64,8 @@ def job_file(job_id: str, name: str):
 
 
 @router.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: str):
-    return jobs.view(jobs.cancel(job_id))
+def cancel_job(job_id: str, reserve_missing: bool = False):
+    return jobs.view(jobs.cancel(job_id, reserve_missing=reserve_missing))
 
 
 @router.post("/jobs/{job_id}/retry", status_code=202)

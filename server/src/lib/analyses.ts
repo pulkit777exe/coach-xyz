@@ -2,7 +2,7 @@ import type { SQL } from 'bun'
 
 import type { Player } from '../types'
 import type { RequestMeta } from './requestMeta'
-import { withHistoryStore } from './historyStore'
+import { withHistoryStore, withTransaction } from './historyStore'
 import { persistFindings, type FindingRecord } from './findings'
 import { persistPlayerEvents } from './registry'
 import { logEvent } from './log'
@@ -212,7 +212,7 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
       const existing = await tx<{ complete: boolean; error_code: string | null }[]>`
       select complete, error_code from analysis_history
       where server_job_id = ${record.serverJobId}
-      limit 1;
+      limit 1 for update;
     `
       if (existing?.[0]?.complete && existing[0].error_code === 'ANALYSIS_CANCELLED') {
         await tx`
@@ -330,6 +330,38 @@ export const persistAnalysisStatus = async (record: AnalysisStatusRecord): Promi
     // observe-only telemetry; never block persistence
   }
 }
+
+export const cancelAnalysis = async (
+  auth0Id: string,
+  serverJobId: string,
+): Promise<string | null> =>
+  withTransaction(async (tx) => {
+    const [analysis] = await tx<{ engine_job_id: string }[]>`
+      update analysis_history
+      set stage = -1, stage_name = 'Cancelled', complete = true, video_ready = false,
+          summary_json = null, error_code = 'ANALYSIS_CANCELLED',
+          error_message = 'Analysis cancelled.', completed_at = now(), updated_at = now(),
+          status_json = jsonb_build_object(
+            'stage', -1, 'stage_name', 'Cancelled', 'progress', coalesce(progress, 0),
+            'complete', true, 'video_ready', false, 'summary', null,
+            'error', 'Analysis cancelled.', 'error_code', 'ANALYSIS_CANCELLED', 'retryable', false
+          )
+      where auth0_id = ${auth0Id} and server_job_id = ${serverJobId} and not complete
+      returning engine_job_id;
+    `
+    if (!analysis) return null
+    await tx`
+      insert into server_jobs (kind, key, payload, status)
+      values ('analysis', ${serverJobId}, jsonb_build_object('engine_job_id', ${analysis.engine_job_id}::text), 'cancelled')
+      on conflict (kind, key) do update set
+        status = 'cancelled', finished_at = null, next_attempt_at = now(), updated_at = now();
+    `
+    await tx`
+      insert into analysis_stages (server_job_id, stage, stage_name)
+      values (${serverJobId}, -1, 'Cancelled');
+    `
+    return analysis.engine_job_id
+  })
 
 export const deleteAnalysis = async (auth0Id: string, serverJobId: string): Promise<boolean> => {
   return (
