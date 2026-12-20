@@ -8,12 +8,9 @@ services:
     region: frankfurt
     rootDir: engine
     dockerfilePath: Dockerfile
-    plan: starter
+    # Temporary free-tier engine: local data is lost on restart/redeploy.
+    plan: free
     healthCheckPath: /health
-    disk:
-      name: coachxyz-staging-media
-      mountPath: /app/data
-      sizeGB: 5
     envVars:
       - key: PORT
         value: "8001"
@@ -39,11 +36,9 @@ services:
     envVars:
       - key: PORT
         value: "8000"
+      # Free web services cannot receive private traffic; use the engine HTTPS URL.
       - key: ENGINE_URL
-        fromService:
-          name: coachxyz-staging-engine
-          type: web
-          property: hostport
+        sync: false
       - key: FRONTEND_URL
         value: https://coachxyz-staging.vercel.app
       - key: DATABASE_URL

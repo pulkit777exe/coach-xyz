@@ -129,14 +129,14 @@ remain open release checks. The four-role tests exercise local route policies an
 ## Isolated staging setup — 20 December 2026
 
 - Source branch: `codex/staging`. The Render Blueprint lives at `render.staging.yaml` and
-  uses separate server and engine services, with a 5 GB engine disk. The production deploy
+  uses separate free server and engine services with ephemeral local media. The production deploy
   workflow still targets main/master only. CI also runs for the staging branch.
 - Database: fresh `coachxyz-staging` Neon project (Postgres 17), with a dedicated
   `coachxyz_staging_app` database and separate synthetic integration-test databases.
 - Frontend: dedicated Vercel project `coachxyz-staging`, verified domain
   `https://coachxyz-staging.vercel.app`. Its service token and Auth0 session secret
   are generated independently and stored in project secrets.
-- Render plan requires a payment method before the paid engine and disk can be applied.
+- The temporary free Render engine uses its public HTTPS URL and shared service token. Upgrade to a paid engine with a persistent disk before restart-recovery validation.
   Auth0 admin sign-in is required to configure the separate staging application and connection.
   Keep test accounts and external email/model credentials isolated.
 
