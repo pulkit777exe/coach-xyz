@@ -12,6 +12,18 @@ let root: Root
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 beforeEach(() => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  )
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -20,15 +32,28 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.unstubAllGlobals()
   vi.resetModules()
 })
 
+async function renderHeader() {
+  const [{ default: HeaderClient }, { PreferencesProvider }, { ThemeProvider }] = await Promise.all(
+    [import('./HeaderClient'), import('@/lib/preferences'), import('next-themes')],
+  )
+  await act(async () => {
+    root.render(
+      <ThemeProvider>
+        <PreferencesProvider>
+          <HeaderClient user={null} />
+        </PreferencesProvider>
+      </ThemeProvider>,
+    )
+  })
+}
+
 describe('HeaderClient marketing nav', () => {
   test('mobile menu toggles aria state, links controls, and closes/restores on Escape', async () => {
-    const { default: HeaderClient } = await import('./HeaderClient')
-    await act(async () => {
-      root.render(<HeaderClient user={null} />)
-    })
+    await renderHeader()
 
     const toggle = document.body.querySelector(
       'button[aria-label="Open menu"]',
@@ -46,6 +71,9 @@ describe('HeaderClient marketing nav', () => {
     ) as HTMLButtonElement | null
     expect(closeToggle?.getAttribute('aria-expanded')).toBe('true')
     expect(document.getElementById('marketing-mobile-menu')).not.toBeNull()
+    expect(
+      document.querySelector('#marketing-mobile-menu select[aria-label="Appearance theme"]'),
+    ).not.toBeNull()
 
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
@@ -58,10 +86,7 @@ describe('HeaderClient marketing nav', () => {
   })
 
   test('desktop nav group exposes menu semantics and Escape returns focus to toggle', async () => {
-    const { default: HeaderClient } = await import('./HeaderClient')
-    await act(async () => {
-      root.render(<HeaderClient user={null} />)
-    })
+    await renderHeader()
 
     const groupToggle = Array.from(
       document.body.querySelectorAll('button[aria-haspopup="menu"]'),

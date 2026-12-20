@@ -1,11 +1,11 @@
 # CI — runs lint/type-check/tests/build for all three deployable services
-# on every pull request and on pushes to main/master.
+# on every pull request and on pushes to main/master or the isolated staging branch.
 name: CI
 
 on:
   pull_request:
   push:
-    branches: [main, master]
+    branches: [main, master, codex/staging]
 
 # Read-only by default: CI only needs to fetch the repository.
 permissions:
@@ -193,7 +193,7 @@ jobs:
 
       - name: Unit tests (vitest)
         working-directory: web-next
-        run: npm test
+        run: npm test -- --no-file-parallelism
 
       - name: Build
         working-directory: web-next

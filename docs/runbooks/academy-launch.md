@@ -125,3 +125,34 @@ listed the existing coached-server and coached-engine services with no separate 
 service or preview. Local Docker access was also unavailable. Real Postgres integration,
 Auth0 personas, Resend receipt, storage recovery and the consented-footage pilot therefore
 remain open release checks. The four-role tests exercise local route policies and UI behavior.
+
+## Isolated staging setup — 20 December 2026
+
+- Source branch: `codex/staging`. The Render Blueprint lives at `render.staging.yaml` and
+  uses separate server and engine services, with a 5 GB engine disk. The production deploy
+  workflow still targets main/master only. CI also runs for the staging branch.
+- Database: fresh `coachxyz-staging` Neon project (Postgres 17), with a dedicated
+  `coachxyz_staging_app` database and separate synthetic integration-test databases.
+- Frontend: dedicated Vercel project `coachxyz-staging`, verified domain
+  `https://coachxyz-staging.vercel.app`. Its service token and Auth0 session secret
+  are generated independently and stored in project secrets.
+- Render plan requires a payment method before the paid engine and disk can be applied.
+  Auth0 admin sign-in is required to configure the separate staging application and connection.
+  Keep test accounts and external email/model credentials isolated.
+
+Database-backed verification completed locally against the new Neon project:
+
+- Fresh-schema academy suite: 11 passed, including the DDL dependency regression,
+  assignment follow-up, attendance and queue transactions, cancellation, retention,
+  byte-range media and legacy report migration.
+- Separate four-role HTTP test: 47 assertions passed for invitations, team access,
+  objectives, attendance, report creation and player isolation. It exposed an absolute-URL
+  membership guard defect, now corrected.
+- Authenticated organization smoke: 51 checks passed. Email routes returned their expected
+  configuration error because real mail delivery was intentionally disabled.
+- Synthetic media smoke: real Bun server and FastAPI engine, test database and temporary
+  local media storage passed upload, tracking selection, analysis completion, byte ranges,
+  rerun and deletion. The fixture uses mocked pose/model outputs.
+
+Hosted browser sessions with actual Auth0 personas, persistent-disk restart, real model
+quality and approved inbox delivery remain release gates.

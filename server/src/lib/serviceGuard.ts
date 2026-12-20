@@ -339,7 +339,11 @@ export const serviceGuard = new Elysia({ name: 'serviceGuard' }).onBeforeHandle(
     const verifiedAuth0Id = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
     const memberRole =
       resourceAuth0Id && verifiedAuth0Id
-        ? await resolveMemberRoleForPath(request.url, resourceAuth0Id, verifiedAuth0Id)
+        ? await resolveMemberRoleForPath(
+            new URL(request.url).pathname,
+            resourceAuth0Id,
+            verifiedAuth0Id,
+          )
         : null
 
     const outcome = verifyServiceIdentity(

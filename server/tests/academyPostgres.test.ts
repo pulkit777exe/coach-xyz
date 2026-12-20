@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
 import { beforeAll, describe, expect, test } from 'bun:test'
+import { Elysia } from 'elysia'
+import authRoute from '../src/routes/auth'
+import meRoute from '../src/routes/me'
+import orgRoute from '../src/routes/org'
+import membersRoute from '../src/routes/members'
+import teamsRoute from '../src/routes/teams'
 
 import {
   cancelAnalysis,
@@ -54,6 +60,180 @@ test('fresh schema DDL orders each dependency before its indexes, foreign keys a
 
 describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on Postgres', () => {
   beforeAll(ensureInitialized, 30_000)
+
+  test('four academy roles complete their scoped HTTP workflows using verified identities', async () => {
+    const suffix = randomUUID()
+    const ids = {
+      owner: `fixture|owner-${suffix}`,
+      head: `fixture|head-${suffix}`,
+      junior: `fixture|junior-${suffix}`,
+      player: `fixture|player-${suffix}`,
+      foreign: `fixture|foreign-${suffix}`,
+    }
+    const email = (role: keyof typeof ids) => `${role}-${suffix}@example.com`
+    const org = `/api/org/${encodeURIComponent(ids.owner)}`
+    const previousToken = process.env.SERVICE_TOKEN
+    const token = 'academy-fixture-http-token'
+    process.env.SERVICE_TOKEN = token
+    const app = new Elysia()
+      .use(authRoute)
+      .use(orgRoute)
+      .use(meRoute)
+      .use(membersRoute)
+      .use(teamsRoute)
+    async function call(role: keyof typeof ids, method: string, path: string, body?: unknown) {
+      const res = await app.handle(
+        new Request(`http://staging.test${path}`, {
+          method,
+          headers: {
+            'content-type': 'application/json',
+            'x-service-token': token,
+            'x-verified-auth0-id': ids[role],
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      )
+      type FixtureResponse = {
+        team: { id: string }
+        student: { id: string }
+        token: string
+        role: string
+        students: Array<{ id: string }>
+        objective: { id: string }
+        report: { id: string }
+        objectives: Array<{ id: string }>
+        records: unknown[]
+      }
+      return { status: res.status, body: (await res.json()) as FixtureResponse }
+    }
+    const expectStatus = async (
+      role: keyof typeof ids,
+      method: string,
+      path: string,
+      status: number,
+      body?: unknown,
+    ) => {
+      const response = await call(role, method, path, body)
+      expect(response.status, `${role} ${method} ${path}`).toBe(status)
+      return response.body
+    }
+    try {
+      await expectStatus('owner', 'POST', '/api/auth/sync', 200, {
+        sub: ids.owner,
+        name: 'Owner',
+        email: email('owner'),
+        email_verified: true,
+      })
+      const a = (
+        await expectStatus('owner', 'POST', `${org}/teams`, 201, {
+          name: 'Team A',
+          sport: 'football',
+        })
+      ).team.id
+      const b = (
+        await expectStatus('owner', 'POST', `${org}/teams`, 201, {
+          name: 'Team B',
+          sport: 'football',
+        })
+      ).team.id
+      const athlete = (
+        await expectStatus('owner', 'POST', `${org}/students`, 201, {
+          full_name: 'Player A',
+          email: email('player'),
+          sport: 'football',
+          team_id: a,
+        })
+      ).student.id
+      const foreign = (
+        await expectStatus('owner', 'POST', `${org}/students`, 201, {
+          full_name: 'Player B',
+          email: email('foreign'),
+          sport: 'football',
+          team_id: b,
+        })
+      ).student.id
+      for (const role of ['head', 'junior', 'player', 'foreign'] as const) {
+        await expectStatus(role, 'POST', '/api/auth/sync', 200, {
+          sub: ids[role],
+          name: role,
+          email: email(role),
+          email_verified: true,
+        })
+        const membership =
+          role === 'head' ? 'head_coach' : role === 'junior' ? 'junior_coach' : 'player'
+        const invite = await expectStatus('owner', 'POST', `${org}/invites`, 201, {
+          email: email(role),
+          role: membership,
+        })
+        const accepted = await expectStatus(role, 'POST', '/api/me/invites/accept', 200, {
+          token: invite.token,
+        })
+        expect(accepted.role).toBe(membership)
+      }
+      for (const role of ['head', 'junior'] as const) {
+        await expectStatus('owner', 'POST', `${org}/teams/${a}/members`, 201, {
+          member_auth0_id: ids[role],
+          role: 'coach',
+        })
+      }
+      expect((await expectStatus('owner', 'GET', `${org}/students`, 200)).students).toHaveLength(2)
+      for (const role of ['head', 'junior'] as const) {
+        expect(
+          (await expectStatus(role, 'GET', `${org}/students`, 200)).students.map(
+            (row: { id: string }) => row.id,
+          ),
+        ).toEqual([athlete])
+        await expectStatus(role, 'GET', `${org}/students/${foreign}`, 404)
+      }
+      const objective = (
+        await expectStatus('head', 'POST', `${org}/objectives`, 201, {
+          student_id: athlete,
+          title: 'Instep kick drill',
+          description: '5 repetitions',
+          due_on: '2027-01-01',
+        })
+      ).objective
+      await expectStatus('junior', 'POST', `${org}/objectives`, 403, {
+        student_id: athlete,
+        title: 'Unauthorized assignment',
+      })
+      await expectStatus('junior', 'PUT', `${org}/attendance`, 200, {
+        student_id: athlete,
+        session_date: '2026-12-20',
+        status: 'present',
+      })
+      await expectStatus('junior', 'POST', `${org}/invites`, 403, {
+        email: 'denied@example.com',
+        role: 'player',
+      })
+      await expectStatus('junior', 'POST', `${org}/schedule`, 403, {
+        team_id: a,
+        title: 'Unauthorized practice',
+        starts_at: '2027-01-01T00:00:00Z',
+        event_type: 'practice',
+      })
+      const reports = await expectStatus('junior', 'POST', `${org}/reports`, 201, {
+        student_id: athlete,
+        report_type: 'progress',
+        title: 'Weekly progress',
+      })
+      expect(reports.report.id).toBeTruthy()
+      const personal = await expectStatus('player', 'GET', '/api/me/objectives', 200)
+      expect(personal.objectives.map((row: { id: string }) => row.id)).toContain(objective.id)
+      expect((await expectStatus('player', 'GET', '/api/me/attendance', 200)).records).toHaveLength(
+        1,
+      )
+      await expectStatus('player', 'GET', `/api/me/reports/${reports.report.id}`, 200)
+      await expectStatus('foreign', 'GET', `/api/me/reports/${reports.report.id}`, 404)
+      expect(
+        (await expectStatus('foreign', 'GET', '/api/me/objectives', 200)).objectives,
+      ).toHaveLength(0)
+      await expectStatus('player', 'GET', `${org}/students`, 403)
+    } finally {
+      if (previousToken === undefined) delete process.env.SERVICE_TOKEN
+      else process.env.SERVICE_TOKEN = previousToken
+    }
+  }, 120_000)
 
   test('bootstraps an owner and resolves staff and player memberships from coach_users', async () => {
     const suffix = randomUUID()
