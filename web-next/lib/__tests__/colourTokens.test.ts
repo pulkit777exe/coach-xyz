@@ -275,7 +275,7 @@ describe('rule 2 — every first-party dark: colour pair is classified and legit
     const first = RESULT.rule2.firstParty
     expect(first.length).toBeGreaterThanOrEqual(15)
     const counts = kindTally(first)
-    expect(counts.get('A') ?? 0).toBeGreaterThanOrEqual(4)
+    expect(counts.get('A') ?? 0).toBeGreaterThanOrEqual(3)
     expect(counts.get('C') ?? 0).toBeGreaterThanOrEqual(1)
     expect(counts.get('D') ?? 0).toBeGreaterThanOrEqual(1)
     expect(counts.get('S') ?? 0).toBeGreaterThanOrEqual(1)
@@ -283,7 +283,7 @@ describe('rule 2 — every first-party dark: colour pair is classified and legit
 
   test('first-party kind-A sites equal the darkVariantTokens GRANDFATHERED table, both ways', () => {
     // Kind A is not a violation — it is remitted to the OTHER guard's named table
-    // (the four `LandingPage` `dark:bg-white/10` sites, each measured per site by
+    // (the three `LandingPage` `dark:bg-white/10` sites, each measured per site by
     // scripts/measureDarkVariantDeltas.mjs). So this guard must not re-decide them:
     // an A site NOT in that table is a new offender, and a table entry with no A site
     // behind it is a stale permission. The table is READ from that file rather than
@@ -363,8 +363,8 @@ describe('rule 2 — every first-party dark: colour pair is classified and legit
     const { darkVariantFailures, darkVariantReport } =
       await import('../../scripts/measureDarkVariantDeltas.mjs')
     expect(darkVariantFailures).toEqual([])
-    expect(darkVariantReport).toContain('sites measured: 4')
-    expect(darkVariantReport).toContain('rounded Δ (dark): 8, 2, 4, 8')
+    expect(darkVariantReport).toContain('sites measured: 3')
+    expect(darkVariantReport).toContain('rounded Δ (dark): 2, 3, 7')
     expect(darkVariantReport).toContain('light Δ is 0 by construction')
   })
 })

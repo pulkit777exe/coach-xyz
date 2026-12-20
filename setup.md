@@ -163,15 +163,30 @@ Open the Command Palette (`Ctrl+Shift+P`) → "Tasks: Run Task" to use them.
 
 ## Coach dashboard & player hub
 
-Accounts have a `role` (`coach` | `player`), defaulting to `coach` on first login:
+Account roles (`coach` or `player`) describe how the account originated.
+Live membership roles determine the available actions in each academy.
 
-- **Coach** — `/dashboard/*`: role-differentiated home, Students (roster CRUD, CSV import, invites, teams), Teams, Members (staff roles + single-use token invites), Audit log, Attendance grid + batch entry, Schedule calendar, Objectives kanban, Training plans, Wellness check-ins (medical-gated), Reports (print/email/AI-generated) + detail, Analyses history + detail + chat + findings + clips, Search (⌘K palette + global), Settings (profile, preferences, org).
-- **Player** — `/player`: read-only self view (own analyses + uploads, attendance, performance, reports, objectives, team schedule). A player's login email auto-links to their `students` row on first login (`students.account_auth0_id`), flipping the role to `player`; the dashboard then redirects them to `/player`.
+| Membership | Main workflow |
+|---|---|
+| Owner | Set up a workspace and teams, add roster entries, invite staff and players, manage usage and permissions, and monitor reports. |
+| Head coach | Manage assigned teams, run analyses, review findings, assign objectives, schedule sessions and send reports. |
+| Junior coach | Read assigned team information, analyze clips, mark attendance and draft reports. |
+| Player | View the personal hub, analyses, feedback, objectives, reports, attendance and schedule; upload clips and submit a follow-up. |
 
-Role enforcement lives in the server guard (`serviceGuard.ts` + `permissions.ts`,
-14-permission vocabulary over org roles owner/admin/head_coach/assistant_coach/
-coach/analyst/medical/player); the UI gates (`app/dashboard/layout.tsx`,
-`app/player/page.tsx`, `lib/nav.ts`) are UX-layer only.
+Sign in using the address on your invitation and accept the link. The new
+academy becomes the selected workspace. Use the organization selector to
+switch between active memberships. A newly invited account on a fresh device
+opens the academy when its personal workspace is empty.
+
+The dashboard is served at `/dashboard`; the Player Hub is served at
+`/player` or the dashboard landing of a selected player membership.
+Role enforcement lives in the server guard (`serviceGuard.ts` and
+`permissions.ts`), with organization/team/self scopes. The role-specific
+navigation and controls reflect those server permissions.
+
+The current self-service player scope supports one linked roster enrollment;
+simultaneous player enrollment across multiple academies still needs explicit
+selection.
 
 ## Test suites
 

@@ -24,6 +24,8 @@ import { deleteReport, getReport } from '../src/lib/orgReports'
 import downloadRoute from '../src/routes/download'
 import { enqueueAnalysis } from '../src/lib/workerLifecycle'
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
+import { createObjective, submitObjectiveFollowup } from '../src/lib/orgObjectives'
+import { applyCoachFindingReviews, saveCoachFindingReview } from '../src/lib/coachFindingReviews'
 import { setAttendanceBatch } from '../src/lib/orgAttendance'
 import { inviteOrgMember, listMembershipsForUser, listOrgMembers } from '../src/lib/orgMembers'
 
@@ -60,11 +62,88 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       role: 'head_coach',
       display_name: 'Academy Owner',
     })
+    expect(await listMembershipsForUser(staffId)).toContainEqual({
+      org_auth0_id: staffId,
+      role: 'owner',
+      display_name: 'Test Coach',
+      has_workspace_data: false,
+    })
+    expect(
+      (await listMembershipsForUser(orgId)).find((o) => o.org_auth0_id === orgId),
+    ).toMatchObject({ role: 'owner', has_workspace_data: true })
+
     expect(await listMembershipsForUser(playerId)).toContainEqual({
       org_auth0_id: orgId,
       role: 'player',
       display_name: 'Academy Owner',
     })
+  })
+
+  test('links coach feedback and permits only the assigned athlete’s completed follow-up', async () => {
+    const org = `fixture|coaching-${randomUUID()}`
+    const studentId = randomUUID()
+    const otherId = randomUUID()
+    const first = `base-${randomUUID()}`
+    const next = `next-${randomUUID()}`
+    const foreign = `other-${randomUUID()}`
+    try {
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`insert into students (id, auth0_id, full_name) values
+          (${studentId}, ${org}, 'Assigned'), (${otherId}, ${org}, 'Other')`
+        await db`insert into analysis_history (server_job_id, engine_job_id, model, auth0_id, student_id, complete, summary_json, requested_at) values
+          (${first}, ${first}, 'sample', ${org}, ${studentId}, true, '{}'::jsonb, now() - interval '1 day'),
+          (${next}, ${next}, 'sample', ${org}, ${studentId}, true, '{}'::jsonb, now() + interval '1 hour'),
+          (${foreign}, ${foreign}, 'sample', ${org}, ${otherId}, true, '{}'::jsonb, now() + interval '1 hour')`
+        await db`insert into findings (id, server_job_id, category, observation) values ('f1', ${first}, 'technique', 'Original')`
+      })
+      expect(await saveCoachFindingReview(org, first, 'f1', org, 'flagged', 'Coach note')).toBe(
+        true,
+      )
+      expect(await saveCoachFindingReview(org, first, 'f1', org, 'approved', null)).toBe(false)
+      expect(
+        await applyCoachFindingReviews(first, {
+          findings: [{ id: 'f1', observation: 'Original' }],
+        }),
+      ).toEqual({
+        findings: [
+          {
+            id: 'f1',
+            observation: 'Original',
+            review_state: 'flagged',
+            coach_correction: 'Coach note',
+          },
+        ],
+      })
+      expect(
+        await createObjective(org, org, {
+          title: 'Invalid',
+          student_id: otherId,
+          analysis_job_id: first,
+        }),
+      ).toBeNull()
+      const objective = await createObjective(org, org, {
+        title: 'Practice',
+        student_id: studentId,
+        finding_id: 'f1',
+        analysis_job_id: first,
+      })
+      expect(objective).not.toBeNull()
+      if (!objective) throw new Error('Missing objective')
+      expect(await submitObjectiveFollowup(org, otherId, objective.id, foreign)).toBeNull()
+      expect(await submitObjectiveFollowup(org, studentId, objective.id, foreign)).toBeNull()
+      expect(await submitObjectiveFollowup(org, studentId, objective.id, first)).toBeNull()
+      expect(await submitObjectiveFollowup(org, studentId, objective.id, next)).toMatchObject({
+        followup_analysis_job_id: next,
+      })
+      expect(await submitObjectiveFollowup(org, studentId, objective.id, next)).toBeNull()
+    } finally {
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`delete from training_objectives where org_auth0_id = ${org}`
+        await db`delete from findings where server_job_id = ${first}`
+        await db`delete from analysis_history where auth0_id = ${org}`
+        await db`delete from students where auth0_id = ${org}`
+      })
+    }
   })
 
   test('imports reports from the legacy table once without reviving deleted reports', async () => {

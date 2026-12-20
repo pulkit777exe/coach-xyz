@@ -497,6 +497,7 @@ export type DashboardAnalysis = {
   video_key: string | null
   reanalyzed_from_job_id: string | null
   analysis_kind: string | null
+  unreviewed_findings?: number
 }
 
 export type DashboardStats = {
@@ -516,6 +517,7 @@ export type GetUserAnalysesOpts = {
   sport?: string
   dateFrom?: string
   dateTo?: string
+  scopeTeamIds?: string[] | null
 }
 
 export const getUserAnalyses = async (
@@ -554,10 +556,19 @@ export const getUserAnalyses = async (
       const dateToFilter = dateTo
         ? db`and a.requested_at < (${dateTo}::date + interval '1 day')`
         : db``
-      const where = db`where a.auth0_id = ${auth0Id} ${unlinkedFilter} ${qFilter} ${statusFilter} ${sportFilter} ${dateFromFilter} ${dateToFilter}`
+      const scopeFilter =
+        opts.scopeTeamIds === null || opts.scopeTeamIds === undefined
+          ? db``
+          : db`and exists (
+        select 1 from students st where st.id = a.student_id and st.auth0_id = a.auth0_id and st.team_id = any(${opts.scopeTeamIds}::uuid[])
+      )`
+      const where = db`where a.auth0_id = ${auth0Id} ${unlinkedFilter} ${qFilter} ${statusFilter} ${sportFilter} ${dateFromFilter} ${dateToFilter} ${scopeFilter}`
       const [rows, countRows] = await Promise.all([
         db<DashboardAnalysis[]>`
-          select ${db.unsafe(ANALYSES_SELECT_COLUMNS)}
+          select ${db.unsafe(ANALYSES_SELECT_COLUMNS)},
+            (select count(*)::int from findings f
+              where f.server_job_id = a.server_job_id and f.review_state in ('auto', 'needs_review')
+              and not exists (select 1 from coach_finding_reviews r where r.server_job_id = f.server_job_id and r.finding_id = f.id)) as unreviewed_findings
           from analysis_history a
           left join video_conversations v on a.session_token = v.session_token
           ${where}
@@ -634,7 +645,10 @@ export const getAnalysisOwner = async (
   return withHistoryStore(run)
 }
 
-export const getUserStats = async (auth0Id: string): Promise<DashboardStats> => {
+export const getUserStats = async (
+  auth0Id: string,
+  scopeTeamIds?: string[] | null,
+): Promise<DashboardStats> => {
   return (
     (await withHistoryStore(async (db) => {
       const rows = await db<DashboardStats[]>`
@@ -644,8 +658,11 @@ export const getUserStats = async (auth0Id: string): Promise<DashboardStats> => 
         count(*) filter (where complete = false and error_code is null)::int as in_progress_analyses,
         count(*) filter (where error_code is not null)::int as failed_analyses,
         coalesce(sum(download_count), 0)::int as total_downloads
-      from analysis_history
-      where auth0_id = ${auth0Id};
+      from analysis_history a
+      where auth0_id = ${auth0Id}
+        and (${scopeTeamIds === null || scopeTeamIds === undefined} or exists (
+          select 1 from students st where st.id = a.student_id and st.auth0_id = a.auth0_id and st.team_id = any(${scopeTeamIds ?? []}::uuid[])
+        ));
     `
       return (
         rows?.[0] ?? {

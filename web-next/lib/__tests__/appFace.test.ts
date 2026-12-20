@@ -98,6 +98,26 @@ describe('appFace — which app face a viewer belongs on', () => {
     expect(appFace({ accountRole: 'player', orgs: [], ownSub: OWN })).toBe('player')
   })
 
+  test('a linked login does not count its primary personal membership as staff', () => {
+    expect(
+      appFace({
+        accountRole: 'player',
+        orgs: [{ ...row(OWN, 'owner'), has_workspace_data: false }, row(CLUB, 'player')],
+        ownSub: 'auth0|secondary',
+      }),
+    ).toBe('player')
+  })
+
+  test('a player-born account with a populated personal workspace can coach there', () => {
+    expect(
+      appFace({
+        accountRole: 'player',
+        orgs: [{ ...row(OWN, 'owner'), has_workspace_data: true }, row(CLUB, 'player')],
+        ownSub: OWN,
+      }),
+    ).toBe('dashboard')
+  })
+
   test('membership never DEMOTES: an account-coach keeps the dashboard', () => {
     // The seeded player personas are exactly this crossing, and
     // app/dashboard/page.tsx renders them PlayerHome inside the dashboard by

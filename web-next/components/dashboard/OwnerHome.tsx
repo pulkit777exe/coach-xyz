@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
+import type { ReactNode as WeeklyPanel } from 'react'
 import {
   CalendarDays,
   CalendarIcon,
@@ -144,7 +145,7 @@ export function StatTiles({
       {tiles.map((stat) => (
         <div key={stat.label} className="rounded-[6px] border border-border bg-card px-5 py-4">
           <p className={metricLabelClass}>{stat.label}</p>
-          <p className="mt-1.5 text-[28px] font-semibold leading-[1.1] tracking-[-0.01em] tabular-nums text-foreground">
+          <p className="mt-1.5 text-[28px] font-mono font-medium leading-[1.1] tracking-[-0.01em] tabular-nums text-foreground">
             {stat.value}
           </p>
           {stat.meta ? (
@@ -425,7 +426,7 @@ function HealthCard({
           {metrics.map((metric) => (
             <div key={metric.label}>
               <p className={metricLabelClass}>{metric.label}</p>
-              <p className="mt-1 text-[20px] font-semibold leading-[1.2] tabular-nums text-foreground">
+              <p className="mt-1 text-[20px] font-mono font-medium leading-[1.2] tabular-nums text-foreground">
                 {metric.value}
               </p>
             </div>
@@ -480,7 +481,7 @@ function PlanCard({
       {subscription !== null ? (
         <>
           <p className={`mt-4 ${metricLabelClass}`}>Analyses today</p>
-          <p className="mt-1 text-[20px] font-semibold leading-[1.2] tabular-nums text-foreground">
+          <p className="mt-1 text-[20px] font-mono font-medium leading-[1.2] tabular-nums text-foreground">
             {/* An unreadable half reads `—`, never `0`: "0 / 0" would assert a plan that
                 permits no analyses at all, and "0 / 20" would assert no usage was made —
                 both numbers the response does not carry. */}
@@ -556,6 +557,7 @@ function StaffPreview({ members }: { members: OrgMembersResponse | null }) {
 
 export default function OwnerHome({
   firstName,
+  weekly,
   error,
   stats,
   analyses,
@@ -569,6 +571,7 @@ export default function OwnerHome({
   quickActions,
 }: {
   firstName: string
+  weekly?: WeeklyPanel
   error: string | null
   stats: DashboardStats | null
   analyses: DashboardAnalysis[] | null
@@ -608,6 +611,7 @@ export default function OwnerHome({
       </div>
 
       <QuickActions {...quickActions} />
+      {weekly}
 
       <StaffPreview members={members} />
 

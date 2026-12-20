@@ -13,9 +13,7 @@ export const metadata: Metadata = {
 
 export default async function SchedulePage() {
   const { auth0Id, role } = await loadPage('org')
-  // attendance.write is the same floor the server enforces on the schedule
-  // write routes — calendar renders read-only without it.
-  const canWrite = hasPermission(role, 'attendance.write')
+  const canWrite = hasPermission(role, 'schedule.manage')
 
   // Widen the window by one day on each side so month-boundary events are
   // captured regardless of the server timezone vs. the browser timezone.

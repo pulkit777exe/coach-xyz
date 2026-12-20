@@ -16,7 +16,7 @@ are **9ui** (structural primitives) and **interior.dev**
 | ---------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Surfaces   | `background`, `card`, `popover`, `muted`, `sidebar`, `topbar`                   | one token per structural surface                                                                        |
 | Ink        | `foreground`, `foreground-strong`, `muted-foreground`                           | strong = emphasis ink (`#ececec` in dark) — marketing headings/bold run one step hotter than body ink   |
-| Brand      | `primary` (+ `-hover`), `link`, `score`                                         | `link` is the text-blue (`#2383e2` light / `#4da3ec` dark); fills and dots use `primary` in both themes |
+| Brand      | `primary` (+ `-hover`), `link`, `score`                                         | `link` is the text-blue (`#1967c2` light / `#4da3ec` dark); fills and dots use `primary` in both themes |
 | Borders    | `border`, `input`, `border-hover`, `sidebar-border`, `topbar-border`            | hairline ladder; topbar/sidebar carry their own exact hairlines                                         |
 | Hover fill | `accent`, `surface-hover`, `fill-quiet`, `fill-quiet-hover`                     | `surface-hover` = card hover fill (`#fafafa` / `#1e1e1e`); quiet fills are the ⌘K search affordance     |
 | States     | `danger` / `warning` / `info` / `success` (+ `-foreground`, `-border`), `check` | badges, banners, denied/empty states; `check` = static tick green (identical both themes)               |
@@ -30,19 +30,11 @@ Call-site rules:
 - **Never hand-write a `dark:` pair.** If a value differs by theme it is a
   token; if the pair has no token yet, add one value-exact (that is how
   `link`, `foreground-strong`, `surface-hover` and `border-hover` landed).
-- **Resting states stay pixel-exact — sole exceptions: the hairline
-  reconciliations below, all ≤ 5/255 alpha; interactive states unify on the
-  hover ladder.** Documented reconciliations from the hex migration:
-  `#1b6fb8` hand-rolled CTA hovers (background **and text**) →
-  `--primary-hover` — light becomes #1a73c9 (Δ17/255) and dark flips from
-  #1b6fb8 to #4a94e0, so both themes hover like every 9ui Button (the
-  hand-rolled hover had no `dark:` variant); border hairlines move ≤
-  5/255 alpha (marketing dark `.08` → `border` `.09`, outline-button dark
-  `.15` → `input` `.14`); blog card hover `.20/.18` → `border-hover`
-  `.18/.16`.
-- Tinted blue (pills, icon chips) is `primary` at opacity, never `link` —
-  `primary` is identical in both themes, so `/10` `/20` `/30` mods never
-  shift between light and dark.
+- **Use semantic hover tokens.** The primary buttons use #1967c2 in light mode
+  and #286bb8 in dark mode, with hover tokens #1456a4 and #3377c3 respectively.
+  The canvas is #fafafa in light mode and #151618 in dark mode.
+- Tinted blue surfaces (pills, icon chips) use `primary` at opacity, so the
+  accent follows the selected theme.
 - The legacy `--marketing-*` alias layer was deleted (zero call sites);
   semantic tokens are the safety net.
 - Color migration status (round 10, 2026-09-25): **zero** raw hex/rgba
@@ -54,9 +46,9 @@ Call-site rules:
 
 ## Typography
 
-Notion pixel-matched, light + dark. Faces via `next/font` (self-hosted woff2):
+CoachXYZ neutral light and charcoal dark appearance, with a system-following option. Faces via `next/font` (self-hosted woff2):
 Inter 400/500/600/700 **plus the real italic style** (the marketing blockquote
-renders italic — never let the browser synthesize it), JetBrains Mono 400/500.
+renders italic — never let the browser synthesize it), Geist Mono 400/500 for measurements, timestamps and dense numeric data. Geist Pixel Circle is reserved for the C mark and sparse identity accents; navigation, forms and readable copy use Inter.
 
 ### Type scale — deviate as little as possible
 
@@ -217,14 +209,17 @@ them. Gating layers, outermost first:
 Add student / Schedule event / Invite member) from the same permission
 source; pinned in `lib/__tests__/permissions.test.ts`.
 
-| Persona            | Landing                | Quick actions                       | Key affordances                                                                 | Denied treatment                                                                                                        |
-| ------------------ | ---------------------- | ----------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| owner / admin      | `/dashboard` OwnerHome | all four tiles                      | full write toolbars everywhere                                                  | —                                                                                                                       |
-| head_coach / coach | CoachHome              | New analysis, Add student, Schedule | team manage, report draft + AI send                                             | invite hidden on members page (floor)                                                                                   |
-| assistant_coach    | CoachHome              | New analysis, Schedule              | report draft + AI send, no team reshape                                         | add-student / team-manage hidden                                                                                        |
-| analyst            | CoachHome              | New analysis, Schedule              | report draft (no AI/email), read-only roster                                    | members/audit → AccessDenied; invite/add/new-team hidden                                                                |
-| medical            | CoachHome              | Schedule                            | read-only students/teams/reports; no stat tiles or Recents (account-data floor) | history/members/audit → AccessDenied; History + New Analysis absent from nav/palette; Recents hidden                    |
-| player             | `/player` PlayerHub    | Analyze My Video                    | own reports → detail pages                                                      | no staff nav; `/dashboard` bounces to `/player`; topbar has no org pill or Dashboard CTA; foreign report id → not-found |
+| Persona | Landing | Quick actions | Key affordances |
+| --- | --- | --- | --- |
+| Owner | `/dashboard` OwnerHome | New analysis, add student, schedule, invite | Academy-wide management, reports, findings, drills and Match Center |
+| Head coach | CoachHome | New analysis, add student, schedule, invite | Assigned teams, review and assignment, attendance, report creation/export and match linking |
+| Junior coach | CoachHome | New analysis | Assigned teams, attendance, report creation and read-only Match Center |
+| Player | Player Hub | Analyze my video | Personal analysis details, objectives, follow-up submission, reports, schedule and attendance |
+
+Navigation and actions use the active organization role. A person with staff membership
+and a player identity can switch to the relevant workspace. Player self-service currently
+resolves a single linked roster enrollment; multiple simultaneous athlete enrollments remain
+an open product and access-scoping requirement.
 
 ### Settings center
 
@@ -240,9 +235,9 @@ Members, Plan & usage, Records) on the dashboard variant.
 | Preferences    | everyone    | theme, reduce motion, week start — device-local, mirrored to the account |
 | Notifications  | everyone    | in-app master, per-event switches, email digest cadence                  |
 | Privacy & data | everyone    | consent per purpose, data download, deletion request                     |
-| Organization   | dashboard   | club name + timezone (owner/admin edit, everyone else reads)             |
+| Organization   | dashboard   | club name + timezone (owner edits, other authorized roles read)             |
 | Members        | dashboard   | staff list, invites, roles, player roster                                |
-| Plan & usage   | owner/admin | tier and today's usage                                                   |
+| Plan & usage   | owner | tier and today's usage                                                   |
 | Records        | dashboard   | metric tiles                                                             |
 
 Two rules the settings surface follows:
@@ -285,7 +280,7 @@ vocabulary.
   files new to the repo prettier-clean.
 - Contract tests pin the role matrix, route floors, and quick-action tiles
   (`web-next/lib/__tests__/permissions.test.ts`).
-- Per-persona browser assertion matrix (curl harness) in light + dark, with
+- Historical per-persona browser assertion matrix (curl harness) in light + dark, with
   screenshots for gated surfaces — 33 rows across 5 personas (owner, analyst,
   medical, player, realowner), 0 failed / 0 blocked; the page cache is
   cleared per run so rows verify the current render.

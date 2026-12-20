@@ -1,45 +1,45 @@
 web-next source reachability from tests
 ========================================================================
-source files                     254
-test files                       99
+source files                     264
+test files                       105
 
-statically imported by a test     191
+statically imported by a test     198
 loaded only by a generic sweep    3    (readdirSync enumeration, no import edge)
-touched by nothing at all         60
-  static import edge              75.2% of files
-  any loader at all (edge+sweep)  76.4% of files
+touched by nothing at all         63
+  static import edge              75.0% of files
+  any loader at all (edge+sweep)  76.1% of files
 
-lines in source                  38972
-lines in untouched files         4682  (12.0%)
+lines in source                  40229
+lines in untouched files         4878  (12.1%)
 
 touched by nothing, by top-level directory
-  app            54 files    4598 lines
+  app            57 files    4794 lines
   lib             6 files      84 lines
 
 components with NO test written for them (sweep-rendered only)
     516  components/MarketingLanding.tsx
-    164  components/org/SettingsClient.tsx
+    168  components/org/SettingsClient.tsx
     133  components/org/OrgSwitcher.tsx
 
 the 25 largest untouched files
     374  app/dashboard/compare/page.tsx
+    317  app/dashboard/news/page.tsx
     301  app/dashboard/org/page.tsx
-    275  app/dashboard/news/page.tsx
     231  app/dashboard/history/page.tsx
     229  app/dashboard/features/page.tsx
     190  app/account/page.tsx
+    178  app/dashboard/page.tsx
     177  app/dashboard/support/page.tsx
     169  app/about/page.tsx
     149  app/dashboard/help/page.tsx
-    142  app/dashboard/page.tsx
+    140  app/dashboard/layout.tsx
     139  app/privacy/page.tsx
     139  app/terms/page.tsx
-    131  app/dashboard/layout.tsx
     130  app/features/page.tsx
     103  app/contact/page.tsx
-     83  app/dashboard/students/[id]/page.tsx
-     75  app/login/page.tsx
-     73  app/layout.tsx
+     84  app/dashboard/students/[id]/page.tsx
+     80  app/layout.tsx
+     77  app/login/page.tsx
      66  app/dashboard/analysis/[id]/chat/page.tsx
      65  app/dashboard/attendance/page.tsx
      65  app/signup/page.tsx

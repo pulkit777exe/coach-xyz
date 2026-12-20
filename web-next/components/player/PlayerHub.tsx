@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import PlayerObjectiveFollowup from './PlayerObjectiveFollowup'
 import { Spinner } from '@/components/org/Spinner'
 import { Skeleton } from '@/components/9ui/ui/skeleton'
 import { ProgressBar } from '@/components/interior/progress-bar'
@@ -87,7 +88,7 @@ export default function PlayerHub() {
       getMyPerformance(),
       getMyAnalyses(),
       getMyReports(),
-      getMyObjectives().catch(() => ({ objectives: [], linked: false })),
+      getMyObjectives(),
     ])
       .then(([profile, attendance, schedule, performance, analyses, reports, objectives]) => {
         if (cancelled) return
@@ -362,9 +363,12 @@ export default function PlayerHub() {
                 className="flex items-center justify-between gap-4 py-4"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-body font-medium text-foreground">
+                  <Link
+                    className="truncate text-body font-medium text-link hover:underline"
+                    href={`/player/analyses/${encodeURIComponent(analysis.server_job_id)}`}
+                  >
                     {analysis.display_name || 'Untitled video'}
-                  </p>
+                  </Link>
                   <p className="mt-0.5 text-meta text-muted-foreground tabular-nums">
                     {formatDateShort(analysis.requested_at)}
                   </p>
@@ -375,8 +379,10 @@ export default function PlayerHub() {
                       {formatFormScore(analysisScore(analysis))}
                     </span>
                   )}
-                  <StatusPill tone={analysis.complete ? 'green' : 'gray'}>
-                    {analysis.complete ? 'Done' : 'Processing'}
+                  <StatusPill
+                    tone={analysis.error_code ? 'gray' : analysis.complete ? 'green' : 'gray'}
+                  >
+                    {analysis.error_code ? 'Failed' : analysis.complete ? 'Done' : 'Processing'}
                   </StatusPill>
                 </div>
               </li>
@@ -400,6 +406,10 @@ export default function PlayerHub() {
                   <p className="mt-0.5 text-meta text-muted-foreground tabular-nums">
                     {objective.due_on ? `Due ${objective.due_on}` : 'No due date'}
                   </p>
+                  {objective.description ? (
+                    <p className="text-body whitespace-pre-line">{objective.description}</p>
+                  ) : null}
+                  <PlayerObjectiveFollowup objective={objective} analyses={analyses.analyses} />
                 </div>
                 <StatusPill tone={objective.status === 'done' ? 'green' : 'gray'}>
                   <span className="capitalize">{objective.status}</span>

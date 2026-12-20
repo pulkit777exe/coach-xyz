@@ -11,6 +11,27 @@ Use a staging workspace with its own Auth0 application, Postgres database, engin
 | Player invitation | A linked player sees only their own analyses, attendance and reports. A second player cannot view or download the first player's video. |
 | Attendance | A batch saves all rows. A forced failure midway saves none, and the same batch can be retried. |
 
+## Role workflow and training follow-up checks
+
+Use an owner, a head coach and a junior coach assigned to Team A, a coach assigned to
+Team B, and two linked players. Use separate browser sessions so account and workspace
+selection cannot leak between test identities.
+
+| Role / workflow | Passing evidence |
+| --- | --- |
+| Owner | Create a team, add roster athletes, invite both coach roles and players, switch workspaces, and view academy-wide results. |
+| Head coach | Queue a roster-linked clip, review a finding, save a correction, assign a drill with instructions, target and due date, and review a submitted follow-up. |
+| Junior coach | Queue a roster-linked analysis, mark attendance and create a report. Attempts to manage invitations, delete reports, edit schedules or approve findings are denied. |
+| Player | Reopen a personal clip from Player Hub, seek to a finding, read the coach correction, review an objective, submit a completed newer practice clip, and revisit its detail. |
+| Coach follow-up | Weekly coaching shows a submitted clip, athlete and objective. Open the linked source/follow-up comparison, verify evidence compatibility, and mark the objective complete. |
+| Scope isolation | Team B staff and the second player cannot access Team A's private video, corrections, assignments, or follow-up submissions. |
+| Football Match Center | Owner/head coach can link and unlink the synthetic demonstration to an authorized football match; junior coach can view linked data. Verify the two scale modes, reception sample size and calculated findings. Players cannot access the staff Match Center. |
+| Appearance and navigation | Repeat owner, coach and player routes at desktop and mobile widths in light, dark and system appearance. Confirm persistence across reload, keyboard access, and clear loading/empty/error states. Test Auth0-hosted sign-in and invitations separately in the staging tenant. |
+
+Use the public `/match-demo` for the invented event sample. External event integration requires
+an authorized dataset and a documented provider contract. The camera-frame activity map has
+its own evidence and camera-motion gates.
+
 ## Video and data lifecycle
 
 | Workflow | Passing evidence |
@@ -24,6 +45,62 @@ Use a staging workspace with its own Auth0 application, Postgres database, engin
 
 The engine uses `DATA_DIR` for SQLite metadata, local media and work files. The production Compose definition mounts `engine_data` at `/app/data`. For Render, the blueprint proposes a 20 GB disk at that path. Verify capacity, container write permissions and artifact recovery after a staging redeploy before syncing it to production. Record the configured `SESSION_TTL_S`, `RESULT_TTL_S` and `RETENTION_DAYS` separately. Cache maintenance runs every ten minutes and evicts analysis intermediates older than `CACHE_TTL_S` (seven days) or beyond `CACHE_MAX_MB` (1,024 MiB). Check disk usage separately for uploads, work files and rendered outputs. A source clip stays available while its scan session or an engine analysis references it. The engine deletes retired uploads after their last reference ends.
 
+## First academy measurement pilot — stationary-ball instep kick
+
+Use the bounded football research protocol in [Research alignment](../RESEARCH_ALIGNMENT.md)
+and the [football pack](../../engine/sports/football.json). The proposed pilot is a feasibility
+check. Its three available criteria are partial, uncalibrated image-plane estimates: FB05 hip
+angle, FB06 kicking-knee angle and FB07 trunk lean. Each requires a declared side view. These
+estimates do not establish 3D joint angles, trajectories, ball contact, support-foot placement,
+physical speed, or coaching effectiveness.
+
+### Staging fixture and capture checklist
+
+- [ ] Collect 30–50 consented clips from several distinct athletes and sessions. Include both
+  kicking legs, variable clothing/lighting, and 10 challenging or negative clips (front view,
+  undeclared view, cropped or occluded joints, moving camera, multiple athletes, and non-kick
+  actions). Assign pseudonymous IDs and freeze a held-out split by athlete/session before testing.
+- [ ] For the positive side-view capture, place a stationary camera approximately 90° to the
+  kicking direction and on the kicking-leg side, with the full athlete and ball in frame from
+  approach to recovery. Use good light, sufficient distance and stable focus. Prefer 60 fps
+  (record actual resolution, frame rate, camera side and any movement). Avoid zooming and
+  steep perspective. Declare the side view; record the kicking leg and the selected athlete.
+- [ ] Enable fail-closed research camera mode with `ENGINE_RESEARCH_MODE=1` on the isolated
+  engine, or `research: true` on direct engine research requests. Record the source video hash,
+  declared angle, source timestamps/frames, application revisions, sport-pack version,
+  pose/model versions, and prompt hash for every run. Confirm the manifest records research mode.
+- [ ] Have two independent coaches or trained raters annotate the same clips before seeing
+  engine outputs: athlete identity, stationary-ball action windows, independently observable
+  contact interval, source-frame hip/knee/trunk landmarks and 2D angles, visibility, and
+  unable-to-assess states. Use the same image-plane angle conventions and frames for the
+  manual and engine values; record disagreements, adjudication and missing evidence.
+  A contact frame is a reference annotation only. The runtime does not localize contact.
+- [ ] Test pose-only degraded output and model-assisted review on the held-out set.
+  Report them separately. Count candidate, confirmed, uncertain, and rejected events;
+  keep estimated measurements and qualitative model observations identified by source.
+  Repeat one identical input and record its observed variation.
+
+### Proposed pilot acceptance gates
+
+Agree the following working targets with the pilot coaches before collecting the held-out
+labels. They are proposed product pilot criteria, not already validated thresholds.
+
+| Check | Proposed pilot target |
+| --- | --- |
+| Athlete identity | No confirmed wrong-athlete result in the held-out set; ambiguous or lost tracks require review. |
+| Timestamp retrieval | For confirmed action windows, at least 90% of matched events within 0.5 s of the independently annotated window. Report precision, recall, unmatched detections and timing error separately; aim for at least 80% precision and recall on eligible clips. |
+| Measured angle error | For each of FB05–FB07, at least 10 eligible measurements, median absolute error ≤10° and 90th-percentile absolute error ≤20° against adjudicated image-plane measurements. Record rater disagreement and sample count alongside errors. |
+| Measurement coverage | Report eligible and measured counts for each criterion separately; aim for at least 70% measurement coverage on eligible side-view clips. Report error alongside coverage to avoid rewarding excessive abstention. |
+| Abstention | All deliberately invalid/undeclared-view or unobservable criteria must withhold the numeric measurement and expose an unavailable/invalid-view/occluded/low-confidence or equivalent review state. Candidate motion peaks must remain candidates when review is unavailable. |
+| Provenance and honesty | All pilot reports show evidence source, available source frames/timestamps, review status and experimental scope. Missing data must remain missing in reports, exports, chat and comparisons. |
+
+Record pass/fail, confidence intervals or the raw denominator for small samples, and examples of
+both supported and unsupported results. The proposed ideal angle ranges and composite score are
+experimental product heuristics; neither constitutes a research ground truth. If a gate fails,
+retain the limitation in the coach-facing report, use **Not enough evidence** where applicable,
+and defer claims about reliability to a subsequent pilot. Do not extend findings from this
+bounded action to the other sports or unrelated football actions.
+
 ## Release checks
 
 - Run the CI engine, server, web and Postgres jobs. The Postgres job runs organization route checks and a synthetic upload through the real server and engine. Record the exact tested revision.
@@ -32,3 +109,19 @@ The engine uses `DATA_DIR` for SQLite metadata, local media and work files. The 
 - Verify storage recovery, deletion and backup handling against the retention terms agreed with the institution.
 - Confirm pricing, access and usage limits with the institution before onboarding paying customers.
 - Record all three deploy revisions before opening access. On databases upgraded from the legacy `reports` table, verify that reports appear in `coach_reports` and preserve backups before rolling back to a build that still writes the old table.
+
+## Local verification, 20 December 2026
+
+The combined application changes passed the Node 24 web suite serially (973 tests in 105
+files), the Bun server suite with the database disabled (519 tests, 24 database-dependent
+skips), both TypeScript checks and web lint. The Python engine suite passed 219 tests with
+its existing uvloop applied before pytest and ambient proxy environment variables cleared.
+This works around a local Python 3.14 TestClient event-loop stall.
+
+The standard Next production build remains unverified in this environment. Turbopack
+reported a process-port restriction and unavailable Google Fonts. The webpack fallback
+failed while parsing TypeScript's `--showConfig` child process output. The Render workspace
+listed the existing coached-server and coached-engine services with no separate staging
+service or preview. Local Docker access was also unavailable. Real Postgres integration,
+Auth0 personas, Resend receipt, storage recovery and the consented-footage pilot therefore
+remain open release checks. The four-role tests exercise local route policies and UI behavior.

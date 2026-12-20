@@ -3,7 +3,7 @@ import { loadPage } from '../_shell'
 import { orgReports, orgStudents } from '@/lib/serverData'
 import ReportsClient from '@/components/org/ReportsClient'
 import PageHeader from '@/components/org/PageHeader'
-import { hasPermission, REPORT_SEND_ROLES } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 
 export const metadata: Metadata = {
   title: 'Reports | CoachXYZ',
@@ -29,7 +29,8 @@ export default async function ReportsPage() {
           initialReports={data.reports?.reports ?? []}
           students={data.students.students}
           canWrite={hasPermission(role, 'report.create')}
-          canSend={REPORT_SEND_ROLES.includes(role)}
+          canSend={hasPermission(role, 'report.export')}
+          canDelete={hasPermission(role, 'report.delete')}
           initialLoadFailed={data.reports === null}
         />
       </div>

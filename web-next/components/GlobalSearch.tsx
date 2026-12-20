@@ -12,6 +12,7 @@ import {
   ClipboardCheck,
   History,
   Settings,
+  Trophy,
 } from 'lucide-react'
 
 import { Input } from '@/components/9ui/ui/input'
@@ -41,6 +42,7 @@ const QUICK_LINKS: { label: string; icon: React.ElementType; href: string }[] = 
   { label: 'Schedule', icon: CalendarDays, href: '/dashboard/schedule' },
   { label: 'Reports', icon: FileText, href: '/dashboard/reports' },
   { label: 'History', icon: History, href: '/dashboard/history' },
+  { label: 'Match Center', icon: Trophy, href: '/dashboard/matches' },
   { label: 'Settings', icon: Settings, href: '/dashboard/settings' },
 ]
 

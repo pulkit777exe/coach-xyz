@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   ClipboardCheck,
   CalendarDays,
+  Trophy,
   FileText,
   History,
   Newspaper,
@@ -79,7 +80,13 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Analysis',
     items: [
-      { href: '/dashboard/news', label: 'News', icon: Newspaper },
+      { href: '/dashboard/news', label: 'News', icon: Newspaper, roles: ALL_NON_PLAYER_ROLES },
+      {
+        href: '/dashboard/matches',
+        label: 'Match Center',
+        icon: Trophy,
+        roles: ALL_NON_PLAYER_ROLES,
+      },
       { href: '/dashboard/history', label: 'History', icon: History, roles: HISTORY_NAV_ROLES },
       {
         href: '/dashboard/new-analysis',

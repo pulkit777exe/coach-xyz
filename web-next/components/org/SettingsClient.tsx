@@ -50,7 +50,8 @@ export default function SettingsClient({
 
     // Fresh name/picture/nickname + email_verified (the session copy goes
     // stale after a profile save). Non-blocking: the panel is already open.
-    void getMyProfile()
+    const profileRequest = getMyProfile()
+    void profileRequest
       .then((res) => {
         if (!cancelled) setProfile(res.user)
       })
@@ -66,9 +67,12 @@ export default function SettingsClient({
         // nothing to read, so its failure is its own signal and it short-circuits.
         let ctx: { auth0Id: string; role: OrgMemberRole }
         try {
-          const { orgs } = await getMyOrgs()
+          const [{ orgs }, profile] = await Promise.all([
+            getMyOrgs(),
+            profileRequest.catch(() => null),
+          ])
           if (cancelled) return
-          ctx = resolveOrgContext(identity.sub, orgs, preferredOrgCookie())
+          ctx = resolveOrgContext(identity.sub, orgs, preferredOrgCookie(), profile?.user?.role)
         } catch {
           if (!cancelled) setOrgFailed(true)
           return

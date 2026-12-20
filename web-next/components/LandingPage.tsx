@@ -23,17 +23,9 @@ const card =
   'rounded-[8px] border bg-background transition-colors duration-[var(--dur-base)] hover:bg-surface-hover border-border hover:border-border-hover'
 const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
 const statValue =
-  'text-[30px] font-semibold leading-none tracking-[-0.01em] tabular-nums text-foreground-strong'
+  'text-[30px] font-mono font-medium leading-none tracking-[-0.01em] tabular-nums text-foreground-strong'
 const statLabel = 'text-label font-medium uppercase tracking-[0.08em] text-muted-foreground'
 const footerLink = `block text-body leading-5 text-foreground transition-colors duration-[var(--dur-fast)] hover:text-primary hover:underline ${focusRing}`
-
-const PREVIEW_CARDS = [
-  { k: 'Analysis', d: 'Criterion-level evidence' },
-  { k: 'Scores', d: 'Experimental composite' },
-  { k: 'Chat', d: 'Ask about reps' },
-  { k: 'Video', d: 'Pose overlays' },
-  { k: 'Report', d: 'Share link' },
-]
 
 const LIFECYCLE_STEPS = [
   { l: 'Upload', sub: 'MP4, MOV or AVI' },
@@ -44,29 +36,29 @@ const LIFECYCLE_STEPS = [
 
 const FEATURE_BLOCKS = [
   {
-    eyebrow: 'AI AGENTS',
-    title: 'Ship video analysis faster, without losing control',
-    bullets: ['Govern every analysis', 'Custom sport configs', 'Policy-aware sharing'],
+    eyebrow: 'VIDEO REVIEW',
+    title: 'Review technique with timestamped evidence',
+    bullets: ['Track one selected athlete', 'Review pose measurements', 'Share analysis results'],
     cta: 'Explore pipeline',
     href: '/features',
   },
   {
     eyebrow: 'ONBOARDING',
-    title: 'Drive adoption with frictionless upload',
+    title: 'Start with a training clip',
     bullets: ['Drag & drop 500 MB', 'Auto player detection', 'Shareable Links'],
     cta: 'See upload flow',
     href: '#analyze',
   },
   {
     eyebrow: 'ENTERPRISE',
-    title: 'Build academy-ready workflows without the headache',
+    title: 'Manage your academy in one workspace',
     bullets: ['Roster & attendance', 'Schedule & reports', 'Player hub'],
     cta: 'Discover org tools',
     href: '/features',
   },
   {
     eyebrow: 'SCALE',
-    title: 'Secure machine reviews at scale',
+    title: 'Manage access to athlete information',
     bullets: ['Role-based access', 'Audit-ready exports', 'Private video URLs'],
     cta: 'View security',
     href: '/privacy',
@@ -175,16 +167,16 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
     >
       {/* ── Hero — Notion: huge centered headline, plain surface ─────────── */}
       <section className={`${surface} px-6 pt-16 pb-14 lg:px-8`}>
-        <div className="mx-auto max-w-[1120px] text-center">
+        <div className="mx-auto max-w-[1120px]">
           <p className={eyebrow}>For coaching academies and teams</p>
-          <h1 className="mx-auto mt-5 max-w-[900px] text-balance text-[38px] font-bold leading-[1.05] tracking-[-0.02em] text-foreground-strong sm:text-[56px] lg:text-[68px]">
+          <h1 className="mt-5 max-w-[790px] text-balance text-[38px] font-bold leading-[1.05] tracking-[-0.02em] text-foreground-strong sm:text-[52px] lg:text-[60px]">
             Review training footage and manage your teams
           </h1>
-          <p className="mx-auto mt-6 max-w-[640px] text-balance text-[18px] leading-7 text-muted-foreground lg:text-[20px]">
+          <p className="mt-6 max-w-[640px] text-balance text-[18px] leading-7 text-muted-foreground lg:text-[20px]">
             Review one athlete at a time, link feedback to their roster profile, and manage
             schedules, attendance and reports in the same workspace.
           </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <div className="mt-8 flex flex-wrap gap-3">
             <Button
               onClick={open}
               className="h-10 rounded-[6px] bg-primary px-6 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
@@ -197,32 +189,69 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
             >
               Discuss academy access
             </Link>
+            <Link
+              href="/match-demo"
+              className="inline-flex h-10 items-center gap-2 rounded-md px-3 font-medium text-body text-link hover:underline"
+            >
+              Explore match analytics <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
           </div>
 
-          {/* product mock — hairline bordered container */}
-          <div
-            className={`mx-auto mt-12 max-w-[900px] rounded-[8px] border p-3 sm:p-4 ${hairline} ${surface}`}
-          >
-            <div className="flex justify-center gap-3 overflow-x-auto pb-1">
-              {PREVIEW_CARDS.map((x) => (
-                <div
-                  key={x.k}
-                  className={`h-[200px] w-[144px] shrink-0 rounded-[8px] border p-3 ${hairline} ${band}`}
-                >
-                  <div className={`h-full rounded-[6px] border p-2.5 ${hairline} ${surface}`}>
-                    <div
-                      className={`mx-auto mb-3 h-1.5 w-8 rounded-full ${hairline} border bg-transparent`}
-                    />
-                    <p className="text-label font-semibold text-foreground-strong">{x.k}</p>
-                    <p className="text-[10px] text-muted-foreground">{x.d}</p>
-                    <div className="mt-3 space-y-1.5">
-                      <div className="h-1.5 rounded bg-primary/40" />
-                      <div className="h-1.5 w-3/4 rounded bg-foreground/8 dark:bg-white/10" />
-                      <div className={`mt-3 h-14 rounded-[6px] border ${hairline} bg-muted`} />
+          <div className="mt-12 overflow-hidden rounded-xl border border-border bg-card text-left shadow-sm dark:shadow-none">
+            <div className="flex items-center justify-between border-b border-border px-5 py-3">
+              <p className="text-title font-semibold">Training workspace</p>
+              <span className="text-caption text-muted-foreground">Illustrative workflow</span>
+            </div>
+            <div className="grid md:grid-cols-[172px_1fr]">
+              <div className="hidden border-r border-border bg-muted p-4 md:block">
+                <p className="mb-4 text-caption font-medium text-muted-foreground">Academy</p>
+                {['Overview', 'Teams', 'Schedule', 'Analysis', 'Reports'].map((item) => (
+                  <div
+                    key={item}
+                    className={`mb-1 rounded-md px-3 py-2 text-meta ${item === 'Analysis' ? 'bg-card font-medium text-foreground' : 'text-muted-foreground'}`}
+                  >
+                    {item}
+                  </div>
+                ))}
+              </div>
+              <div className="p-5 sm:p-7">
+                <h2 className="text-[22px] font-semibold tracking-tight">Review a training clip</h2>
+                <p className="mt-1 text-body text-muted-foreground">
+                  Football · Instep kick · Side view
+                </p>
+                <div className="mt-6 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+                  <div className="rounded-lg border border-border bg-muted p-4 sm:p-5">
+                    <div className="flex aspect-video flex-col items-center justify-center gap-3 rounded-md border border-border bg-card text-muted-foreground">
+                      <Play className="size-7 text-foreground" aria-hidden="true" />
+                      <span className="text-meta">Video and pose overlay</span>
+                    </div>
+                    <div className="mt-4 flex items-center gap-3 text-caption text-muted-foreground">
+                      <span>00:00</span>
+                      <span className="h-1.5 flex-1 rounded-full bg-border">
+                        <span className="block h-full w-2/5 rounded-full bg-primary" />
+                      </span>
+                      <span>Clip end</span>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border p-4 sm:p-5">
+                    <p className="text-title font-semibold">Evidence and coaching feedback</p>
+                    <div className="mt-4 border-b border-border pb-4">
+                      <p className="text-caption font-medium text-link">Pose measurements</p>
+                      <p className="mt-1 text-body">Inspect joint visibility and technique.</p>
+                    </div>
+                    <div className="mt-4 border-b border-border pb-4">
+                      <p className="text-caption font-medium text-muted-foreground">
+                        Model observation
+                      </p>
+                      <p className="mt-1 text-body">Review the moment behind a finding.</p>
+                    </div>
+                    <div className="mt-4 flex items-center gap-2 text-meta font-medium text-foreground">
+                      <Check className="size-4 text-success" aria-hidden="true" /> Coach reviews the
+                      evidence
                     </div>
                   </div>
                 </div>
-              ))}
+              </div>
             </div>
           </div>
 
@@ -506,7 +535,10 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
                 k: '2',
                 d: 'evidence lanes — measured values never blend with qualitative judgement',
               },
-              { k: '≥65%', d: 'measured criterion coverage required to score an individual attempt' },
+              {
+                k: '≥65%',
+                d: 'measured criterion coverage required to score an individual attempt',
+              },
               {
                 k: 'F01–F14',
                 d: 'structured failure codes — missing evidence is never scored as zero',
@@ -694,7 +726,7 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
                 href="/"
                 className={`inline-flex items-center gap-2 rounded-[6px] ${focusRing}`}
               >
-                <span className="grid size-6 place-items-center rounded-[6px] bg-primary text-label font-bold text-primary-foreground">
+                <span className="grid size-6 place-items-center rounded-[6px] bg-primary font-pixel-circle text-title text-primary-foreground">
                   C
                 </span>
                 <span className="text-body leading-5 font-semibold text-foreground-strong">

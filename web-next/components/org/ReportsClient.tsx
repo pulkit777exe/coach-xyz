@@ -58,15 +58,18 @@ export default function ReportsClient({
   students,
   canWrite,
   canSend,
+  canDelete = canWrite,
   initialLoadFailed = false,
 }: {
   auth0Id: string
   initialReports: ReportRecord[]
   students: Student[]
-  /** Report draft writes (create/edit/delete) — report.create. */
+  /** Report draft writes and AI generation — report.create. */
   canWrite: boolean
-  /** Emailing + AI generation — pinned to the server's email/aiReports floor. */
+  /** Emailing — report.export. */
   canSend: boolean
+  /** Delete reports — report.delete. */
+  canDelete?: boolean
   /** True when the server-side initial fetch failed. */
   initialLoadFailed?: boolean
 }) {
@@ -288,7 +291,7 @@ export default function ReportsClient({
               <DownloadIcon /> Export
             </Button>
           )}
-          {canSend && (
+          {canWrite && (
             <Button
               size="sm"
               variant="outline"
@@ -399,7 +402,7 @@ export default function ReportsClient({
                       <PencilIcon className="size-3.5" />
                     </Button>
                   )}
-                  {canWrite && (
+                  {canDelete && (
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -518,7 +521,7 @@ export default function ReportsClient({
                             <PencilIcon className="size-3.5" />
                           </Button>
                         )}
-                        {canWrite && (
+                        {canDelete && (
                           <Button
                             variant="ghost"
                             size="icon-sm"

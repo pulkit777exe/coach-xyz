@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import { resolveOrgContext } from '../serverData'
 
-type Org = { org_auth0_id: string; role: 'owner' | 'head_coach' | 'junior_coach' | 'player' }
+type Org = {
+  org_auth0_id: string
+  role: 'owner' | 'head_coach' | 'junior_coach' | 'player'
+  has_workspace_data?: boolean
+}
 
 describe('resolveOrgContext', () => {
   const OWNER = 'auth0|owner-1'
@@ -21,6 +25,71 @@ describe('resolveOrgContext', () => {
       { org_auth0_id: 'auth0|second-org', role: 'player' },
     ]
     expect(resolveOrgContext(MEMBER, orgs)).toEqual({ auth0Id: OWNER, role: 'head_coach' })
+  })
+
+  test.each(['head_coach', 'junior_coach'] as const)(
+    'a player-born %s defaults to the staff workspace',
+    (role) => {
+      const orgs: Org[] = [
+        { org_auth0_id: MEMBER, role: 'owner' },
+        { org_auth0_id: OWNER, role },
+      ]
+      expect(resolveOrgContext(MEMBER, orgs, null, 'player')).toEqual({
+        auth0Id: OWNER,
+        role,
+      })
+    },
+  )
+
+  test('a linked player defaults to their academy rather than the auto-seeded owner', () => {
+    const orgs: Org[] = [
+      { org_auth0_id: MEMBER, role: 'owner' },
+      { org_auth0_id: OWNER, role: 'player' },
+    ]
+    expect(resolveOrgContext(MEMBER, orgs, null, 'player')).toEqual({
+      auth0Id: OWNER,
+      role: 'player',
+    })
+  })
+
+  test.each(['head_coach', 'junior_coach', 'player'] as const)(
+    'a newly invited %s defaults to the academy even on a clean browser',
+    (role) => {
+      const orgs: Org[] = [
+        { org_auth0_id: MEMBER, role: 'owner', has_workspace_data: false },
+        { org_auth0_id: OWNER, role },
+      ]
+      expect(resolveOrgContext(MEMBER, orgs, null, 'coach')).toEqual({
+        auth0Id: OWNER,
+        role,
+      })
+      expect(resolveOrgContext(MEMBER, orgs, MEMBER, 'coach')).toEqual({
+        auth0Id: MEMBER,
+        role: 'owner',
+      })
+    },
+  )
+
+  test('a populated personal workspace remains the owner default', () => {
+    const orgs: Org[] = [
+      { org_auth0_id: MEMBER, role: 'owner', has_workspace_data: true },
+      { org_auth0_id: OWNER, role: 'head_coach' },
+    ]
+    expect(resolveOrgContext(MEMBER, orgs, null, 'coach')).toEqual({
+      auth0Id: MEMBER,
+      role: 'owner',
+    })
+  })
+
+  test('linked login resolves the primary personal membership and still defaults into the academy', () => {
+    const orgs: Org[] = [
+      { org_auth0_id: MEMBER, role: 'owner', has_workspace_data: false },
+      { org_auth0_id: OWNER, role: 'junior_coach' },
+    ]
+    expect(resolveOrgContext('auth0|secondary', orgs, null, 'coach')).toEqual({
+      auth0Id: OWNER,
+      role: 'junior_coach',
+    })
   })
 
   test('empty memberships fall back to owner-of-self (fresh coach)', () => {

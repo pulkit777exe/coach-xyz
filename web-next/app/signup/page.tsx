@@ -19,11 +19,11 @@ export default async function SignupPage() {
       tabIndex={-1}
       className="grid min-h-[calc(100vh-56px)] place-items-center bg-background px-6 py-10"
     >
-      <div className="w-full max-w-[400px] rounded-[8px] border border-border bg-background p-6 text-body leading-5 text-foreground-strong">
-        <h1 className="text-[24px] font-bold leading-tight tracking-[-0.01em]">
+      <div className="w-full max-w-[360px] px-2 py-8 text-body leading-5 text-foreground-strong">
+        <h1 className="text-center text-[24px] font-semibold leading-tight tracking-[-0.01em]">
           Create your coaching workspace
         </h1>
-        <p className="mt-1.5 text-body leading-5 text-muted-foreground">
+        <p className="mt-1.5 text-center text-body leading-5 text-muted-foreground">
           Set up a workspace for your coaching team. If your academy invited you, open that
           invitation to join its workspace.
         </p>

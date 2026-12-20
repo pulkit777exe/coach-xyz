@@ -219,6 +219,7 @@ export type Match = {
   match_on: string | null
   location: string | null
   result: string | null
+  demo_fixture_id?: string | null
   created_at: string
 }
 
@@ -321,6 +322,24 @@ export const getMatch = async (auth0Id: string, id: string): Promise<Match | nul
   return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<Match[]>`
       select * from matches where org_auth0_id = ${auth0Id} and id = ${id} limit 1;
+    `
+    return rows?.[0] ?? null
+  })
+}
+
+export const setMatchDemoFixture = async (
+  auth0Id: string,
+  id: string,
+  teamId: string,
+  fixtureId: string | null,
+): Promise<Match | null> => {
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<Match[]>`
+      update matches set demo_fixture_id = ${fixtureId}
+      where org_auth0_id = ${auth0Id} and id = ${id} and team_id = ${teamId}
+        and exists (select 1 from teams where id = ${teamId} and org_auth0_id = ${auth0Id}
+          and lower(trim(sport)) in ('football', 'soccer'))
+      returning *;
     `
     return rows?.[0] ?? null
   })

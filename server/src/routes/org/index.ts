@@ -5,6 +5,7 @@ import attendance from './attendance'
 import schedule from './schedule'
 import reports from './reports'
 import objectives from './objectives'
+import analysis from './analysis'
 import billing from './billing'
 import compete from './compete'
 import plans from './plans'
@@ -21,6 +22,7 @@ export default new Elysia()
   .use(schedule)
   .use(reports)
   .use(objectives)
+  .use(analysis)
   .use(billing)
   .use(compete)
   .use(plans)

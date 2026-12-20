@@ -65,12 +65,15 @@ export default function AttendanceGrid({
   students,
   initialRecords,
   canWrite = true,
+  canEmail = canWrite,
 }: {
   auth0Id: string
   students: Student[]
   initialRecords: GridRecord[]
-  /** attendance.write — false renders the grid read-only (analyst/medical). */
+  /** attendance.mark — false renders the grid read-only. */
   canWrite?: boolean
+  /** report.export — sending attendance data by email. */
+  canEmail?: boolean
 }) {
   const today = startOfLocalDay(new Date())
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
@@ -476,7 +479,7 @@ export default function AttendanceGrid({
               </span>
             ))}
           </div>
-          {canWrite && (
+          {canEmail && (
             <Button variant="outline" size="sm" onClick={() => setEmailAttOpen(true)}>
               <MailIcon /> Email sheet
             </Button>
@@ -782,7 +785,7 @@ export default function AttendanceGrid({
       )}
 
       {/* Email attendance */}
-      {canWrite && (
+      {canEmail && (
         <EmailAttendanceDialog
           auth0Id={auth0Id}
           open={emailAttOpen}

@@ -2,6 +2,8 @@
 
 import { useRef, useState } from 'react'
 import Link from 'next/link'
+import { mutateJson } from '@/lib/data/client'
+import { orgUrl } from '@/lib/data/transport'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { Slide } from 'loading-dev'
@@ -759,7 +761,15 @@ export default function AnalysisDetailClient({
                   </p>
                 )}
                 {view.drillCards.length > 0 ? (
-                  <DrillCards cards={view.drillCards} chatHref={chatHref} />
+                  <DrillCards
+                    cards={view.drillCards}
+                    chatHref={chatHref}
+                    assignment={
+                      canLinkToStudent && data.student_id
+                        ? { auth0Id, jobId, studentId: data.student_id }
+                        : undefined
+                    }
+                  />
                 ) : (
                   <p className="text-meta text-muted-foreground">
                     No drill recommendation available.
@@ -772,7 +782,24 @@ export default function AnalysisDetailClient({
           <section className="rounded-[6px] border border-border bg-card p-6">
             <CardHeading>Evidence & findings</CardHeading>
             {findings.length > 0 ? (
-              <FindingsTimeline findings={findings} onSeek={onSeek} />
+              <FindingsTimeline
+                findings={findings}
+                onSeek={onSeek}
+                onReview={
+                  canManageAnalysis
+                    ? async (findingId, state, correction) => {
+                        await mutateJson(
+                          orgUrl(
+                            auth0Id,
+                            `/analyses/${encodeURIComponent(jobId)}/findings/${encodeURIComponent(findingId)}`,
+                          ),
+                          'PATCH',
+                          { review_state: state, correction },
+                        )
+                      }
+                    : undefined
+                }
+              />
             ) : (
               <p className="text-body text-muted-foreground">
                 No evidence findings were produced for this analysis.

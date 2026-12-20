@@ -212,7 +212,7 @@ function MarketingNav({ user }: { user: HeaderUser }) {
     <nav className="sticky top-0 z-40 border-b border-topbar-border bg-topbar">
       <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between gap-4 px-5 lg:px-8">
         <Link href="/" className={`flex shrink-0 items-center gap-2 rounded-[6px] ${NAV_FOCUS}`}>
-          <span className="grid size-6 place-items-center rounded-[6px] bg-primary text-label font-bold text-primary-foreground">
+          <span className="grid size-6 place-items-center rounded-[6px] bg-primary font-pixel-circle text-title text-primary-foreground">
             C
           </span>
           <span className="text-body leading-5 font-semibold text-foreground-strong">CoachXYZ</span>
@@ -241,7 +241,10 @@ function MarketingNav({ user }: { user: HeaderUser }) {
           ))}
         </div>
 
-        <div className="hidden items-center gap-2 lg:flex">{authActions}</div>
+        <div className="hidden items-center gap-3 lg:flex">
+          <ThemeToggle />
+          {authActions}
+        </div>
 
         <button
           ref={mobileMenuButtonRef}
@@ -296,6 +299,7 @@ function MarketingNav({ user }: { user: HeaderUser }) {
             </div>
             <div className="mt-2 flex items-center gap-2 border-t border-topbar-border pt-3">
               {authActions}
+              <ThemeToggle />
             </div>
           </div>
         </div>
@@ -330,6 +334,23 @@ export default function HeaderClient({
   const isPlayer = playerFace
 
   // Marketing pages get their own theme-aware Notion nav
+  if (pathname === '/login' || pathname === '/signup') {
+    return (
+      <header className="flex h-14 items-center justify-between px-5 sm:px-8">
+        <Link
+          href="/"
+          className="flex items-center gap-2 text-meta font-medium text-muted-foreground hover:text-foreground"
+        >
+          <span aria-hidden className="font-pixel-circle text-title text-link">
+            C
+          </span>
+          CoachXYZ
+        </Link>
+        <ThemeToggle />
+      </header>
+    )
+  }
+
   if (isMarketing(pathname)) return <MarketingNav user={user} />
 
   // Dashboard / app — theme-aware (light/dark) with spacer so body doesn't need pt
@@ -341,7 +362,7 @@ export default function HeaderClient({
             href="/"
             className="flex items-center gap-2.5 shrink-0 rounded-[6px] px-1 py-1 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
           >
-            <span className="inline-flex size-7 items-center justify-center rounded-[6px] bg-primary text-primary-foreground text-caption leading-4 font-bold">
+            <span className="inline-flex size-7 items-center justify-center rounded-[6px] bg-primary text-primary-foreground font-pixel-circle text-title leading-4">
               C
             </span>
             <span className="hidden sm:inline text-body leading-5 font-semibold text-foreground">
@@ -358,7 +379,11 @@ export default function HeaderClient({
           {!isPlayer && <OrgPill orgs={orgs} currentAuth0Id={currentOrgId} />}
         </div>
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <GlobalSearch sub={user?.sub ?? null} />
+          {!isPlayer &&
+          orgs.find((org) => org.org_auth0_id === currentOrgId)?.role !== 'player' &&
+          currentOrgId ? (
+            <GlobalSearch key={currentOrgId} sub={currentOrgId} />
+          ) : null}
           <div className="hidden sm:flex items-center text-muted-foreground">
             <ThemeToggle />
           </div>

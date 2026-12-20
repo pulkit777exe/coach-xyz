@@ -8,6 +8,11 @@
 import { buildError, isCoachAIError, type CoachAIError } from './errors'
 import { getJob, type ServerJob } from './jobs'
 import { resolveJobCaller, verifyJobAccess, type CallerOpts } from './jobAccess'
+import { getAnalysisOwner } from './analyses'
+import { resolvePlayerScope } from './playerScope'
+import { resolveCaller } from './caller'
+import { getStudent } from './orgRoster'
+import { SERVICE_HEADERS } from './serviceGuard'
 import { getIP } from './ratelimit'
 
 export type CapabilitySet = {
@@ -63,6 +68,71 @@ export type JobRoute =
 
 export type JobRouteDeps = {
   getJob?: typeof getJob
+  getAnalysisOwner?: typeof getAnalysisOwner
+  resolvePlayerScope?: typeof resolvePlayerScope
+  resolveCaller?: typeof resolveCaller
+  getStudent?: typeof getStudent
+}
+
+/** Verified current roster links and staff team access for delegated status/media reads. */
+export const resolveDelegatedJobReader = async (
+  serverJobId: string,
+  request: Request,
+  deps?: JobRouteDeps,
+  opts?: CallerOpts,
+): Promise<string | null> => {
+  const caller = resolveJobCaller(request, opts)
+  if (!caller) return null
+  const [owner, scope] = await Promise.all([
+    (deps?.getAnalysisOwner ?? getAnalysisOwner)(serverJobId),
+    (deps?.resolvePlayerScope ?? resolvePlayerScope)(caller),
+  ]).catch(() => [null, null] as const)
+  if (!owner?.student_id || !owner.auth0_id) return null
+  if (scope?.student?.id === owner.student_id && scope.coachAuth0Id === owner.auth0_id)
+    return caller
+  const [staff, student] = await Promise.all([
+    (deps?.resolveCaller ?? resolveCaller)(
+      owner.auth0_id,
+      new Request(request.url, {
+        headers: { [SERVICE_HEADERS.verifiedAuth0Id]: caller },
+      }),
+    ),
+    (deps?.getStudent ?? getStudent)(owner.auth0_id, owner.student_id),
+  ]).catch(() => [null, null] as const)
+  if (
+    staff?.role !== 'player' &&
+    staff?.can('analysis.read') &&
+    student?.team_id &&
+    staff.canSeeTeam(student.team_id)
+  )
+    return caller
+  return null
+}
+
+/** A linked job's original requester must still have current roster access. */
+export const resolveCurrentJobAccess = async (
+  serverJobId: string,
+  request: Request,
+  job: Parameters<typeof verifyJobAccess>[1],
+  persisted: Parameters<typeof verifyJobAccess>[2] = null,
+  deps?: JobRouteDeps,
+  opts?: CallerOpts,
+): Promise<ReturnType<typeof verifyJobAccess>> => {
+  const access = verifyJobAccess(request, job, persisted, opts)
+  const ownerId = persisted?.auth0_id ?? job?.owner_ids?.[0]
+  if (access.ok && (!access.callerSub || access.callerSub === ownerId)) return access
+  const caller = await resolveDelegatedJobReader(serverJobId, request, deps, opts)
+  return caller
+    ? { ok: true, callerSub: caller }
+    : {
+        ok: false,
+        status: 403,
+        body: buildError(
+          'FORBIDDEN',
+          'This analysis is outside your current workspace or team access.',
+          false,
+        ),
+      }
 }
 
 /** Job lookup + access check shared by download/chat/conversation routes. */
@@ -82,7 +152,7 @@ export const resolveJobRoute = async (
       body: buildError('JOB_NOT_FOUND', 'Analysis session not found.', false),
     }
   }
-  const access = verifyJobAccess(request, serverJob, null, opts)
+  const access = await resolveCurrentJobAccess(serverJobId, request, serverJob, null, deps, opts)
   if (!access.ok) {
     set.status = access.status
     return { ok: false, status: access.status, body: access.body }

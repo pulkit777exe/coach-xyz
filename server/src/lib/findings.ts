@@ -153,6 +153,7 @@ export const reviewFinding = async (
       update findings set review_state = ${reviewState}
       where id = ${findingId}
         and review_state in ('auto', 'needs_review')
+        and not exists (select 1 from coach_finding_reviews r where r.server_job_id = findings.server_job_id and r.finding_id = findings.id)
         and server_job_id in (
           select server_job_id from analysis_history where auth0_id = ${auth0Id}
         )
@@ -183,7 +184,7 @@ export const getFindingsTrend = async (
         to_char(date_trunc('day', f.created_at), 'YYYY-MM-DD') as day,
         f.category as category,
         count(*)::int as count,
-        count(*) filter (where f.review_state = 'needs_review')::int as needs_review
+        count(*) filter (where f.review_state = 'needs_review' and not exists (select 1 from coach_finding_reviews r where r.server_job_id = f.server_job_id and r.finding_id = f.id))::int as needs_review
       from findings f
       join analysis_history a on a.server_job_id = f.server_job_id
       left join students s on s.id = a.student_id

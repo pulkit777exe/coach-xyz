@@ -20,6 +20,7 @@ export type MyOrg = {
   org_auth0_id: string
   role: OrgMemberRole
   display_name: string | null
+  has_workspace_data?: boolean
 }
 
 export type MyOrgs = {
@@ -59,6 +60,7 @@ export type DashboardPlayerAnalysis = {
   model: string
   complete: boolean
   video_ready: boolean
+  error_code?: string | null
   summary_json: unknown
   display_name: string | null
   requested_at: string
@@ -104,6 +106,16 @@ export async function getMyAnalyses(): Promise<MyAnalyses> {
   return queryJson<MyAnalyses>(me('/analyses'))
 }
 
+export type MyAnalysisDetail = Omit<DashboardPlayerAnalysis, 'engine_job_id' | 'model'> & {
+  error_code: string | null
+}
+
+export async function getMyAnalysis(
+  id: string,
+): Promise<{ analysis: MyAnalysisDetail | null; linked: boolean }> {
+  return queryJson(me(`/analyses/${encodeURIComponent(id)}`))
+}
+
 export async function getMyReports(): Promise<MyReports> {
   return queryJson<MyReports>(me('/reports'))
 }
@@ -116,6 +128,8 @@ export type MyObjectives = {
     status: string
     due_on: string | null
     finding_id: string | null
+    analysis_job_id?: string | null
+    followup_analysis_job_id?: string | null
     created_at: string
   }>
   linked: boolean
@@ -123,6 +137,13 @@ export type MyObjectives = {
 
 export async function getMyObjectives(): Promise<MyObjectives> {
   return queryJson<MyObjectives>(me('/objectives'))
+}
+
+export async function submitMyObjectiveFollowup(
+  id: string,
+  jobId: string,
+): Promise<{ objective: MyObjectives['objectives'][number] | null }> {
+  return mutateJson(me(`/objectives/${encodeURIComponent(id)}/followup`), 'POST', { job_id: jobId })
 }
 
 export async function acceptInvite(token: string): Promise<{ org_auth0_id: string; role: string }> {

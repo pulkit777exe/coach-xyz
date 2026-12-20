@@ -92,7 +92,7 @@ export default function ScheduleClient({
   initialEvents: ScheduleEvent[]
   /** True when the server-side initial fetch failed; shows an honest error state. */
   initialLoadFailed?: boolean
-  /** attendance.write — false renders the calendar read-only (analyst/medical). */
+  /** schedule.manage — false renders the calendar read-only. */
   canWrite?: boolean
 }) {
   const today = new Date()

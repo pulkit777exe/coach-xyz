@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import type { ReactNode as WeeklyPanel } from 'react'
 import { CalendarDays, ChevronRight, ClipboardCheck, Shield, Users } from 'lucide-react'
 
 import {
@@ -109,6 +110,7 @@ function TeamsCard({ teams }: { teams: Team[] | null }) {
 
 export default function CoachHome({
   firstName,
+  weekly,
   error,
   stats,
   analyses,
@@ -121,6 +123,7 @@ export default function CoachHome({
   quickActions,
 }: {
   firstName: string
+  weekly?: WeeklyPanel
   error: string | null
   stats: DashboardStats | null
   analyses: DashboardAnalysis[] | null
@@ -151,6 +154,7 @@ export default function CoachHome({
 
       {/* No invite tile here — inviting is owner/admin-only. */}
       <QuickActions {...quickActions} />
+      {weekly}
 
       <TeamsCard teams={teams} />
 

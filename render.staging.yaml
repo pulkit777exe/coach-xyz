@@ -1,0 +1,58 @@
+# Staging-only services. Deploy from codex/staging with existingResources=create_new.
+# Values marked sync:false must be supplied from the isolated staging credentials.
+services:
+  - type: web
+    name: coachxyz-staging-engine
+    runtime: docker
+    branch: codex/staging
+    region: frankfurt
+    rootDir: engine
+    dockerfilePath: Dockerfile
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: coachxyz-staging-media
+      mountPath: /app/data
+      sizeGB: 5
+    envVars:
+      - key: PORT
+        value: "8001"
+      - key: DATA_DIR
+        value: /app/data
+      - key: STORAGE_BACKEND
+        value: local
+      - key: ENVIRONMENT
+        value: production
+      - key: SERVER_URL
+        value: https://coachxyz-staging.vercel.app
+      - key: SERVICE_TOKEN
+        sync: false
+  - type: web
+    name: coachxyz-staging-server
+    runtime: docker
+    branch: codex/staging
+    region: frankfurt
+    rootDir: server
+    dockerfilePath: Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: ENGINE_URL
+        fromService:
+          name: coachxyz-staging-engine
+          type: web
+          property: hostport
+      - key: FRONTEND_URL
+        value: https://coachxyz-staging.vercel.app
+      - key: DATABASE_URL
+        sync: false
+      - key: SERVICE_TOKEN
+        sync: false
+      - key: REQUIRE_SERVICE_TOKEN
+        value: "1"
+      - key: NODE_ENV
+        value: production
+      - key: WORKER_CONCURRENCY
+        value: "1"

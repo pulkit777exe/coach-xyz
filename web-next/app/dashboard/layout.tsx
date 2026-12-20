@@ -53,6 +53,27 @@ export default async function DashboardLayout({ children }: { children: React.Re
     },
   )
   const [profileRole, orgData] = await Promise.all([profilePromise, orgPromise])
+  if (!orgData) {
+    return (
+      <main id="main" className="grid min-h-[70vh] place-items-center p-6" tabIndex={-1}>
+        <div
+          role="alert"
+          className="max-w-sm space-y-3 rounded-lg border border-border bg-card p-6"
+        >
+          <h1 className="text-lead font-semibold">Your workspace is temporarily unavailable</h1>
+          <p className="text-body text-muted-foreground">
+            We could not load your organization memberships. Try again before continuing.
+          </p>
+          <a
+            href="/dashboard"
+            className="inline-flex rounded-md px-3 py-2 bg-primary text-primary-foreground font-medium"
+          >
+            Retry workspace
+          </a>
+        </div>
+      </main>
+    )
+  }
   if (
     appFace({
       accountRole: profileRole,
@@ -63,23 +84,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
     redirect('/player')
   }
 
-  // Org context — per-request cached via React.cache (getMyOrgsCached /
-  // getOrgContext share the same deduped fetch, also used by the topbar
-  // OrgPill). Failures fall back to session identity so a single-coach never
-  // regresses. The sidebar itself is nav-only: brand stays in the topbar,
-  // org context lives in the topbar OrgPill + the mobile drawer bar.
-  let switcherCurrent = session.user.sub
-  let navRole: Parameters<typeof DashboardNav>[0]['role'] = null
-  let orgLabel: string | null = null
-  if (orgData) {
-    const { ctx, myOrgs } = orgData
-    switcherCurrent = ctx.auth0Id
-    navRole = ctx.role
-    orgLabel =
-      myOrgs.orgs.find((o) => o.org_auth0_id === ctx.auth0Id)?.display_name ??
-      myOrgs.orgs[0]?.display_name ??
-      null
-  }
+  // Org context is per-request cached and shared with the topbar.
+  const { ctx, myOrgs } = orgData
+  const switcherCurrent = ctx.auth0Id
+  const navRole = ctx.role
+  const orgLabel = myOrgs.orgs.find((o) => o.org_auth0_id === ctx.auth0Id)?.display_name ?? null
 
   // Mobile drawer bar — workspace context (org name), never the app name
   // (the brand lives in the topbar only).

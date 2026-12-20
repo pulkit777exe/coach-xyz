@@ -2,24 +2,15 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ── CoachXYZ Palette → Notion ───────────────────────────────────────────
-   Pixel-matched to Notion's UI in BOTH light and dark mode.
-   Light canvas #ffffff / ink #37352f / hairline rgba(55,53,47,0.09)
-   Blue #2383e2 is the only primary (buttons, ring, score, chart-1).
-   Dark canvas #191919 / ink #d4d4d4 — lives on low-opacity white borders
-   (shadows don't read on dark).
-   CRITICAL: light values are declared on `:root` ONLY — never on `.root`
-   (div.root wraps all page content and would beat inherited `.dark`
-   values from html). Motion vars also declared once, on `:root`.
-   Inter + JetBrains Mono
-────────────────────────────────────────────────────────────────────────── */
+/* CoachXYZ neutral appearance. Semantic colors serve actions, evidence and status.
+   Light tokens live on :root and dark overrides on the document's .dark class. */
 
 @layer theme {
   :root {
     /* next/font (self-hosted, no render-blocking request) sets --font-inter /
-       --font-jetbrains on <html>; these vars resolve against that cascade. */
+       --font-geist-mono on <html>; these vars resolve against that cascade. */
     --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-    --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+    --font-mono: var(--font-geist-mono), ui-monospace, monospace;
     --font-serif: var(--font-inter), sans-serif;
     --icon-swap-dur: 200ms;
     --icon-swap-blur: 2px;
@@ -54,12 +45,20 @@
   .font-mono {
     font-family: var(--font-mono);
   }
+  .font-pixel-circle {
+    font-family: var(--font-geist-pixel), var(--font-sans);
+    font-variation-settings: 'ELSH' 20;
+    font-weight: 400;
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
   ::selection {
     background: rgba(35, 131, 226, 0.22);
   }
 }
 
-/* ── Light — Notion white, brown-black ink, blue CTA, hairline borders ──
+/* ── Light — neutral canvas, clear ink, blue actions ──
    Single declaration site: `:root` only (see header comment). */
 :root {
   /* shared motion tokens (all < 300ms) */
@@ -80,25 +79,25 @@
   --text-title: 15px;
   --text-lead: 16px;
 
-  --background: #ffffff;
-  --foreground: #37352f;
+  --background: #fafafa;
+  --foreground: #242629;
   --card: #ffffff;
-  --card-foreground: #37352f;
+  --card-foreground: #242629;
   --popover: #ffffff;
-  --popover-foreground: #37352f;
-  --primary: #2383e2;
+  --popover-foreground: #242629;
+  --primary: #1967c2;
   --primary-foreground: #ffffff;
-  --primary-hover: #1a73c9;
+  --primary-hover: #1456a4;
   --secondary: #efefef;
-  --secondary-foreground: #37352f;
-  --muted: #f7f7f5;
-  --muted-foreground: #787774;
+  --secondary-foreground: #242629;
+  --muted: #f3f4f5;
+  --muted-foreground: #65676b;
   --accent: #efefef;
-  --accent-foreground: #37352f;
+  --accent-foreground: #242629;
   --destructive: #e03e3e;
   --destructive-foreground: #ffffff;
-  --border: rgba(55, 53, 47, 0.09);
-  --input: rgba(55, 53, 47, 0.15);
+  --border: rgba(36, 38, 41, 0.09);
+  --input: rgba(36, 38, 41, 0.15);
   --input-fill: #ffffff;
   --ring: #2383e2;
 
@@ -109,21 +108,24 @@
   --overlay: rgb(0 0 0 / 0.45);
   --opacity-disabled: 0.5;
 
-  --switch-off: rgba(55, 53, 47, 0.16);
+  --switch-off: rgba(36, 38, 41, 0.16);
   --switch-thumb: #ffffff;
 
-  --sidebar: #f7f7f5;
-  --sidebar-foreground: #37352f;
-  --sidebar-border: rgba(55, 53, 47, 0.09);
+  --sidebar: #f3f4f5;
+  --sidebar-foreground: #242629;
+  --sidebar-border: rgba(36, 38, 41, 0.09);
   --topbar: #ffffff;
-  --topbar-foreground: #37352f;
-  --topbar-border: rgba(55, 53, 47, 0.09);
+  --topbar-foreground: #242629;
+  --topbar-border: rgba(36, 38, 41, 0.09);
 
+  --pitch-density-low: #15513a;
+  --pitch-density-mid: #ffb02c;
+  --pitch-density-high: #ff002c;
   --chart-1: #2383e2;
   --chart-2: #0f7b6c;
   --chart-3: #d9730d;
-  --chart-4: #37352f;
-  --chart-5: #787774;
+  --chart-4: #242629;
+  --chart-5: #65676b;
 
   --danger: #e03e3e;
   --danger-foreground: #ffffff;
@@ -144,33 +146,33 @@
   /* brand text + emphasis ink — exact values call sites hand-wrote as
      light/dark hex pairs (the link blue brightens in dark; marketing ink
      runs one step hotter than body ink). See docs/DESIGN_FOUNDATIONS.md. */
-  --link: #2383e2;
-  --foreground-strong: #37352f;
+  --link: #1967c2;
+  --foreground-strong: #242629;
   --surface-hover: #fafafa;
-  --border-hover: rgba(55, 53, 47, 0.18);
-  --fill-quiet: rgba(55, 53, 47, 0.06);
-  --fill-quiet-hover: rgba(55, 53, 47, 0.09);
+  --border-hover: rgba(36, 38, 41, 0.18);
+  --fill-quiet: rgba(36, 38, 41, 0.06);
+  --fill-quiet-hover: rgba(36, 38, 41, 0.09);
 
   /* stacked dialogs scale back; default 0 so var() always resolves */
   --nested-dialogs: 0;
 }
 
-/* ── Dark — Notion night mode: #191919 canvas, #202020 surfaces,
+/* ── Dark — charcoal canvas and layered neutral surfaces,
    low-opacity white hairlines (borders, not shadows) ──────────────────── */
 .dark {
-  --background: #191919;
-  --foreground: #d4d4d4;
-  --card: #202020;
-  --card-foreground: #d4d4d4;
-  --popover: #252525;
-  --popover-foreground: #d4d4d4;
-  --primary: #2383e2;
+  --background: #151618;
+  --foreground: #e2e4e7;
+  --card: #1e2023;
+  --card-foreground: #e2e4e7;
+  --popover: #25272a;
+  --popover-foreground: #e2e4e7;
+  --primary: #286bb8;
   --primary-foreground: #ffffff;
-  --primary-hover: #4a94e0;
+  --primary-hover: #3377c3;
   --secondary: #2f2f2f;
-  --secondary-foreground: #d4d4d4;
-  --muted: #202020;
-  --muted-foreground: #9b9b9b;
+  --secondary-foreground: #e2e4e7;
+  --muted: #1e2023;
+  --muted-foreground: #a8acb2;
   --accent: rgba(255, 255, 255, 0.08);
   --accent-foreground: #ececec;
   --destructive: #e03e3e;
@@ -185,17 +187,17 @@
   --switch-off: rgba(255, 255, 255, 0.16);
 
   /* sidebar == canvas per Notion; separation comes from the hairline */
-  --sidebar: #191919;
-  --sidebar-foreground: #d4d4d4;
+  --sidebar: #151618;
+  --sidebar-foreground: #e2e4e7;
   --sidebar-border: rgba(255, 255, 255, 0.08);
-  --topbar: #191919;
-  --topbar-foreground: #d4d4d4;
+  --topbar: #151618;
+  --topbar-foreground: #e2e4e7;
   --topbar-border: rgba(255, 255, 255, 0.08);
 
   --chart-1: #2383e2;
   --chart-2: #4d9078;
   --chart-3: #d9730d;
-  --chart-4: #9b9b9b;
+  --chart-4: #a8acb2;
   --chart-5: #529cca;
 
   --danger: #e03e3e;
@@ -337,7 +339,7 @@
   border-color: color-mix(in srgb, var(--border), var(--foreground) 8%);
 }
 
-/* Hero band: the page surface itself — light plain white, dark #191919
+/* Hero band: the page surface itself — light plain white, dark #151618
    (no radial gradients; it resolves to the canvas token). */
 .marketing-hero {
   background: var(--background);
