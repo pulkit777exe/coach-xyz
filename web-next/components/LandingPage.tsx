@@ -18,7 +18,7 @@ const textMain = 'text-foreground-strong'
 const textMuted = 'text-muted-foreground'
 const eyebrow = 'text-caption font-medium uppercase tracking-[0.08em] text-muted-foreground'
 const sectionTitle =
-  'text-[26px] font-bold tracking-[-0.01em] text-balance sm:text-[34px] text-foreground-strong'
+  'text-[26px] font-medium tracking-[-0.025em] text-balance sm:text-[32px] text-foreground-strong'
 const card =
   'rounded-[8px] border bg-background transition-colors duration-[var(--dur-base)] hover:bg-surface-hover border-border hover:border-border-hover'
 const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
@@ -36,28 +36,36 @@ const LIFECYCLE_STEPS = [
 
 const FEATURE_BLOCKS = [
   {
-    eyebrow: 'VIDEO REVIEW',
+    eyebrow: 'Video review',
+    previewTitle: 'Analysis report · example',
+    previewRows: [['Detected attempts', 'Timestamped'], ['Pose measurements', 'Evidence coverage'], ['Technique finding', 'Coach review']],
     title: 'Review technique with timestamped evidence',
     bullets: ['Track one selected athlete', 'Review pose measurements', 'Share analysis results'],
     cta: 'Explore pipeline',
     href: '/features',
   },
   {
-    eyebrow: 'ONBOARDING',
+    eyebrow: 'Getting started',
+    previewTitle: 'New analysis',
+    previewRows: [['Training clip', 'Upload'], ['Athlete', 'Select candidate'], ['Camera view', 'Confirm']],
     title: 'Start with a training clip',
     bullets: ['Drag & drop 500 MB', 'Auto player detection', 'Shareable Links'],
     cta: 'See upload flow',
     href: '#analyze',
   },
   {
-    eyebrow: 'ENTERPRISE',
+    eyebrow: 'Academy management',
+    previewTitle: 'Coaching workspace',
+    previewRows: [['Team roster', 'Players'], ['Training schedule', 'Sessions'], ['Player Hub', 'Objectives and reports']],
     title: 'Manage your academy in one workspace',
     bullets: ['Roster & attendance', 'Schedule & reports', 'Player hub'],
     cta: 'Discover org tools',
     href: '/features',
   },
   {
-    eyebrow: 'SCALE',
+    eyebrow: 'Access and sharing',
+    previewTitle: 'Workspace access',
+    previewRows: [['Owner', 'Academy administration'], ['Coach', 'Review and feedback'], ['Player', 'Personal progress']],
     title: 'Manage access to athlete information',
     bullets: ['Role-based access', 'Audit-ready exports', 'Private video URLs'],
     cta: 'View security',
@@ -166,26 +174,26 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
       className={`antialiased selection:bg-primary/15 ${surface} ${textMain}`}
     >
       {/* ── Hero — Notion: huge centered headline, plain surface ─────────── */}
-      <section className={`${surface} px-6 pt-16 pb-14 lg:px-8`}>
+      <section className={`${surface} px-6 pt-16 pb-12 lg:px-8 lg:pt-24`}>
         <div className="mx-auto max-w-[1120px]">
-          <p className={eyebrow}>For coaching academies and teams</p>
-          <h1 className="mt-5 max-w-[790px] text-balance text-[38px] font-bold leading-[1.05] tracking-[-0.02em] text-foreground-strong sm:text-[52px] lg:text-[60px]">
+          <h1 className="max-w-[740px] text-[36px] font-medium leading-[1.12] tracking-[-0.035em] text-foreground-strong sm:text-[44px] lg:text-[48px]">
             Review training footage and manage your teams
           </h1>
-          <p className="mt-6 max-w-[640px] text-balance text-[18px] leading-7 text-muted-foreground lg:text-[20px]">
+          <p className="mt-4 max-w-[560px] text-lead leading-7 text-muted-foreground">
             Review one athlete at a time, link feedback to their roster profile, and manage
             schedules, attendance and reports in the same workspace.
           </p>
-          <div className="mt-8 flex flex-wrap gap-3">
+          <div className="mt-6 flex flex-wrap gap-2">
             <Button
+              variant="neutral"
               onClick={open}
-              className="h-10 rounded-[6px] bg-primary px-6 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
+              className="h-10 rounded-full px-6 text-body leading-5 font-medium"
             >
               Choose a training clip
             </Button>
             <Link
               href="/contact"
-              className="inline-flex h-10 items-center rounded-[6px] border border-input bg-transparent px-6 text-body leading-5 font-medium text-link hover:bg-muted transition-colors"
+              className="inline-flex h-10 items-center rounded-full border border-input bg-transparent px-6 text-body leading-5 font-medium text-foreground hover:bg-muted transition-colors"
             >
               Discuss academy access
             </Link>
@@ -200,7 +208,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
           <div className="mt-12 overflow-hidden rounded-xl border border-border bg-card text-left shadow-sm dark:shadow-none">
             <div className="flex items-center justify-between border-b border-border px-5 py-3">
               <p className="text-title font-semibold">Training workspace</p>
-              <span className="text-caption text-muted-foreground">Illustrative workflow</span>
+              <span className="text-caption text-muted-foreground">Illustrative report</span>
             </div>
             <div className="grid md:grid-cols-[172px_1fr]">
               <div className="hidden border-r border-border bg-muted p-4 md:block">
@@ -221,17 +229,27 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
                 </p>
                 <div className="mt-6 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
                   <div className="rounded-lg border border-border bg-muted p-4 sm:p-5">
-                    <div className="flex aspect-video flex-col items-center justify-center gap-3 rounded-md border border-border bg-card text-muted-foreground">
-                      <Play className="size-7 text-foreground" aria-hidden="true" />
-                      <span className="text-meta">Video and pose overlay</span>
+                    <div className="rounded-md border border-border bg-card px-4 py-3">
+                      <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+                        <span className="text-meta font-medium">Attempt timeline</span>
+                        <span className="font-mono text-caption text-muted-foreground">Example</span>
+                      </div>
+                      <ol className="divide-y divide-border">
+                        {[
+                          ['00:00', 'Athlete selected'],
+                          ['00:02', 'Approach'],
+                          ['00:03', 'Foot plant'],
+                          ['00:04', 'Ball contact'],
+                          ['00:05', 'Follow through'],
+                        ].map(([time, label]) => (
+                          <li key={time} className="flex items-center gap-3 py-2.5 text-body">
+                            <span className="font-mono text-caption text-muted-foreground">{time}</span>
+                            <span>{label}</span>
+                          </li>
+                        ))}
+                      </ol>
                     </div>
-                    <div className="mt-4 flex items-center gap-3 text-caption text-muted-foreground">
-                      <span>00:00</span>
-                      <span className="h-1.5 flex-1 rounded-full bg-border">
-                        <span className="block h-full w-2/5 rounded-full bg-primary" />
-                      </span>
-                      <span>Clip end</span>
-                    </div>
+
                   </div>
                   <div className="rounded-lg border border-border p-4 sm:p-5">
                     <p className="text-title font-semibold">Evidence and coaching feedback</p>
@@ -300,17 +318,17 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
         </div>
       </section>
 
-      {/* ── Intelligence for the entire athlete lifecycle ─────────────────── */}
+      {/* ── How analysis works ─────────────────── */}
       <section className={`px-6 py-14 lg:px-8 ${surface}`}>
-        <div className="mx-auto max-w-[1120px] text-center">
+        <div className="mx-auto max-w-[1120px]">
           <p className={eyebrow}>The pipeline</p>
-          <h2 className={`mt-3 ${sectionTitle}`}>Intelligence for the entire athlete lifecycle</h2>
+          <h2 className={`mt-3 ${sectionTitle}`}>How analysis works</h2>
           <div
             className={`mx-auto mt-8 max-w-[720px] rounded-[8px] border p-8 ${hairline} ${surface}`}
           >
             <div className="relative mx-auto h-[180px] w-full max-w-[560px]">
               <div className="absolute inset-x-12 top-6 bottom-0 rounded-t-[280px] border border-b-0 border-foreground/12 bg-gradient-to-b from-primary/[0.08] to-transparent dark:from-primary/[0.10]" />
-              <div className="absolute top-6 left-1/2 h-[140px] w-px -translate-x-1/2 bg-border dark:bg-white/10" />
+              <div className="absolute top-6 left-1/2 h-[140px] w-px -translate-x-1/2 bg-border" />
               <div className="absolute inset-0 flex items-end justify-between px-2">
                 {LIFECYCLE_STEPS.map((s) => (
                   <div key={s.l} className="flex flex-col items-center gap-2">
@@ -322,7 +340,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
                     <span className="text-caption leading-4 font-semibold text-foreground-strong">
                       {s.l}
                     </span>
-                    <span className={`text-[10px] ${textMuted}`}>{s.sub}</span>
+                    <span className={`text-caption ${textMuted}`}>{s.sub}</span>
                   </div>
                 ))}
               </div>
@@ -333,7 +351,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
             <div className="mt-6 flex justify-center">
               <Link
                 href="/features"
-                className="inline-flex h-9 items-center rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover transition-colors"
+                className="inline-flex h-9 items-center rounded-[6px] bg-foreground px-4 text-body leading-5 font-medium text-background hover:bg-foreground/85 transition-colors"
               >
                 Explore pipeline
               </Link>
@@ -343,31 +361,31 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
       </section>
 
       {/* ── 4 reasons — hairline cards on muted band ─────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${band}`}>
+      <section className={`border-t border-border px-6 py-14 lg:px-8 ${surface}`}>
         <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>
+          <h2 className={sectionTitle}>
             From analysis to academy coaching
           </h2>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 n: '1',
-                t: 'Full-funnel',
-                d: 'From upload to annotated video and shareable report — no gaps.',
+                t: 'Video review',
+                d: 'Upload, review detected attempts and share the resulting report.',
               },
               {
                 n: '2',
-                t: 'Your workflow',
+                t: 'Academy workspace',
                 d: 'Roster, attendance, schedule and analysis in one place.',
               },
               {
                 n: '3',
-                t: 'Grandparent-simple',
-                d: 'Drag, drop, select player, get results. No manual tagging.',
+                t: 'Guided upload',
+                d: 'Choose the athlete and camera view before starting analysis.',
               },
               {
                 n: '4',
-                t: 'Sport-aware',
+                t: 'Sport configurations',
                 d: 'Basketball, football, cricket, tennis, baseball, hockey.',
               },
             ].map((c) => (
@@ -389,11 +407,11 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
           {FEATURE_BLOCKS.map((f) => (
             <div
               key={f.title}
-              className={`grid gap-6 rounded-[8px] border p-6 lg:grid-cols-[1.1fr_0.9fr] lg:p-7 ${hairline} ${surface}`}
+              className={`grid items-center gap-6 border-t py-8 lg:grid-cols-[1fr_1.1fr] lg:gap-16 lg:py-12 ${hairline} ${surface}`}
             >
               <div>
                 <p className={eyebrow}>{f.eyebrow}</p>
-                <h3 className="mt-3 text-[20px] font-bold leading-tight tracking-[-0.01em] text-foreground-strong sm:text-[24px]">
+                <h3 className="mt-3 text-[20px] font-medium leading-tight tracking-[-0.01em] text-foreground-strong sm:text-[24px]">
                   {f.title}
                 </h3>
                 <ul className="mt-4 space-y-2 text-body leading-5 text-muted-foreground">
@@ -411,20 +429,18 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
                   {f.cta} <ArrowRight className="size-3.5" />
                 </Link>
               </div>
-              <div className={`rounded-[8px] border p-3 ${hairline} ${band}`}>
-                <div
-                  className={`flex aspect-[16/10] items-center justify-center rounded-[6px] border ${hairline} ${surface}`}
-                >
-                  <div className={`h-24 w-40 rounded-[6px] border p-3 ${hairline} ${band}`}>
-                    <div className="mx-auto h-2 w-16 rounded bg-foreground/10 dark:bg-white/10" />
-                    <div className="mt-3 h-2 rounded bg-primary/40" />
-                    <div className="mt-2 h-2 w-3/4 rounded bg-foreground/8 dark:bg-white/10" />
-                    <div className={`mt-3 h-10 rounded-[6px] border ${hairline} bg-background`} />
-                  </div>
-                </div>
-                <p className="mt-2 text-center text-[10px] font-medium tracking-[0.08em] text-muted-foreground/70 uppercase">
-                  Analysis preview
+              <div className="flex flex-col justify-center rounded-lg border border-border bg-card p-5 sm:p-7">
+                <p className="border-b border-border pb-3 text-meta font-medium text-muted-foreground">
+                  {f.previewTitle}
                 </p>
+                <ul className="divide-y divide-border" aria-label={f.previewTitle}>
+                  {f.previewRows.map(([label, value]) => (
+                    <li key={label} className="flex items-center justify-between gap-3 py-4 text-body">
+                      <span className="text-foreground">{label}</span>
+                      <span className="text-right text-meta text-muted-foreground">{value}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </div>
           ))}
@@ -432,12 +448,12 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
       </section>
 
       {/* ── Industries ───────────────────────────────────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${band}`}>
+      <section className={`border-t border-border px-6 py-14 lg:px-8 ${surface}`}>
         <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>
-            Built for every sport that can&apos;t afford to slow down
+          <h2 className={sectionTitle}>
+            Six sport configurations. Evidence-led review.
           </h2>
-          <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <div className="mt-5 flex flex-wrap gap-2">
             {['Basketball', 'Football', 'Cricket', 'Tennis', 'Baseball', 'Hockey'].map((s) => (
               <span
                 key={s}
@@ -495,7 +511,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
       {/* ── Artifacts — what every job hands back ─────────────────────────── */}
       <section className={`px-6 py-14 lg:px-8 ${surface}`}>
         <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>Analysis outputs</h2>
+          <h2 className={sectionTitle}>Analysis outputs</h2>
           <div
             className={`mx-auto mt-8 max-w-[760px] overflow-hidden rounded-[8px] border ${hairline} ${band}`}
           >
@@ -525,9 +541,9 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
       </section>
 
       {/* ── Results ──────────────────────────────────────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${band}`}>
+      <section className={`border-t border-border px-6 py-14 lg:px-8 ${surface}`}>
         <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>What you actually get</h2>
+          <h2 className={sectionTitle}>Research and measurement scope</h2>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               { k: '33', d: 'paper criteria with permanent CR/FB/BB IDs, manuscript to report' },
@@ -556,7 +572,7 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
       {/* ── What happens after you upload — timeline ─────────────────────── */}
       <section className={`px-6 py-14 lg:px-8 ${surface}`}>
         <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>What happens after you upload</h2>
+          <h2 className={sectionTitle}>What happens after you upload</h2>
           <div className="relative mx-auto mt-8 max-w-[760px]">
             <div className="absolute top-0 bottom-0 left-4 w-px bg-border sm:left-1/2 sm:-translate-x-px " />
             {TIMELINE_STEPS.map((s, i) => (
@@ -587,7 +603,7 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
       {/* ── analyze dropzone ─────────────────────────────────────────────── */}
       <section id="analyze" className={`px-6 pb-14 lg:px-8 ${band}`}>
         <div className={`mx-auto max-w-[760px] rounded-[8px] border p-6 ${hairline} ${surface}`}>
-          <h2 className={`text-center ${sectionTitle}`}>Drop your training video here</h2>
+          <h2 className={sectionTitle}>Drop your training video here</h2>
           <p className={`mt-3 text-center text-body leading-5 ${textMuted}`}>
             Six sport packs · Single-athlete review
           </p>
@@ -637,9 +653,10 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
             </p>
             <p className={`text-xs ${textMuted}`}>MP4, MOV, AVI • 500 MB max</p>
             <Button
+              variant="neutral"
               size="sm"
               onClick={open}
-              className="mt-4 h-9 rounded-[6px] bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+              className="mt-4 h-9 rounded-[6px] px-5 text-sm font-medium"
             >
               Choose video
             </Button>
@@ -653,9 +670,9 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
       </section>
 
       {/* ── FAQ ──────────────────────────────────────────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${band}`}>
+      <section className={`border-t border-border px-6 py-14 lg:px-8 ${surface}`}>
         <div className="mx-auto max-w-[760px]">
-          <h2 className={`text-center ${sectionTitle}`}>Frequently Asked Questions</h2>
+          <h2 className={sectionTitle}>Frequently Asked Questions</h2>
           <div className={`mt-8 divide-y border-t ${hairline} divide-border `}>
             {FAQS.map((f, i) => (
               <div key={f.q} className="py-5">
@@ -685,13 +702,15 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
       {/* ── final CTA — split ────────────────────────────────────────────── */}
       <section className={`px-6 pb-14 lg:px-8 ${surface}`}>
         <div className="mx-auto grid max-w-[1120px] gap-4 lg:grid-cols-2">
-          <div className="rounded-[8px] border border-primary/20 bg-primary/[0.06] p-8 dark:bg-primary/[0.09]">
-            <h2 className="text-[24px] font-bold leading-tight tracking-[-0.01em] text-balance text-foreground-strong sm:text-[28px]">
-              Ready to make your training more efficient?
+          <div className="rounded-[8px] border border-border bg-card p-8">
+            <h2 className="text-[24px] font-medium leading-tight tracking-[-0.01em] text-balance text-foreground-strong sm:text-[28px]">
+              Bring your coaching team together
             </h2>
             <Button
-              onClick={open}
-              className="mt-5 h-10 rounded-[6px] bg-primary px-5 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
+              variant="neutral"
+              nativeButton={false}
+              render={<Link href="/signup" />}
+              className="mt-5 h-10 rounded-[6px] px-5 text-body leading-5 font-medium"
             >
               Create a workspace
             </Button>
@@ -700,10 +719,10 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
             className={`flex flex-col items-start justify-center rounded-[8px] border p-8 ${hairline} ${surface}`}
           >
             <p className="text-[18px] font-semibold text-foreground-strong">
-              Not ready to buy yet?
+              Have questions about academy access?
             </p>
             <p className={`mt-1 text-body leading-5 ${textMuted}`}>
-              Book a call with our coaching specialist
+              Discuss your academy’s workflow with us.
             </p>
             <Button
               variant="outline"
@@ -726,7 +745,7 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
                 href="/"
                 className={`inline-flex items-center gap-2 rounded-[6px] ${focusRing}`}
               >
-                <span className="grid size-6 place-items-center rounded-[6px] bg-primary font-pixel-circle text-title text-primary-foreground">
+                <span className="grid size-6 place-items-center rounded-[6px] bg-foreground font-pixel-circle text-title text-background">
                   C
                 </span>
                 <span className="text-body leading-5 font-semibold text-foreground-strong">
@@ -770,9 +789,10 @@ analysis.mp4       annotated video + tracked-evidence overlay`}</code>
                 className={`h-9 w-full min-w-0 rounded-[6px] border bg-background px-3 text-body leading-5 text-foreground-strong transition-colors duration-150 placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${hairline}`}
               />
               <Button
+                variant="neutral"
                 type="submit"
                 size="sm"
-                className="h-9 rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
+                className="h-9 rounded-[6px] px-4 text-body leading-5 font-medium"
               >
                 Open email draft
               </Button>

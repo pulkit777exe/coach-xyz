@@ -246,10 +246,10 @@ export default function PlayerHub() {
       <div className="mt-8 mb-8 grid grid-cols-2 gap-4 lg:grid-cols-5">
         {kpis.map((kpi) => (
           <div key={kpi.label} className="rounded-[6px] border border-border bg-card p-5">
-            <p className="mb-3 text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+            <p className="mb-3 text-meta font-medium text-muted-foreground">
               {kpi.label}
             </p>
-            <p className="mb-1.5 truncate text-[28px] font-semibold leading-none tabular-nums text-foreground">
+            <p className="mb-1.5 truncate text-[28px] font-mono font-medium leading-none tabular-nums text-foreground">
               {kpi.value}
             </p>
             <p className="truncate text-caption text-muted-foreground">{kpi.detail}</p>
@@ -334,7 +334,7 @@ export default function PlayerHub() {
                       {point.source === 'analysis' ? 'from analysis' : 'manual'}
                     </p>
                   </div>
-                  <span className="text-[17px] font-semibold tabular-nums text-foreground">
+                  <span className="text-[17px] font-mono font-medium tabular-nums text-foreground">
                     {point.metric_value}
                     {point.unit ? (
                       <span className="text-meta font-normal text-muted-foreground">
@@ -375,7 +375,7 @@ export default function PlayerHub() {
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   {analysisScore(analysis) !== null && (
-                    <span className="text-[17px] font-semibold tabular-nums text-foreground">
+                    <span className="text-[17px] font-mono font-medium tabular-nums text-foreground">
                       {formatFormScore(analysisScore(analysis))}
                     </span>
                   )}

@@ -52,7 +52,7 @@ Consulted skill guidance (installed locally, not vendored in the repo):
 - **Primitives**: use `@/components/9ui/ui/*` (button, badge, card, dialog, input, select, tooltip, chart, etc.). Legacy `components/ui/*` is deleted — do not resurrect. shadcn-style 9ui where available.
 - **Re-render hygiene**: no components defined inside components; no synchronous `setState` in effect bodies (defer via `requestAnimationFrame`, move to event handlers, or derive during render); use functional `setState` and lazy `useState(() => ...)` for expensive init; keep non-trivial derived data in `useMemo` (e.g., `byDay` map in ScheduleClient); use `Map`/`Set` for repeated lookups (not `find` in loops).
 - **Conditional rendering**: prefer ternaries over `{x && ...}` when the left side could render a falsy number. Watch `.length`-based conditionals.
-- **Styling**: Tailwind classes via the token system in `app/globals.css` (`bg-card`, `text-muted-foreground`, `border-border`). Marketing pages are always-dark using `--marketing-*` vars. Mobile-first.
+- **Styling**: Tailwind classes via the token system in `app/globals.css` (`bg-card`, `text-muted-foreground`, `border-border`). Marketing and authenticated pages follow the light, dark, or system preference through semantic tokens. Mobile-first.
 - **Client data arch**: the app does not use SWR/React Query — plain `fetch` with in-flight race guards. Don't add a data-fetching lib without asking.
 - **Voice/structure**: functional components, descriptive boolean names (`isLoading`, `hasError`), lowercase-with-dashes dirs, TS. Keep new shared components in the repo's existing `export default function` style.
 

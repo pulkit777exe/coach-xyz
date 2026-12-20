@@ -46,7 +46,7 @@ export default function FeaturesPage() {
     <main
       id="main"
       tabIndex={-1}
-      className="dark bg-[var(--marketing-dark)] text-foreground-strong antialiased bg-grid relative"
+      className="bg-background text-foreground-strong antialiased"
     >
       {/* ── Hero ────────────────────────────────────────────────────────── */}
       <section className="border-b border-border px-6 py-16 lg:px-8">
@@ -54,7 +54,7 @@ export default function FeaturesPage() {
           <p className="text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
             Features
           </p>
-          <h1 className="mx-auto mt-4 max-w-[720px] text-balance text-[36px] font-bold leading-[1.1] tracking-[-0.02em] sm:text-[44px]">
+          <h1 className="mx-auto mt-4 max-w-[720px] text-balance text-[36px] font-medium leading-[1.1] tracking-[-0.02em] sm:text-[44px]">
             Everything you need to coach faster
           </h1>
           <p className="mx-auto mt-4 max-w-[560px] text-balance text-[18px] leading-7 text-muted-foreground">
@@ -72,9 +72,10 @@ export default function FeaturesPage() {
             ))}
           </div>
           <Button
+            variant="neutral"
             nativeButton={false}
             render={<Link href="/signup" />}
-            className="mt-10 h-10 rounded-[6px] bg-primary px-6 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
+            className="mt-10 h-10 rounded-[6px] px-6 text-body leading-5 font-medium"
           >
             Start building
           </Button>
@@ -88,7 +89,7 @@ export default function FeaturesPage() {
             <p className="text-label font-medium tracking-[0.08em] text-muted-foreground uppercase">
               For coaches
             </p>
-            <h2 className="mt-2 text-[20px] font-bold tracking-[-0.01em]">
+            <h2 className="mt-2 text-[20px] font-medium tracking-[-0.01em]">
               One place to run it all
             </h2>
             <ul className="mt-4 space-y-2.5 text-body leading-5 text-muted-foreground">
@@ -107,7 +108,7 @@ export default function FeaturesPage() {
             <p className="text-label font-medium tracking-[0.08em] text-link uppercase">
               For athletes
             </p>
-            <h2 className="mt-2 text-[20px] font-bold tracking-[-0.01em]">
+            <h2 className="mt-2 text-[20px] font-medium tracking-[-0.01em]">
               Your hub, your progress
             </h2>
             <ul className="mt-4 space-y-2.5 text-body leading-5 text-foreground-strong">

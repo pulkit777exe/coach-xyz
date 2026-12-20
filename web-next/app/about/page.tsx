@@ -38,20 +38,20 @@ const card =
   'rounded-[8px] border bg-background transition-colors duration-[var(--dur-base)] hover:bg-surface-hover border-border hover:border-border-hover'
 const eyebrow = 'text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase'
 const sectionTitle =
-  'text-[26px] font-bold tracking-[-0.01em] text-balance sm:text-[34px] text-foreground-strong'
+  'text-[26px] font-medium tracking-[-0.01em] text-balance sm:text-[34px] text-foreground-strong'
 
 export default function AboutPage() {
   return (
     <main
       id="main"
       tabIndex={-1}
-      className="dark bg-[var(--marketing-dark)] text-foreground-strong antialiased bg-grid relative"
+      className="bg-background text-foreground-strong antialiased"
     >
       {/* ── Hero + stats ────────────────────────────────────────────────── */}
       <section className="border-b border-border px-6 py-16 lg:px-8">
         <div className="mx-auto max-w-[1120px] text-center">
           <p className={eyebrow}>About</p>
-          <h1 className="mx-auto mt-4 max-w-[720px] text-balance text-[36px] font-bold leading-[1.1] tracking-[-0.02em] sm:text-[44px]">
+          <h1 className="mx-auto mt-4 max-w-[720px] text-balance text-[36px] font-medium leading-[1.1] tracking-[-0.02em] sm:text-[44px]">
             Coaching is the last great analog workflow
           </h1>
           <p className="mx-auto mt-4 max-w-[600px] text-balance text-[18px] leading-7 text-muted-foreground">
@@ -78,7 +78,7 @@ export default function AboutPage() {
         <div className="mx-auto grid max-w-[1120px] gap-4 lg:grid-cols-2">
           <div className={`rounded-[8px] border p-6 ${hairline} bg-background`}>
             <p className={eyebrow}>The problem</p>
-            <h2 className="mt-2 text-[22px] font-bold tracking-[-0.01em]">
+            <h2 className="mt-2 text-[22px] font-medium tracking-[-0.01em]">
               Coaches drown in tape and spreadsheets
             </h2>
             <p className="mt-3 text-body leading-[1.6] text-muted-foreground">
@@ -91,7 +91,7 @@ export default function AboutPage() {
             <p className="text-caption font-medium tracking-[0.08em] text-link uppercase">
               What we built
             </p>
-            <h2 className="mt-2 text-[22px] font-bold tracking-[-0.01em]">
+            <h2 className="mt-2 text-[22px] font-medium tracking-[-0.01em]">
               One place, from upload to feedback
             </h2>
             <p className="mt-3 text-body leading-[1.6] text-foreground-strong">
@@ -154,9 +154,10 @@ export default function AboutPage() {
               Give it one match. You&rsquo;ll feel the difference.
             </h2>
             <Button
+              variant="neutral"
               nativeButton={false}
               render={<Link href="/signup" />}
-              className="mt-5 h-10 rounded-[6px] bg-primary px-5 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
+              className="mt-5 h-10 rounded-[6px] px-5 text-body leading-5 font-medium"
             >
               Create your account
             </Button>

@@ -30,7 +30,7 @@ Call-site rules:
 - **Never hand-write a `dark:` pair.** If a value differs by theme it is a
   token; if the pair has no token yet, add one value-exact (that is how
   `link`, `foreground-strong`, `surface-hover` and `border-hover` landed).
-- **Use semantic hover tokens.** The primary buttons use #1967c2 in light mode
+- **Use semantic hover tokens.** Public entry and marketing actions use inverse canvas/ink contrast; workspace status and interactive accents use blue. The primary buttons use #1967c2 in light mode
   and #286bb8 in dark mode, with hover tokens #1456a4 and #3377c3 respectively.
   The canvas is #fafafa in light mode and #151618 in dark mode.
 - Tinted blue surfaces (pills, icon chips) use `primary` at opacity, so the
@@ -265,7 +265,7 @@ Two rules the settings surface follows:
 
 | Flow               | Surfaces                                                                 | Foundation in play                                                                                   |
 | ------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| Discover → sign up | `/`, `/pricing`, `/features`, `/blog`, `/login`, `/signup` (topbar only) | theme-aware token pairs, CTA ladder `primary → primary-hover`, bespoke display type (above 16px)        |
+| Discover → sign up | `/`, `/pricing`, `/features`, `/blog`, `/login`, `/signup` (topbar only) | theme-aware token pairs, neutral public CTA `foreground → foreground/85`, bespoke display type (above 16px)        |
 | Coach work session | `/dashboard/*` — sidebar shell, tables, dialogs, forms                   | 9ui primitives, `tabular-nums` metrics, states contract, `dashboardQuickActions(role)` gating        |
 | Player session     | `/player` — topbar-only shell (no org pill, no Dashboard CTA)            | `PlayerHub` + interior `progress-bar`, analyze CTA                                                   |
 | Analysis run       | upload → `AnalysisProgress` → `ResultsSummary` → `VideoPlayer` → chat    | interior `progress-bar`/`loading-button`, `--dur-*` motion, media-space colors (player overlay only) |

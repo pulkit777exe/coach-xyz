@@ -62,8 +62,6 @@ const NAV_DIRECT = [
    resolve through globals.css (docs/DESIGN_FOUNDATIONS.md, Tokens). */
 const NAV_TEXT = 'text-foreground hover:text-foreground-strong'
 const NAV_FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
-const BLUE_CTA =
-  'bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-ring/40'
 
 function NavGroup({
   label,
@@ -180,10 +178,11 @@ function MarketingNav({ user }: { user: HeaderUser }) {
         Dashboard
       </Link>
       <Button
+        variant="neutral"
         nativeButton={false}
         render={<Link href="/account" />}
         onClick={() => setOpen(false)}
-        className={`h-9 rounded-[6px] px-4 text-body leading-5 font-medium ${BLUE_CTA}`}
+        className="h-9 rounded-full px-4 text-body leading-5 font-medium"
       >
         Account
       </Button>
@@ -198,10 +197,11 @@ function MarketingNav({ user }: { user: HeaderUser }) {
         Log in
       </Link>
       <Button
+        variant="neutral"
         nativeButton={false}
         render={<Link href="/signup" />}
         onClick={() => setOpen(false)}
-        className={`h-9 rounded-[6px] px-4 text-body leading-5 font-medium ${BLUE_CTA}`}
+        className="h-9 rounded-full px-4 text-body leading-5 font-medium"
       >
         Get started free
       </Button>
@@ -210,9 +210,9 @@ function MarketingNav({ user }: { user: HeaderUser }) {
 
   return (
     <nav className="sticky top-0 z-40 border-b border-topbar-border bg-topbar">
-      <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between gap-4 px-5 lg:px-8">
+      <div className="mx-auto flex h-14 max-w-[1184px] items-center justify-between gap-4 px-5 lg:px-8">
         <Link href="/" className={`flex shrink-0 items-center gap-2 rounded-[6px] ${NAV_FOCUS}`}>
-          <span className="grid size-6 place-items-center rounded-[6px] bg-primary font-pixel-circle text-title text-primary-foreground">
+          <span className="grid size-6 place-items-center rounded-[6px] bg-foreground font-pixel-circle text-title text-background">
             C
           </span>
           <span className="text-body leading-5 font-semibold text-foreground-strong">CoachXYZ</span>
@@ -267,7 +267,7 @@ function MarketingNav({ user }: { user: HeaderUser }) {
           id="marketing-mobile-menu"
           className="border-t border-topbar-border bg-topbar lg:hidden"
         >
-          <div className="mx-auto flex max-w-[1200px] flex-col px-5 py-3">
+          <div className="mx-auto flex max-w-[1184px] flex-col px-5 py-3">
             {NAV_GROUPS.map((g) => (
               <div key={g.label} className="py-1">
                 <p className="px-2 pb-1 text-label font-medium tracking-[0.08em] text-muted-foreground uppercase">
@@ -341,10 +341,8 @@ export default function HeaderClient({
           href="/"
           className="flex items-center gap-2 text-meta font-medium text-muted-foreground hover:text-foreground"
         >
-          <span aria-hidden className="font-pixel-circle text-title text-link">
-            C
-          </span>
-          CoachXYZ
+          <span aria-hidden>←</span>
+          Home
         </Link>
         <ThemeToggle />
       </header>
@@ -362,7 +360,7 @@ export default function HeaderClient({
             href="/"
             className="flex items-center gap-2.5 shrink-0 rounded-[6px] px-1 py-1 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
           >
-            <span className="inline-flex size-7 items-center justify-center rounded-[6px] bg-primary text-primary-foreground font-pixel-circle text-title leading-4">
+            <span className="inline-flex size-7 items-center justify-center rounded-[6px] bg-foreground text-background font-pixel-circle text-title leading-4">
               C
             </span>
             <span className="hidden sm:inline text-body leading-5 font-semibold text-foreground">

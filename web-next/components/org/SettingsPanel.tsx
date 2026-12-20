@@ -143,11 +143,11 @@ export default function SettingsPanel({
       />
       {/* Panel wrapper: full-bleed on mobile, centered with margins from md up. */}
       <div className="pointer-events-none fixed inset-0 z-50 flex justify-center p-0 md:items-center md:p-6">
-        <div className="pointer-events-auto flex min-h-full w-full max-w-[960px] flex-col overflow-hidden border border-border bg-background shadow-[0_16px_70px_-12px_rgba(0,0,0,.35)] dark:shadow-none md:flex-row md:max-h-[calc(100vh-3rem)] md:min-h-[70vh] md:rounded-[8px]">
+        <div className="pointer-events-auto flex h-full w-full max-w-[1240px] flex-col overflow-hidden border border-border bg-background shadow-[0_16px_70px_-12px_rgba(0,0,0,.35)] dark:shadow-none md:flex-row md:h-[calc(100dvh-3rem)] md:rounded-[8px]">
           {/* Left nav — gray sidebar tone; chip row on mobile, column from md. */}
           <nav
             aria-label="Settings sections"
-            className="flex shrink-0 gap-1 overflow-x-auto border-b border-sidebar-border bg-sidebar px-2 py-2 md:w-[240px] md:flex-col md:gap-0.5 md:overflow-x-hidden md:overflow-y-auto md:border-r md:border-b-0 md:px-2 md:py-3"
+            className="flex shrink-0 gap-1 overflow-x-auto border-b border-sidebar-border bg-sidebar px-2 py-2 md:w-[228px] md:flex-col md:gap-0.5 md:overflow-x-hidden md:overflow-y-auto md:border-r md:border-b-0 md:px-2 md:py-3"
           >
             {sections.map((section) => {
               const isActive = section.id === activeId
@@ -178,7 +178,7 @@ export default function SettingsPanel({
                   {title}
                 </h1>
                 {description ? (
-                  <p className="mt-0.5 truncate text-meta leading-[1.5] text-muted-foreground">
+                  <p className="mt-0.5 text-meta leading-[1.5] text-muted-foreground">
                     {description}
                   </p>
                 ) : null}
@@ -192,8 +192,8 @@ export default function SettingsPanel({
               ref={contentRef}
               className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-6 md:py-8"
             >
-              {notice ? <div className="mb-8">{notice}</div> : null}
-              <div className="space-y-8">
+              {notice ? <div className="mx-auto mb-8 max-w-[700px]">{notice}</div> : null}
+              <div className="mx-auto max-w-[700px] space-y-9">
                 {sections.map((section) => (
                   <section key={section.id} id={section.id}>
                     {section.content}

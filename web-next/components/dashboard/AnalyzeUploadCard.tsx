@@ -45,15 +45,15 @@ export function AnalyzeUploadCard({ onFileSelected }: AnalyzeUploadCardProps) {
   const maxSizeMB = Math.round(MAX_FILE_SIZE_BYTES / (1024 * 1024))
 
   return (
-    <div className="flex min-h-[560px] flex-col items-center justify-center bg-background">
+    <div className="flex min-h-[min(560px,70dvh)] flex-col items-center justify-center bg-background px-4 py-8">
       <div
         onDragEnter={handleDragOver}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`w-full max-w-2xl rounded-[6px] border-2 border-dashed ${
+        className={`w-full max-w-2xl rounded-xl border border-dashed ${
           dragActive ? 'border-primary bg-primary/5' : 'border-border bg-card'
-        } p-12 text-center transition-colors hover:border-primary/50`}
+        } p-6 text-center sm:p-10 transition-colors hover:border-primary/50`}
       >
         <Upload className="mx-auto mb-4 size-6 text-muted-foreground" />
         <h3 className="text-lead font-semibold text-foreground">Upload a video</h3>
@@ -69,29 +69,27 @@ export function AnalyzeUploadCard({ onFileSelected }: AnalyzeUploadCardProps) {
         />
         <label
           htmlFor="analyze-video-upload"
-          className="mt-6 inline-flex items-center gap-2 rounded-[6px] border border-border bg-background px-5 py-2.5 text-body font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 cursor-pointer"
+          className="mt-6 inline-flex items-center gap-2 rounded-[6px] border border-transparent bg-foreground px-5 py-2.5 text-body font-medium text-background transition-colors hover:bg-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 cursor-pointer"
         >
           <FileVideo className="size-4" aria-hidden />
           Choose a video
         </label>
         <p className="mt-3 text-caption text-muted-foreground">
-          {maxSizeMB} MB max • Auto player detection & Gemini AI form scoring
+          Next, choose the athlete and camera view.
         </p>
       </div>
 
       <div className="mt-10 flex flex-col items-center gap-3 text-meta text-muted-foreground text-body leading-5 sm:flex-row">
         <div className="flex items-center gap-2">
           <Play className="size-4 text-muted-foreground" />
-          <span>Coach reviews every rep</span>
+          <span>Timestamped attempts</span>
         </div>
-        <span className="w-px h-4 bg-border" />
+        <span className="hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
         <div className="flex items-center gap-2">
-          <span className="text-muted-foreground">/</span>
-          <span className="font-medium text-foreground">AI form scoring</span>
+          <span className="font-medium text-foreground">Evidence-based review</span>
         </div>
-        <span className="w-px h-4 bg-border" />
+        <span className="hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
         <div className="flex items-center gap-2">
-          <span className="text-muted-foreground">/</span>
           <span className="font-medium text-foreground">Chat about the video</span>
         </div>
       </div>

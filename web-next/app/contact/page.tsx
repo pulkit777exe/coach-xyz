@@ -39,7 +39,7 @@ export default function ContactPage() {
           <p className="text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
             Contact
           </p>
-          <h1 className="mx-auto mt-4 max-w-[720px] text-balance text-[36px] font-bold leading-[1.1] tracking-[-0.02em] sm:text-[44px]">
+          <h1 className="mx-auto mt-4 max-w-[720px] text-balance text-[36px] font-medium leading-[1.1] tracking-[-0.02em] sm:text-[44px]">
             Talk to the team
           </h1>
           <p className="mx-auto mt-4 max-w-[560px] text-balance text-[18px] leading-7 text-muted-foreground">
@@ -90,7 +90,7 @@ export default function ContactPage() {
             <p className="text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
               Send a note
             </p>
-            <h2 className="mt-2 text-[22px] font-bold tracking-[-0.01em]">How can we help?</h2>
+            <h2 className="mt-2 text-[22px] font-medium tracking-[-0.01em]">How can we help?</h2>
             <div className="mt-5">
               <ContactForm />
             </div>

@@ -24,7 +24,7 @@ import { formatDayWeekday } from '@/lib/date'
 import { analysisScore } from '@/lib/analysis'
 import { formatFormScore } from '@/lib/analysisDisplay'
 
-export const shellClass = 'bg-grid relative mx-auto max-w-[1080px] px-6 py-6 lg:px-8'
+export const shellClass = 'relative mx-auto max-w-[1080px] px-6 py-6 lg:px-8'
 
 const rowLinkClass =
   'flex h-9 items-center gap-2.5 rounded-[4px] px-2 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
@@ -57,7 +57,7 @@ export function GreetingHeader({ firstName }: { firstName: string }) {
   })
   return (
     <header className="mb-7">
-      <h1 className="text-[30px] font-bold leading-[1.2] tracking-[-0.015em] text-foreground">
+      <h1 className="text-[28px] font-medium leading-[1.2] tracking-[-0.015em] text-foreground">
         {greeting(now)}, {firstName}.
       </h1>
       <p className="mt-1.5 text-body leading-[1.5] tabular-nums text-muted-foreground">
@@ -239,7 +239,7 @@ function ActionTile({
       href={href}
       className="flex items-center gap-3 rounded-[6px] border border-border bg-card p-4 transition-colors duration-150 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
     >
-      <span className="grid size-8 shrink-0 place-items-center rounded-[6px] bg-primary/10 text-primary">
+      <span className="grid size-8 shrink-0 place-items-center rounded-[6px] bg-muted text-foreground">
         <Icon className="size-4" />
       </span>
       <span className="text-body leading-5 font-medium text-foreground">{label}</span>

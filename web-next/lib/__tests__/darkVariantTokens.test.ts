@@ -58,15 +58,12 @@ const hueOf = (cls: string) => cls.replace(new RegExp(COLOUR_PREFIX_SRC), '')
 /**
  * The grandfathered sites, as `relative/path ×count:literal-class`. Two rules govern
  * this list: every member must still exist AT THE COUNTED SIZE (or the entry is
- * deleted), and the scan must still find more than the list contains (or the guard is
- * vacuous). Both are asserted below.
- *
- * The count records every occurrence of the literal in the landing page.
+ * deleted), and the matcher must still detect a literal dark variant in a positive
+ * control even when all exceptions have been resolved.
  */
 const GRANDFATHERED = [
-  // Three remaining sites measured with scripts/measureDarkVariantDeltas.mjs.
-  'components/LandingPage.tsx ×3:dark:bg-white/10',
-]
+  // All previously measured marketing exceptions have been removed.
+] as string[]
 
 /**
  * Parse a grandfathered key back into its parts.
@@ -126,9 +123,10 @@ for (const rel of [...tsxFiles('app'), ...tsxFiles('components')]) {
 
 describe('no new hand-written `dark:` literal colour pairs', () => {
   test('the scan finds the grandfathered sites, and is not vacuous', () => {
-    // A guard whose regex stopped matching would pass every case below. Asserted on a
-    // floor rather than on an exact count, because the count SHOULD fall as sites are
-    // cleaned up — a floor is what stays true after that happens.
+    const control = [...'dark:bg-white/10'.matchAll(DARK_CLASS)]
+    expect(control.map((m) => m[1])).toEqual(['bg-white/10'])
+    expect(isLiteralHue(hueOf(control[0][1]))).toBe(true)
+    expect(isColourProperty(control[0][1])).toBe(true)
     expect(sites.length).toBeGreaterThanOrEqual(GRANDFATHERED.length)
     expect(sites.length).toBeLessThan(40)
   })

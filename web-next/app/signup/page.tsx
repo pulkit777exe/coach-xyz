@@ -5,8 +5,6 @@ import { Button } from '@/components/9ui/ui/button'
 
 export const metadata = { title: 'Sign up | CoachXYZ' }
 
-const perks = ['Team rosters', 'Video review', 'Reports']
-
 export default async function SignupPage() {
   const session = await getSession()
   if (session) {
@@ -19,8 +17,12 @@ export default async function SignupPage() {
       tabIndex={-1}
       className="grid min-h-[calc(100vh-56px)] place-items-center bg-background px-6 py-10"
     >
-      <div className="w-full max-w-[360px] px-2 py-8 text-body leading-5 text-foreground-strong">
-        <h1 className="text-center text-[24px] font-semibold leading-tight tracking-[-0.01em]">
+      <div className="w-full max-w-[384px] py-8 text-body leading-5 text-foreground-strong">
+        <div className="mb-8 flex items-center justify-center gap-2">
+          <span className="grid size-7 place-items-center rounded-[6px] bg-foreground font-pixel-circle text-title leading-4 text-background">C</span>
+          <span className="text-body font-semibold">CoachXYZ</span>
+        </div>
+        <h1 className="text-center text-[24px] font-medium leading-tight tracking-[-0.025em]">
           Create your coaching workspace
         </h1>
         <p className="mt-1.5 text-center text-body leading-5 text-muted-foreground">
@@ -29,9 +31,10 @@ export default async function SignupPage() {
         </p>
         <div className="mt-6">
           <Button
+            variant="neutral"
             nativeButton={false}
             render={<a href="/auth/login?screen_hint=signup&returnTo=/dashboard" />}
-            className="h-10 w-full rounded-[6px] bg-primary text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
+            className="h-10 w-full rounded-[6px] text-body leading-5 font-medium"
           >
             Create account
           </Button>
@@ -45,19 +48,12 @@ export default async function SignupPage() {
             </Link>
           </p>
         </div>
-        {/* hairline divider + perks */}
-        <div className="mt-6 border-t border-border pt-4">
-          <ul className="grid grid-cols-3 gap-3 text-center">
-            {perks.map((perk) => (
-              <li
-                key={perk}
-                className="flex flex-col items-center gap-1 text-caption leading-4 text-muted-foreground"
-              >
-                <span className="font-medium text-foreground-strong">{perk}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <p className="mt-6 text-center text-caption leading-5 text-muted-foreground">
+          By continuing you agree to our{' '}
+          <Link href="/terms" className="text-link hover:underline">Terms</Link>
+          {' '}and{' '}
+          <Link href="/privacy" className="text-link hover:underline">Privacy</Link>.
+        </p>
       </div>
     </main>
   )
