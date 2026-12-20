@@ -105,16 +105,6 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       constraint findings_unique unique (server_job_id, id)
     );`,
 
-    `create table if not exists coach_finding_reviews (
-      server_job_id text not null,
-      finding_id text not null,
-      review_state text not null check (review_state in ('approved', 'flagged')),
-      correction text,
-      reviewed_by text not null,
-      reviewed_at timestamptz not null default now(),
-      primary key (server_job_id, finding_id),
-      foreign key (server_job_id) references analysis_history(server_job_id) on delete cascade
-    );`,
     `create table if not exists training_objectives (
       id uuid primary key default gen_random_uuid(),
       org_auth0_id text not null,
@@ -132,8 +122,6 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       updated_at timestamptz not null default now()
     );`,
 
-    `alter table training_objectives add column if not exists followup_analysis_job_id text;`,
-    `alter table training_objectives add column if not exists followup_submitted_at timestamptz;`,
     `create table if not exists seasons (
       id uuid primary key default gen_random_uuid(),
       org_auth0_id text not null,
@@ -316,8 +304,6 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       created_at timestamptz not null default now()
     );`,
 
-    `create index if not exists idx_clips_server_job_id on clips (server_job_id);`,
-
     `create table if not exists coach_users (
       id uuid primary key default gen_random_uuid(),
       auth0_id text unique not null,
@@ -392,8 +378,6 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       expires_at timestamptz not null
     );`,
 
-    `create index if not exists share_tokens_expires_idx on share_tokens (expires_at);`,
-
     `create table if not exists ai_report_jobs (
       report_job_id text primary key,
       auth0_id text not null,
@@ -421,14 +405,21 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       updated_at timestamptz not null default now(),
       primary key (kind, key)
     );`,
-
-    `create index if not exists server_jobs_due_idx
-      on server_jobs (kind, status, priority, next_attempt_at)
-      where status = 'queued';`,
   ],
 
-  // ── Level 2: tables referencing students ─────────────────────────────────
+  // ── Level 2: tables with foreign-key dependencies ─────────────────────────────────
   [
+    `create table if not exists coach_finding_reviews (
+      server_job_id text not null,
+      finding_id text not null,
+      review_state text not null check (review_state in ('approved', 'flagged')),
+      correction text,
+      reviewed_by text not null,
+      reviewed_at timestamptz not null default now(),
+      primary key (server_job_id, finding_id),
+      foreign key (server_job_id) references analysis_history(server_job_id) on delete cascade
+    );`,
+
     `create table if not exists attendance (
       id uuid primary key default gen_random_uuid(),
       auth0_id text not null,
@@ -511,10 +502,18 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `alter table schedule_events add column if not exists team_id uuid;`,
     `alter table matches add column if not exists demo_fixture_id text;`,
     `alter table share_tokens add column if not exists token_hash text;`,
+    `alter table training_objectives add column if not exists followup_analysis_job_id text;`,
+    `alter table training_objectives add column if not exists followup_submitted_at timestamptz;`,
   ],
 
   // ── Level 4: constraints and indexes ─────────────────────────────────────
   [
+    `create index if not exists idx_clips_server_job_id on clips (server_job_id);`,
+    `create index if not exists share_tokens_expires_idx on share_tokens (expires_at);`,
+    `create index if not exists server_jobs_due_idx
+      on server_jobs (kind, status, priority, next_attempt_at)
+      where status = 'queued';`,
+
     `create index if not exists idx_video_conversations_created_at
       on video_conversations (created_at desc);`,
     `create index if not exists idx_analysis_history_requested_at

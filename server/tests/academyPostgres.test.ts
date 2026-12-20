@@ -29,6 +29,29 @@ import { applyCoachFindingReviews, saveCoachFindingReview } from '../src/lib/coa
 import { setAttendanceBatch } from '../src/lib/orgAttendance'
 import { inviteOrgMember, listMembershipsForUser, listOrgMembers } from '../src/lib/orgMembers'
 
+test('fresh schema DDL orders each dependency before its indexes, foreign keys and alterations', () => {
+  const levelOf = (sqlFragment: string) =>
+    SCHEMA_LEVELS.findIndex((level) => level.some((statement) => statement.includes(sqlFragment)))
+  for (const [table, dependent] of [
+    ['clips', 'create index if not exists idx_clips_server_job_id'],
+    ['share_tokens', 'create index if not exists share_tokens_expires_idx'],
+    ['server_jobs', 'create index if not exists server_jobs_due_idx'],
+    ['analysis_history', 'create table if not exists coach_finding_reviews'],
+    [
+      'training_objectives',
+      'alter table training_objectives add column if not exists followup_analysis_job_id',
+    ],
+    [
+      'training_objectives',
+      'alter table training_objectives add column if not exists followup_submitted_at',
+    ],
+  ]) {
+    const tableLevel = levelOf(`create table if not exists ${table} (`)
+    expect(tableLevel).toBeGreaterThanOrEqual(0)
+    expect(levelOf(dependent)).toBeGreaterThan(tableLevel)
+  }
+})
+
 describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on Postgres', () => {
   beforeAll(ensureInitialized, 30_000)
 
