@@ -156,3 +156,8 @@ Database-backed verification completed locally against the new Neon project:
 
 Hosted browser sessions with actual Auth0 personas, persistent-disk restart, real model
 quality and approved inbox delivery remain release gates.
+
+The first staging CI run passed engine and academy Postgres jobs. The server/web dependency
+checks detected advisory versions of semver and Vite. The staging lockfiles now pin semver
+7.8.6 (6.3.2 for existing 6.x web consumers) and Vite 8.3.7. Local Bun and npm audits both
+reported zero vulnerabilities after regeneration. Hosted CI is rerunning the full suite.

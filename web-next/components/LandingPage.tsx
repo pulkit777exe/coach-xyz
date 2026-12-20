@@ -346,7 +346,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
       <section className={`px-6 py-14 lg:px-8 ${band}`}>
         <div className="mx-auto max-w-[1120px]">
           <h2 className={`text-center ${sectionTitle}`}>
-            4 reasons to build coaching with CoachXYZ
+            From analysis to academy coaching
           </h2>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
@@ -473,7 +473,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
             </div>
             <div className="rounded-[6px] border border-primary/20 bg-primary/[0.05] p-5 dark:bg-primary/[0.08]">
               <p className="text-label font-medium tracking-[0.08em] text-muted-foreground uppercase">
-                Why coaches choose CoachXYZ
+                What a coach reviews
               </p>
               <ul className="mt-3 space-y-2 text-body leading-5 text-muted-foreground">
                 <li className="flex gap-2">
