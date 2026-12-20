@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 32 32" fill="none">
+  <title>CoachXYZ — observation and motion mark</title>
+  <path d="M24.4 7.6a11.8 11.8 0 1 0 0 16.8" stroke="#161616" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="m10.1 20.2 5.2-6.4 4.4 3.5 5.2-7.1" stroke="#161616" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="26.5" cy="8.5" r="2.2" fill="#161616"/>
+</svg>

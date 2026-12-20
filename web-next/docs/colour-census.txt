@@ -3,7 +3,7 @@ re-derive: node scripts/colourCensus.mjs   (freshness pinned by lib/__tests__/co
 
 scope
   roots: app/, components/, lib/ — *.ts/*.tsx; *.test.* and __tests__/ excluded
-  first-party files: 228 (app 60, components 99, lib 69)
+  first-party files: 229 (app 60, components 100, lib 69)
   vendored path exemption: components/9ui/, components/interior/ — 31 files
   colour utilities resolvable from @theme (--color-*): 52
 
@@ -15,13 +15,12 @@ rule 1 — raw hex literals in className / inline style
   unexempted sites (violations): 0
 
 rule 2 — dark: colour pairs, first-party (classified)
-  C token → token / transparent: 2
-  D same token, alpha shifted: 7
-  S sanctioned non-colour (none): 8
+  D same token, alpha shifted: 1
+  S sanctioned non-colour (none): 6
   violations: 0
-  vendored (path-exempt, rule 2): 8 pairs
+  vendored (path-exempt, rule 2): 7 pairs
     B literal over literal (scrim pair; vendored registry exempt, first-party = violation): 3
-    S sanctioned non-colour (none): 5
+    S sanctioned non-colour (none): 4
 
 rule 3 — Tailwind stock palette classes
   first-party sites: 0
@@ -32,10 +31,6 @@ boundary — recorded, NOT guarded (outside the three rules)
     components/VideoPlayer.tsx ×8
     components/matches/ReceptionComparison.tsx ×1
     (VideoPlayer paints to canvas, which cannot take var(): theme-invariant overlay scrims + getComputedStyle-resolved token fallbacks — components/VideoPlayer.colors.test.ts pins them)
-  rgba() in className: components/HeaderClient.tsx:127 — arbitrary shadow colour; no --shadow-* token exists, paired with the sanctioned dark:shadow-none
-  rgba() in className: components/org/SettingsPanel.tsx:146 — arbitrary shadow colour; no --shadow-* token exists, paired with the sanctioned dark:shadow-none
-  rgba() in className: components/9ui/ui/card.tsx:9 (vendored) — arbitrary shadow colour; no --shadow-* token exists, paired with the sanctioned dark:shadow-none
-  rgba() in className: components/9ui/ui/card.tsx:9 (vendored) — arbitrary shadow colour; no --shadow-* token exists, paired with the sanctioned dark:shadow-none
   rgba() in className: components/interior/progress-bar.tsx:81 (vendored) — arbitrary shadow colour; no --shadow-* token exists, paired with the sanctioned dark:shadow-none
   literal white/black colour classes, non-dark, first-party: 3 — theme-invariant chrome (video overlays render on a black video surface in both themes)
     components/VideoPlayer.tsx:479 bg-black

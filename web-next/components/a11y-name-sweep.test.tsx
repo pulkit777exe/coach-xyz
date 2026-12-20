@@ -1959,6 +1959,13 @@ add(
     },
   },
   {
+    id: 'components/BrandMark.tsx',
+    render: async () => {
+      const { default: BrandMark } = await import('@/components/BrandMark')
+      return h(BrandMark, { loading: true })
+    },
+  },
+  {
     id: 'components/GlobalSearch.tsx',
     // The Ctrl+K dialog is portal-only and useState-gated, so only the trigger
     // renders. This is exactly the limit that forced a source-level tripwire for

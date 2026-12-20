@@ -236,16 +236,16 @@ export default function PlayerHub() {
   const hubDescription = hubMeta.length > 0 ? hubMeta.join(' · ') : undefined
 
   return (
-    <div className="mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
+    <div className="mx-auto max-w-[1180px] px-6 py-9 lg:px-10">
       <PageHeader
         trail={['My Hub', student.full_name || 'Details']}
         title={student.full_name || 'My Hub'}
         description={hubDescription}
       />
       {/* KPI stat tiles */}
-      <div className="mt-8 mb-8 grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div className="my-8 grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card lg:grid-cols-5">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="rounded-[6px] border border-border bg-card p-5">
+          <div key={kpi.label} className="border-b border-r border-border p-5 last:border-b-0 lg:border-b-0 lg:last:border-r-0">
             <p className="mb-3 text-meta font-medium text-muted-foreground">
               {kpi.label}
             </p>
@@ -465,7 +465,7 @@ function Section({
     <section className="mb-8">
       <div className="mb-2 flex items-center gap-2 border-b border-border pb-3">
         <span className="text-muted-foreground">{icon}</span>
-        <h2 className="text-lead font-semibold text-foreground">{title}</h2>
+        <h2 className="text-lead font-medium text-foreground">{title}</h2>
       </div>
       {children}
     </section>

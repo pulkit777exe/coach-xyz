@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Button } from '@/components/9ui/ui/button'
 
 export const metadata: Metadata = {
   title: 'Academy access | CoachXYZ',
@@ -27,11 +26,11 @@ export default function PricingPage() {
     <main
       id="main"
       tabIndex={-1}
-      className="min-h-[70vh] bg-background text-foreground-strong"
+      className="landing-site min-h-[70vh] bg-background text-foreground-strong"
     >
-      <section className="mx-auto max-w-[1120px] px-6 py-16 lg:px-8">
+      <section className="landing-frame landing-section">
         <div className="max-w-2xl">
-          <h1 className="text-balance text-[36px] font-medium leading-[1.1] tracking-tight sm:text-[48px]">
+          <h1 className="landing-heading">
             CoachXYZ for your academy
           </h1>
           <p className="mt-4 max-w-xl text-pretty text-[18px] leading-7 text-muted-foreground">
@@ -39,18 +38,18 @@ export default function PricingPage() {
             Contact us to discuss onboarding, usage limits and pricing.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Button variant="neutral" nativeButton={false} render={<Link href="/contact" />}>
+            <Link href="/contact" className="landing-action">
               Discuss academy access
-            </Button>
-            <Button nativeButton={false} render={<Link href="/signup" />} variant="outline">
+            </Link>
+            <Link href="/signup" className="landing-secondary">
               Create a workspace
-            </Button>
+            </Link>
           </div>
         </div>
 
-        <ul className="mt-12 grid gap-4 md:grid-cols-3">
+        <ul className="mt-12 grid border-y border-border md:grid-cols-3">
           {workflows.map(({ title, description }) => (
-            <li key={title} className="rounded-lg border border-border bg-card p-5">
+            <li key={title} className="border-b border-border py-7 pr-5 last:border-b-0 md:border-b-0">
               <h2 className="text-title font-semibold">{title}</h2>
               <p className="mt-2 text-body leading-6 text-muted-foreground">{description}</p>
             </li>

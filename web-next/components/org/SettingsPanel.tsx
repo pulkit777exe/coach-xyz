@@ -68,12 +68,8 @@ const NAV_ITEM_ACTIVE_CLASS = 'bg-accent font-medium text-foreground'
 const NAV_ITEM_IDLE_CLASS = 'text-foreground/90 hover:bg-accent'
 
 /**
- * Notion-style settings pop-out: a dimmed backdrop with a centered two-pane
- * panel floating over the route (deep links keep working — this is page
- * content, not a Dialog). Left pane is the section nav (a horizontal chip
- * row below md), right pane is the scrollable content. The nav highlights
- * via scroll-spy, which is why this shell is a client component — the pages
- * using it stay server components and keep their data fetches.
+ * Dedicated workspace settings page with a section navigator and scrollable
+ * content. Anchors and scroll-spy keep the current section visible.
  */
 export default function SettingsPanel({
   title,
@@ -85,7 +81,7 @@ export default function SettingsPanel({
   title: string
   description?: string
   sections: SettingsSection[]
-  /** Where the X button and backdrop click return to. */
+  /** Where the close button returns to. */
   closeHref: string
   /** Optional banner rendered above the sections (e.g. a load error). */
   notice?: React.ReactNode
@@ -133,22 +129,13 @@ export default function SettingsPanel({
   }, [sections])
 
   return (
-    <>
-      {/* Dimmed backdrop — click anywhere outside the panel to close. */}
-      <Link
-        href={closeHref}
-        aria-hidden="true"
-        tabIndex={-1}
-        className="fixed inset-0 z-50 bg-overlay"
-      />
-      {/* Panel wrapper: full-bleed on mobile, centered with margins from md up. */}
-      <div className="pointer-events-none fixed inset-0 z-50 flex justify-center p-0 md:items-center md:p-6">
-        <div className="pointer-events-auto flex h-full w-full max-w-[1240px] flex-col overflow-hidden border border-border bg-background shadow-[0_16px_70px_-12px_rgba(0,0,0,.35)] dark:shadow-none md:flex-row md:h-[calc(100dvh-3rem)] md:rounded-[8px]">
+    <div className="settings-workspace flex h-[calc(100dvh-6.25rem)] flex-col bg-background md:h-[calc(100dvh-3.5rem)] lg:flex-row">
           {/* Left nav — gray sidebar tone; chip row on mobile, column from md. */}
           <nav
             aria-label="Settings sections"
-            className="flex shrink-0 gap-1 overflow-x-auto border-b border-sidebar-border bg-sidebar px-2 py-2 md:w-[228px] md:flex-col md:gap-0.5 md:overflow-x-hidden md:overflow-y-auto md:border-r md:border-b-0 md:px-2 md:py-3"
+            className="flex shrink-0 gap-1 overflow-x-auto border-b border-sidebar-border bg-sidebar px-2 py-2 lg:w-[210px] lg:flex-col lg:gap-0.5 lg:overflow-x-hidden lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-3 lg:py-5"
           >
+            <p className="hidden px-2 pb-3 text-caption font-medium text-muted-foreground lg:block">Settings</p>
             {sections.map((section) => {
               const isActive = section.id === activeId
               const Icon = SECTION_ICONS[section.icon]
@@ -190,10 +177,10 @@ export default function SettingsPanel({
 
             <div
               ref={contentRef}
-              className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-6 md:py-8"
+              className="min-h-0 flex-1 overflow-y-auto px-5 py-8 md:px-8 md:py-12"
             >
               {notice ? <div className="mx-auto mb-8 max-w-[700px]">{notice}</div> : null}
-              <div className="mx-auto max-w-[700px] space-y-9">
+              <div className="mx-auto max-w-[680px] space-y-11">
                 {sections.map((section) => (
                   <section key={section.id} id={section.id}>
                     {section.content}
@@ -202,8 +189,6 @@ export default function SettingsPanel({
               </div>
             </div>
           </div>
-        </div>
-      </div>
-    </>
+    </div>
   )
 }

@@ -1,128 +1,42 @@
-import { Check, Zap, Users, ShieldCheck, Video, BarChart3, Clock } from 'lucide-react'
-import { Button } from '@/components/9ui/ui/button'
 import Link from 'next/link'
+import { ArrowRight, CalendarDays, ClipboardList, Film, Focus, ShieldCheck, Users } from 'lucide-react'
 
 export const metadata = { title: 'Features | CoachXYZ' }
 
-const feats = [
-  {
-    icon: Zap,
-    title: '6-sport AI',
-    desc: 'Basketball, football, cricket, tennis, baseball, hockey — sport-aware scoring out of the box.',
-  },
-  {
-    icon: Video,
-    title: 'Annotated video',
-    desc: 'Pose overlays, HUD stats and coaching cues rendered frame-by-frame.',
-  },
-  {
-    icon: Users,
-    title: 'Roster & player hub',
-    desc: 'Link analyses to athletes, track attendance, and share reports.',
-  },
-  {
-    icon: BarChart3,
-    title: 'Reports & trends',
-    desc: 'Progress, attendance and performance reports with one click.',
-  },
-  {
-    icon: Clock,
-    title: '60-second pipeline',
-    desc: 'From upload to shareable report faster than a water break.',
-  },
-  {
-    icon: ShieldCheck,
-    title: 'Privacy & scale',
-    desc: 'Scoped URLs, retention controls, and team permissions.',
-  },
+const features = [
+  { icon: Film, title: 'Video analysis', description: 'Upload a training clip, choose an athlete and camera view, and review detected attempts on the timeline.' },
+  { icon: Focus, title: 'Evidence and technique', description: 'Inspect pose measurements, model observations and findings requiring coach review. Coverage depends on the footage.' },
+  { icon: ClipboardList, title: 'Training objectives', description: 'Review a finding, assign a drill with a target, and request a follow-up clip. Compare comparable analyses.' },
+  { icon: Users, title: 'Roster and Player Hub', description: 'Link reports and analyses to the correct athlete. Give each player access to their personal progress.' },
+  { icon: CalendarDays, title: 'Academy planning', description: 'Manage teams, staff invitations, attendance, sessions and reports within one workspace.' },
+  { icon: ShieldCheck, title: 'Workspace access', description: 'Manage role-based permissions and share analysis results through expiring links.' },
 ]
-
-const hairline = 'border-border'
-const card =
-  'rounded-[8px] border bg-background transition-colors duration-[var(--dur-base)] hover:bg-surface-hover border-border hover:border-border-hover'
 
 export default function FeaturesPage() {
   return (
-    <main
-      id="main"
-      tabIndex={-1}
-      className="bg-background text-foreground-strong antialiased"
-    >
-      {/* ── Hero ────────────────────────────────────────────────────────── */}
-      <section className="border-b border-border px-6 py-16 lg:px-8">
-        <div className="mx-auto max-w-[1120px] text-center">
-          <p className="text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
-            Features
-          </p>
-          <h1 className="mx-auto mt-4 max-w-[720px] text-balance text-[36px] font-medium leading-[1.1] tracking-[-0.02em] sm:text-[44px]">
-            Everything you need to coach faster
-          </h1>
-          <p className="mx-auto mt-4 max-w-[560px] text-balance text-[18px] leading-7 text-muted-foreground">
-            A complete toolkit — from capture to feedback — without stitching tools together.
-          </p>
-          <div className="mt-10 grid gap-4 text-left sm:grid-cols-2 lg:grid-cols-3">
-            {feats.map((f) => (
-              <div key={f.title} className={`p-6 ${card}`}>
-                <div className="grid size-9 place-items-center rounded-[6px] bg-primary/10 text-link">
-                  <f.icon className="size-[18px]" aria-hidden />
-                </div>
-                <h2 className="mt-4 text-title font-semibold">{f.title}</h2>
-                <p className="mt-1.5 text-body leading-6 text-muted-foreground">{f.desc}</p>
-              </div>
-            ))}
-          </div>
-          <Button
-            variant="neutral"
-            nativeButton={false}
-            render={<Link href="/signup" />}
-            className="mt-10 h-10 rounded-[6px] px-6 text-body leading-5 font-medium"
-          >
-            Start building
-          </Button>
+    <main id="main" tabIndex={-1} className="landing-site bg-background">
+      <section className="landing-frame landing-section">
+        <h1 className="landing-heading max-w-xl">The tools for your next training session.</h1>
+        <p className="mt-5 max-w-xl text-lead leading-7 text-muted-foreground">From selecting the athlete in a clip to reviewing feedback and tracking a team's progress.</p>
+        <div className="mt-7 flex flex-wrap gap-2">
+          <Link href="/#analyze" className="landing-action">Start an analysis <ArrowRight className="size-4" aria-hidden="true" /></Link>
+          <Link href="/contact" className="landing-secondary">Request a demo</Link>
+        </div>
+        <div className="mt-12 grid border-t border-border sm:grid-cols-2 lg:grid-cols-3">
+          {features.map(({ icon: Icon, title, description }) => (
+            <article key={title} className="border-b border-border py-8 sm:pr-8">
+              <Icon className="mb-5 size-6 text-muted-foreground" aria-hidden="true" />
+              <h2 className="text-lead font-medium">{title}</h2>
+              <p className="mt-2 max-w-[300px] text-body leading-6 text-muted-foreground">{description}</p>
+            </article>
+          ))}
         </div>
       </section>
-
-      {/* ── For coaches / For athletes ──────────────────────────────────── */}
-      <section className="bg-muted px-6 py-14 lg:px-8">
-        <div className="mx-auto grid max-w-[1120px] gap-4 lg:grid-cols-2">
-          <div className={`rounded-[8px] border p-6 ${hairline} bg-background`}>
-            <p className="text-label font-medium tracking-[0.08em] text-muted-foreground uppercase">
-              For coaches
-            </p>
-            <h2 className="mt-2 text-[20px] font-medium tracking-[-0.01em]">
-              One place to run it all
-            </h2>
-            <ul className="mt-4 space-y-2.5 text-body leading-5 text-muted-foreground">
-              <li className="flex gap-2">
-                <Check className="mt-0.5 size-4 shrink-0 text-check" /> Unlimited roster
-              </li>
-              <li className="flex gap-2">
-                <Check className="mt-0.5 size-4 shrink-0 text-check" /> Attendance &amp; schedule
-              </li>
-              <li className="flex gap-2">
-                <Check className="mt-0.5 size-4 shrink-0 text-check" /> One-click reports
-              </li>
-            </ul>
-          </div>
-          <div className="rounded-[8px] border border-primary/25 bg-primary/[0.06] p-6 dark:bg-primary/[0.09]">
-            <p className="text-label font-medium tracking-[0.08em] text-link uppercase">
-              For athletes
-            </p>
-            <h2 className="mt-2 text-[20px] font-medium tracking-[-0.01em]">
-              Your hub, your progress
-            </h2>
-            <ul className="mt-4 space-y-2.5 text-body leading-5 text-foreground-strong">
-              <li className="flex gap-2">
-                <Check className="mt-0.5 size-4 shrink-0 text-check" /> Personal hub
-              </li>
-              <li className="flex gap-2">
-                <Check className="mt-0.5 size-4 shrink-0 text-check" /> Video + scores
-              </li>
-              <li className="flex gap-2">
-                <Check className="mt-0.5 size-4 shrink-0 text-check" /> Progress tracking
-              </li>
-            </ul>
-          </div>
+      <section className="landing-frame landing-section landing-editorial">
+        <h2 className="landing-heading">Sports and evidence coverage.</h2>
+        <div>
+          <p className="text-body leading-6 text-muted-foreground">Football, basketball, cricket, tennis, hockey and baseball have engine configurations. Research-scoped actions include football instep kicks, basketball free throws and cricket off-drives. Scoring requires sufficient measured coverage.</p>
+          <Link href="/match-demo" className="mt-4 inline-flex items-center gap-2 text-meta text-link hover:underline">Explore the football Match Center demo <ArrowRight className="size-4" aria-hidden="true" /></Link>
         </div>
       </section>
     </main>

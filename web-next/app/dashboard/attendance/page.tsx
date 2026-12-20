@@ -33,7 +33,7 @@ export default async function AttendancePage() {
   const active = studentsRes.students.filter((s) => s.status === 'active')
 
   return (
-    <div className="bg-grid relative mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
+    <div className="relative mx-auto max-w-[1180px] px-6 py-9 lg:px-10">
       <PageHeader
         trail={['Home', 'Attendance']}
         title="Attendance"

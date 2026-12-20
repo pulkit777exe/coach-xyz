@@ -193,7 +193,7 @@ describe('no new hand-written `dark:` literal colour pairs', () => {
     // than `var(--color-overlay)`, so it re-resolves against `.dark` at the element.
     expect(css).toMatch(/@theme inline[\s\S]*--color-overlay: var\(--overlay\)/)
 
-    for (const rel of ['components/MobileNavDrawer.tsx', 'components/org/SettingsPanel.tsx']) {
+    for (const rel of ['components/MobileNavDrawer.tsx']) {
       expect(readFileSync(join(ROOT, rel), 'utf8')).toContain('bg-overlay')
     }
   })

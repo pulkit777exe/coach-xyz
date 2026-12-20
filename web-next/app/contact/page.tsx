@@ -32,32 +32,29 @@ const hairline = 'border-border'
 
 export default function ContactPage() {
   return (
-    <main id="main" tabIndex={-1} className="bg-background text-foreground-strong antialiased">
+    <main id="main" tabIndex={-1} className="landing-site bg-background text-foreground-strong">
       {/* ── Hero ────────────────────────────────────────────────────────── */}
-      <section className="border-b border-border px-6 py-16 lg:px-8">
-        <div className="mx-auto max-w-[1120px] text-center">
-          <p className="text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
-            Contact
-          </p>
-          <h1 className="mx-auto mt-4 max-w-[720px] text-balance text-[36px] font-medium leading-[1.1] tracking-[-0.02em] sm:text-[44px]">
+      <section className="landing-frame landing-section">
+        <div className="max-w-2xl">
+          <h1 className="landing-heading">
             Talk to the team
           </h1>
-          <p className="mx-auto mt-4 max-w-[560px] text-balance text-[18px] leading-7 text-muted-foreground">
-            A real human answers. Usually within one business day.
+          <p className="mt-4 max-w-xl text-lead leading-7 text-muted-foreground">
+            Tell us about your academy, or get help with your account.
           </p>
         </div>
       </section>
 
       {/* ── Channels + form ─────────────────────────────────────────────── */}
-      <section className="bg-muted px-6 py-14 lg:px-8">
-        <div className="mx-auto grid max-w-[1120px] gap-6 lg:grid-cols-2">
+      <section className="landing-frame landing-section">
+        <div className="grid gap-8 lg:grid-cols-2">
           <div className="grid gap-4">
             {channels.map((c) => (
               <div
                 key={c.title}
-                className={`flex gap-4 rounded-[6px] border bg-background p-5 transition-colors duration-[var(--dur-base)] hover:bg-surface-hover ${hairline}`}
+                className={`flex gap-4 border-b p-5 ${hairline}`}
               >
-                <div className="grid size-9 shrink-0 place-items-center rounded-[6px] bg-primary/10 text-link">
+                <div className="grid size-9 shrink-0 place-items-center rounded-[6px] bg-muted text-muted-foreground">
                   <c.icon className="size-[18px]" aria-hidden />
                 </div>
                 <div className="min-w-0">
@@ -72,7 +69,7 @@ export default function ContactPage() {
                 </div>
               </div>
             ))}
-            <div className="rounded-[6px] border border-primary/25 bg-primary/[0.06] p-5 dark:bg-primary/[0.09]">
+            <div className="border-b border-border p-5">
               <p className="text-body font-semibold leading-snug">
                 Prefer email over forms?
                 <br />
@@ -87,9 +84,6 @@ export default function ContactPage() {
             </div>
           </div>
           <div className={`rounded-[8px] border bg-background p-6 sm:p-8 ${hairline}`}>
-            <p className="text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
-              Send a note
-            </p>
             <h2 className="mt-2 text-[22px] font-medium tracking-[-0.01em]">How can we help?</h2>
             <div className="mt-5">
               <ContactForm />

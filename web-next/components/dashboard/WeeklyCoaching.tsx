@@ -45,7 +45,7 @@ export default function WeeklyCoaching({
   return (
     <section className="mt-6" aria-labelledby="weekly-coaching-heading">
       <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 id="weekly-coaching-heading" className="text-[20px] font-semibold">
+        <h2 id="weekly-coaching-heading" className="text-[20px] font-medium">
           Coaching this week
         </h2>
         <Link
@@ -55,8 +55,8 @@ export default function WeeklyCoaching({
           Schedule
         </Link>
       </div>
-      <div className="grid gap-3 lg:grid-cols-3">
-        <div className="rounded-lg border border-border bg-card p-4">
+      <div className="grid overflow-hidden rounded-lg border border-border bg-card lg:grid-cols-3">
+        <div className="border-b border-border p-4 last:border-b-0 lg:border-r lg:border-b-0 lg:last:border-r-0">
           <h3 className="text-title font-medium">Clips flagged for review</h3>
           <p className="mt-1 text-meta text-muted-foreground">From your recent analyses</p>
           {submitted && submitted.length > 0 ? (
@@ -96,7 +96,7 @@ export default function WeeklyCoaching({
             </ul>
           )}
         </div>
-        <div className="rounded-lg border border-border bg-card p-4">
+        <div className="border-b border-border p-4 last:border-b-0 lg:border-r lg:border-b-0 lg:last:border-r-0">
           <h3 className="text-title font-medium">Completed objectives</h3>
           <p className="mt-1 text-meta text-muted-foreground">Updated in the last seven days</p>
           {completed === undefined ? (
@@ -123,7 +123,7 @@ export default function WeeklyCoaching({
             </ul>
           )}
         </div>
-        <div className="rounded-lg border border-border bg-card p-4">
+        <div className="border-b border-border p-4 last:border-b-0 lg:border-r lg:border-b-0 lg:last:border-r-0">
           <h3 className="text-title font-medium">Prepare for the next session</h3>
           <p className="mt-1 text-meta text-muted-foreground">
             {next ? next.title : events === null ? 'Schedule unavailable' : 'No upcoming session'}

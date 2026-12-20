@@ -150,11 +150,9 @@ export default function CoachHome({
       <GreetingHeader firstName={firstName} />
       <ErrorBanner show={error !== null} />
 
-      {statCards.length > 0 ? <StatTiles tiles={statCards} /> : null}
-
-      {/* No invite tile here — inviting is owner/admin-only. */}
       <QuickActions {...quickActions} />
       {weekly}
+      {statCards.length > 0 ? <StatTiles tiles={statCards} /> : null}
 
       <TeamsCard teams={teams} />
 
@@ -166,9 +164,13 @@ export default function CoachHome({
         </div>
       ) : null}
 
-      <RecentList analyses={analyses} limit={10} showHistoryLink={showHistoryLink} />
-      <UpcomingList events={events} />
-      <ReportsList reports={reports} limit={4} />
+      <div className="grid gap-x-8 xl:grid-cols-[1.3fr_1fr]">
+        <RecentList analyses={analyses} limit={10} showHistoryLink={showHistoryLink} />
+        <div>
+          <UpcomingList events={events} />
+          <ReportsList reports={reports} limit={4} />
+        </div>
+      </div>
     </div>
   )
 }

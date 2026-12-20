@@ -37,9 +37,9 @@ export default async function PlayerLayout({ children }: { children: React.React
     <div className="flex min-h-screen bg-background">
       {/* Sidebar — same Notion chrome as the dashboard shell; strictly below
           the fixed topbar so the footer stays on screen (see dashboard). */}
-      <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-[240px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">{sidebarTop}</div>
-        <div className="shrink-0 border-t border-sidebar-border px-2 py-1.5">{sidebarFooter}</div>
+      <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-[256px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4"><div className="mb-4 px-2 text-meta font-medium">Player Hub</div>{sidebarTop}</div>
+        <div className="shrink-0 border-t border-sidebar-border px-3 py-2">{sidebarFooter}</div>
       </aside>
 
       {/* Main column — below md the sidebar collapses into the drawer bar. */}
@@ -47,7 +47,7 @@ export default async function PlayerLayout({ children }: { children: React.React
         <MobileNavDrawer label={session.user.name ?? 'My hub'} footer={sidebarFooter}>
           {sidebarTop}
         </MobileNavDrawer>
-        <main id="main" tabIndex={-1} className="flex-1 min-w-0 overflow-auto bg-background">
+        <main id="main" tabIndex={-1} className="workspace-content flex-1 min-w-0 overflow-auto bg-background">
           {children}
         </main>
       </div>

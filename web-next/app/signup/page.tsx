@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import BrandMark from '@/components/BrandMark'
 import { redirect } from 'next/navigation'
 import { getSession } from '@/lib/session'
 import { Button } from '@/components/9ui/ui/button'
@@ -15,14 +16,14 @@ export default async function SignupPage() {
     <main
       id="main"
       tabIndex={-1}
-      className="grid min-h-[calc(100vh-56px)] place-items-center bg-background px-6 py-10"
+      className="grid min-h-[calc(100dvh-56px)] place-items-center bg-background px-6 py-10"
     >
-      <div className="w-full max-w-[384px] py-8 text-body leading-5 text-foreground-strong">
-        <div className="mb-8 flex items-center justify-center gap-2">
-          <span className="grid size-7 place-items-center rounded-[6px] bg-foreground font-pixel-circle text-title leading-4 text-background">C</span>
-          <span className="text-body font-semibold">CoachXYZ</span>
+      <div className="w-full max-w-[360px] py-8 text-body leading-5 text-foreground-strong">
+        <div className="mb-6 flex items-center justify-center gap-2">
+          <BrandMark className="size-7 shrink-0" />
+          <span className="text-[22px] font-medium tracking-tight">Coach<span className="font-pixel-circle">XYZ</span></span>
         </div>
-        <h1 className="text-center text-[24px] font-medium leading-tight tracking-[-0.025em]">
+        <h1 className="text-center text-lead font-medium leading-tight tracking-[-0.025em]">
           Create your coaching workspace
         </h1>
         <p className="mt-1.5 text-center text-body leading-5 text-muted-foreground">

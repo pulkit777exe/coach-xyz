@@ -30,9 +30,9 @@ Call-site rules:
 - **Never hand-write a `dark:` pair.** If a value differs by theme it is a
   token; if the pair has no token yet, add one value-exact (that is how
   `link`, `foreground-strong`, `surface-hover` and `border-hover` landed).
-- **Use semantic hover tokens.** Public entry and marketing actions use inverse canvas/ink contrast; workspace status and interactive accents use blue. The primary buttons use #1967c2 in light mode
+- **Use semantic hover tokens.** Public entry and marketing actions use inverse canvas/ink contrast; workspace status and interactive accents use blue. The blue interactive accent uses #1967c2 in light mode
   and #286bb8 in dark mode, with hover tokens #1456a4 and #3377c3 respectively.
-  The canvas is #fafafa in light mode and #151618 in dark mode.
+  The canvas is #f8f8f8 in light mode and #161616 in dark mode.
 - Tinted blue surfaces (pills, icon chips) use `primary` at opacity, so the
   accent follows the selected theme.
 - The legacy `--marketing-*` alias layer was deleted (zero call sites);
@@ -291,3 +291,5 @@ vocabulary.
   `--primary-hover`), sidebar hover and keyboard focus ring captured.
 - **Still open**: real-persona Auth0 records for the coach and player test
   accounts (synthetic subs cover every matrix row until then).
+
+The public site uses an editorial content measure, a generated illustrative football frame in a clearly labeled report preview, and neutral action buttons. Workspace navigation and settings use restrained, bordered surfaces. Settings occupies its own route within the workspace.

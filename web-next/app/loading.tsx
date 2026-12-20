@@ -1,13 +1,9 @@
-import { Slide } from 'loading-dev'
+import BrandMark from '@/components/BrandMark'
 
 export default function Loading() {
   return (
-    <div
-      className="flex min-h-[60vh] items-center justify-center bg-background text-muted-foreground"
-      role="status"
-      aria-label="Loading"
-    >
-      <Slide size={48} />
+    <div className="flex min-h-[60vh] items-center justify-center bg-background text-muted-foreground" role="status" aria-label="Loading">
+      <BrandMark className="size-12" loading />
     </div>
   )
 }
