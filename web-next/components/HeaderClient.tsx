@@ -341,6 +341,7 @@ export default function HeaderClient({
   // dashboard to open (/dashboard redirects them to /player) — the sidebar's
   // My Hub is their nav.
   const isPlayer = playerFace
+  const inWorkspace = pathname === "/dashboard" || pathname.startsWith("/dashboard/") || pathname === "/player" || pathname.startsWith("/player/")
 
   // Marketing pages get their own theme-aware Notion nav
   if (pathname === '/login' || pathname === '/signup') {
@@ -367,7 +368,8 @@ export default function HeaderClient({
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
-            className="flex items-center gap-2.5 shrink-0 rounded-[6px] px-1 py-1 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            aria-label="CoachXYZ home"
+            className={`flex items-center gap-2.5 shrink-0 rounded-[6px] px-1 py-1 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${inWorkspace ? "md:hidden" : ""}`}
           >
             <BrandMark className="size-7 shrink-0" />
             <span className="hidden sm:inline text-body leading-5 font-semibold text-foreground">
@@ -376,18 +378,19 @@ export default function HeaderClient({
           </Link>
           {/* Workspace context — the orgs registered under the user. The app
               brand lives only above; the sidebar stays nav-only. */}
-          {!isPlayer && orgs.length > 0 && (
+          {!isPlayer && orgs.length > 0 && !inWorkspace && (
             <span className="hidden sm:inline text-muted-foreground/40" aria-hidden>
               |
             </span>
           )}
           {!isPlayer && <OrgPill orgs={orgs} currentAuth0Id={currentOrgId} />}
+          {isPlayer && inWorkspace ? <span className="hidden text-meta font-medium md:inline">Player Hub</span> : null}
         </div>
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {!isPlayer &&
           orgs.find((org) => org.org_auth0_id === currentOrgId)?.role !== 'player' &&
           currentOrgId ? (
-            <GlobalSearch key={currentOrgId} sub={currentOrgId} />
+            <GlobalSearch key={currentOrgId} sub={currentOrgId} keyboardShortcut={!inWorkspace} />
           ) : null}
           <div className="hidden sm:flex items-center text-muted-foreground">
             <ThemeToggle />
@@ -395,7 +398,7 @@ export default function HeaderClient({
           {user ? (
             <div className="flex items-center gap-2">
               <NotificationBell />
-              {!isPlayer && (
+              {!isPlayer && !inWorkspace && (
                 <Link
                   href="/dashboard"
                   className="hidden sm:inline-flex h-9 items-center rounded-[6px] bg-foreground px-4 text-body leading-5 font-medium text-background transition-colors duration-150 hover:bg-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"

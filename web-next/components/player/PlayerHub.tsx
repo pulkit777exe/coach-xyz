@@ -110,6 +110,14 @@ export default function PlayerHub() {
     }
   }, [])
 
+  useEffect(() => {
+    if (state.status !== 'ready') return
+    const hash = window.location.hash.slice(1)
+    if (!hash) return
+    const frame = requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView({ block: 'start' }))
+    return () => cancelAnimationFrame(frame)
+  }, [state.status])
+
   if (state.status === 'loading') {
     return (
       <div className="p-8" aria-busy="true">
@@ -258,12 +266,12 @@ export default function PlayerHub() {
       </div>
 
       {/* Analyze my video */}
-      <Section icon={<VideoIcon className="size-4" />} title="Analyze My Video">
+      <Section icon={<VideoIcon className="size-4" />} title="Analyze My Video" id="analyze">
         <AnalyzeVideoCard auth0Id={profile.user?.auth0_id} onCompleted={refreshAnalyses} />
       </Section>
 
       {/* Schedule */}
-      <Section icon={<CalendarIcon className="size-4" />} title="Schedule">
+      <Section icon={<CalendarIcon className="size-4" />} title="Schedule" id="schedule">
         {schedule.events.length === 0 ? (
           <Empty>No upcoming events.</Empty>
         ) : (
@@ -287,7 +295,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Attendance */}
-      <Section icon={<ClipboardListIcon className="size-4" />} title="Attendance">
+      <Section icon={<ClipboardListIcon className="size-4" />} title="Attendance" id="attendance">
         {attendance.records.length === 0 ? (
           <Empty>No attendance recorded yet.</Empty>
         ) : (
@@ -312,7 +320,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Performance */}
-      <Section icon={<TrendingUpIcon className="size-4" />} title="Performance Trend">
+      <Section icon={<TrendingUpIcon className="size-4" />} title="Performance Trend" id="performance">
         {performance.points.length === 0 ? (
           <Empty>No performance data yet.</Empty>
         ) : (
@@ -352,7 +360,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Analyses */}
-      <Section icon={<SparklesIcon className="size-4" />} title="Analyses">
+      <Section icon={<SparklesIcon className="size-4" />} title="Analyses" id="analyses">
         {analyses.analyses.length === 0 ? (
           <Empty>No analyses yet.</Empty>
         ) : (
@@ -392,7 +400,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Training objectives (set by your coach) */}
-      <Section icon={<ActivityIcon className="size-4" />} title="Training Objectives">
+      <Section icon={<ActivityIcon className="size-4" />} title="Training Objectives" id="objectives">
         {objectives.objectives.length === 0 ? (
           <Empty>No objectives yet.</Empty>
         ) : (
@@ -421,7 +429,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Reports */}
-      <Section icon={<ActivityIcon className="size-4" />} title="Reports">
+      <Section icon={<ActivityIcon className="size-4" />} title="Reports" id="reports">
         {reports.reports.length === 0 ? (
           <Empty>No reports yet.</Empty>
         ) : (
@@ -455,14 +463,16 @@ export default function PlayerHub() {
 function Section({
   icon,
   title,
+  id,
   children,
 }: {
   icon: React.ReactNode
   title: string
+  id: string
   children: React.ReactNode
 }) {
   return (
-    <section className="mb-8">
+    <section id={id} className="mb-8 scroll-mt-28">
       <div className="mb-2 flex items-center gap-2 border-b border-border pb-3">
         <span className="text-muted-foreground">{icon}</span>
         <h2 className="text-lead font-medium text-foreground">{title}</h2>

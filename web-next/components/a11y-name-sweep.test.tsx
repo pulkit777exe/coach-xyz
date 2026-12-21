@@ -1998,6 +1998,13 @@ add(
     },
   },
   {
+    id: 'components/WorkspaceSidebar.tsx',
+    render: async () => {
+      const { default: WorkspaceSidebar } = await import('@/components/WorkspaceSidebar')
+      return h(WorkspaceSidebar, { label: 'Academy', footer: h('span', null, 'Account'), children: h('a', { href: '/dashboard' }, 'Home') })
+    },
+  },
+  {
     id: 'components/MobileNavDrawer.tsx',
     render: async () => {
       const { default: MobileNavDrawer } = await import('@/components/MobileNavDrawer')

@@ -293,3 +293,5 @@ vocabulary.
   accounts (synthetic subs cover every matrix row until then).
 
 The public site uses an editorial content measure, a generated illustrative football frame in a clearly labeled report preview, and neutral action buttons. Workspace navigation and settings use restrained, bordered surfaces. Settings occupies its own route within the workspace.
+
+The role-aware workspace sidebar uses a radial CoachXYZ motion mark, a neutral primary analysis action, grouped navigation, a compact account footer, persistent collapse and an off-canvas mobile drawer. Reduced-motion preferences apply to brand and navigation transitions.

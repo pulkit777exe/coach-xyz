@@ -5,6 +5,7 @@ import { syncUser as apiSyncUser, type UserRecord } from './user'
 import { resolveOrgContext, type OrgContext } from './orgContext'
 import {
   getMyOrgs,
+  getMyProfile as libGetMyProfile,
   getMyAnalyses as libGetMyAnalyses,
   getMyAnalysis as libGetMyAnalysis,
   getMyObjectives as libGetMyObjectives,
@@ -129,6 +130,7 @@ export { resolveOrgContext } from './orgContext'
 
 /** Per-request cached /api/me/orgs (used by both the switcher and getOrgContext). */
 export const getMyOrgsCached = cache(() => getMyOrgs())
+export const getMyProfileCached = cache(() => libGetMyProfile())
 
 export const getMySchedule = cache(() => libGetMySchedule())
 

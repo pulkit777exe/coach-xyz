@@ -6,7 +6,7 @@ import { mutateJson } from '@/lib/data/client'
 import { orgUrl } from '@/lib/data/transport'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
-import { Slide } from 'loading-dev'
+import BrandMark from '@/components/BrandMark'
 import { toast } from 'sonner'
 import AnalysisTitle from '@/components/AnalysisTitle'
 import TimestampPill from '@/components/TimestampPill'
@@ -23,7 +23,7 @@ const ResultsSummary = dynamic(() => import('@/components/ResultsSummary'), {
   ssr: false,
   loading: () => (
     <div className="flex min-h-screen items-center justify-center pt-20">
-      <Slide />
+      <BrandMark className="size-8" loading />
     </div>
   ),
 })
@@ -151,7 +151,7 @@ export default function AnalysisDetailClient({
   if (loading) {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center">
-        <Slide size={48} className="mb-4 text-muted-foreground" />
+        <BrandMark className="size-12 mb-4 text-muted-foreground" loading />
         <p className="text-muted-foreground text-body">Loading analysis...</p>
       </div>
     )
@@ -193,7 +193,7 @@ export default function AnalysisDetailClient({
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6">
         <div className="max-w-md w-full text-center">
-          <Slide size={40} className="mx-auto mb-4 text-muted-foreground" />
+          <BrandMark className="size-10 mx-auto mb-4 text-muted-foreground" loading />
           <p className="text-muted-foreground text-body mb-2">Loading analysis...</p>
           <p className="text-destructive text-meta">{pollError}</p>
         </div>
@@ -572,7 +572,7 @@ export default function AnalysisDetailClient({
             </p>
             {shareLoading ? (
               <div className="flex items-center gap-2 text-body text-muted-foreground">
-                <Slide size={16} className="inline-block" />
+                <BrandMark className="size-4 inline-block" loading />
                 Creating share link…
               </div>
             ) : shareError ? (

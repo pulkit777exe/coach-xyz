@@ -77,16 +77,16 @@ const hairline = 'border-border'
 
 export default function PrivacyPage() {
   return (
-    <main id="main" tabIndex={-1} className="bg-background text-foreground-strong antialiased">
+    <main id="main" tabIndex={-1} className="landing-site bg-background text-foreground-strong antialiased">
       <section className={`border-b px-6 py-14 lg:px-8 ${hairline}`}>
         <div className="mx-auto max-w-[720px]">
           <p className="text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
             Legal
           </p>
-          <h1 className="mt-3 text-balance text-[32px] font-bold leading-[1.1] tracking-[-0.02em] sm:text-[40px]">
+          <h1 className="landing-heading mt-3">
             Privacy Policy
           </h1>
-          <p className="mt-3 text-body leading-5 text-muted-foreground tabular-nums">
+          <p className="mt-3 text-body leading-5 text-muted-foreground font-mono tabular-nums">
             Last updated: December 11, 2026
           </p>
         </div>
@@ -104,7 +104,7 @@ export default function PrivacyPage() {
                 key={s.title}
                 className={`grid gap-4 py-8 sm:grid-cols-[56px_1fr] ${hairline} border-b`}
               >
-                <span className="text-meta font-medium text-muted-foreground/60 tabular-nums">
+                <span className="font-mono text-meta font-medium text-muted-foreground tabular-nums">
                   {String(i + 1).padStart(2, '0')}
                 </span>
                 <div>

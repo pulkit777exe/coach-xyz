@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Menu, X } from 'lucide-react'
+import BrandMark from '@/components/BrandMark'
 import { focusInitial, inertOutside } from '@/components/interior/overlay-a11y'
 
 /**
@@ -108,14 +109,18 @@ export default function MobileNavDrawer({
               setOpen(false)
             }
           }}
-          className={`fixed inset-y-0 left-0 z-[70] flex w-[280px] max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar outline-none transition-transform duration-200 ease-out motion-reduce:transition-none ${
-            open ? 'translate-x-0' : 'pointer-events-none -translate-x-full'
+          className={`workspace-sidebar-mobile fixed inset-y-2 left-2 z-[70] flex w-[300px] max-w-[85vw] flex-col rounded-2xl border border-sidebar-border bg-sidebar outline-none transition-transform duration-300 ease-[var(--ease-out)] motion-reduce:transition-none ${
+            open ? 'translate-x-0' : 'pointer-events-none -translate-x-[calc(100%+1rem)]'
           }`}
         >
-          <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-2">
-            <span className="min-w-0 truncate px-1 text-body leading-5 font-medium text-foreground">
-              {label}
-            </span>
+          <div className="flex h-16 shrink-0 items-center justify-between gap-3 px-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <BrandMark className="size-8 shrink-0" />
+              <div className="min-w-0">
+                <span className="block text-lead font-medium">Coach<span className="font-pixel-circle">XYZ</span></span>
+                <span className="block truncate text-caption text-muted-foreground">{label}</span>
+              </div>
+            </div>
             <button
               type="button"
               aria-label="Close navigation"
@@ -125,8 +130,8 @@ export default function MobileNavDrawer({
               <X className="size-4" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">{children}</div>
-          <div className="shrink-0 border-t border-sidebar-border px-2 py-1.5">{footer}</div>
+          <div className="workspace-sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2">{children}</div>
+          <div className="workspace-sidebar-footer shrink-0 px-3 py-2">{footer}</div>
         </div>
       </div>
     </div>

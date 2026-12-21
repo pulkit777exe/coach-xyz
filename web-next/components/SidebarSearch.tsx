@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { FileTextIcon, SearchIcon, UserIcon } from 'lucide-react'
 
@@ -63,7 +63,7 @@ type Result = { key: string; label: string; hint: string; href: string; icon: 'p
  * right. Inset fill = the quiet-fill tokens (globals: --fill-quiet / -hover).
  */
 const TRIGGER_CLASS =
-  'mb-2 flex h-8 w-full items-center gap-2 rounded-[6px] bg-fill-quiet px-2 text-left text-body leading-5 text-muted-foreground outline-none transition-[background-color,color,transform] duration-150 hover:bg-fill-quiet-hover focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]'
+  'workspace-sidebar-search mb-2 flex h-9 w-full items-center gap-2 rounded-[6px] bg-fill-quiet px-2 text-left text-body leading-5 text-muted-foreground outline-none transition-[background-color,color,transform] duration-150 hover:bg-fill-quiet-hover focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]'
 const KBD_CHIP_CLASS =
   'shrink-0 rounded-[4px] bg-accent px-1.5 py-0.5 text-label leading-none font-medium text-muted-foreground'
 /** Panel: radius 8 + hairline; enter 200ms opacity+scale(.98→1) ease-out, exit 150ms ease-in. */
@@ -76,9 +76,11 @@ const ROW_CLASS =
 export default function SidebarSearch({
   auth0Id,
   role = null,
+  shortcut = "always",
 }: {
   auth0Id: string
   role?: NavRole | null
+  shortcut?: "always" | "desktop" | "mobile"
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -114,20 +116,22 @@ export default function SidebarSearch({
   const [playersFailed, setPlayersFailed] = useState(false)
   const [searching, setSearching] = useState(false)
   const [active, setActive] = useState(0)
-  const listId = 'sidebar-search-results'
-  const optionId = (key: string) => `sidebar-search-option-${key.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+  const listId = useId()
+  const optionId = (key: string) => `${listId}-option-${key.replace(/[^a-zA-Z0-9_-]/g, '-')}`
 
   // Global ⌘K / Ctrl+K toggle (reset lives in setOpenState, an event).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        const desktop = window.matchMedia?.('(min-width: 768px)').matches ?? true
+        if ((shortcut === 'desktop' && !desktop) || (shortcut === 'mobile' && desktop)) return
         e.preventDefault()
         setOpenState(!open)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open])
+  }, [open, shortcut])
 
   // Debounced player search — all state writes happen inside the timeout
   // callback (subscription-style), never synchronously in the effect body.
@@ -231,10 +235,10 @@ export default function SidebarSearch({
 
   return (
     <>
-      <button type="button" onClick={() => setOpenState(true)} className={TRIGGER_CLASS}>
+      <button type="button" onClick={() => setOpenState(true)} aria-label="Search pages and players" title="Search pages and players" className={TRIGGER_CLASS}>
         <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-left">Search or ask</span>
-        <kbd className={KBD_CHIP_CLASS}>Ctrl+K</kbd>
+        <span className="workspace-sidebar-label min-w-0 flex-1 truncate text-left">Quick search</span>
+        <kbd className={`workspace-sidebar-label ${KBD_CHIP_CLASS}`}>Ctrl+K</kbd>
       </button>
 
       <Dialog open={open} onOpenChange={setOpenState}>

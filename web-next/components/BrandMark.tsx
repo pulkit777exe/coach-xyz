@@ -1,6 +1,8 @@
 import { cn } from '@/lib/utils'
 
-/** The open arc is the observation window; the rising path is the athlete's motion. */
+const rotations = [0, 60, 120, 180, 240, 300]
+
+/** Six curved motion strokes converge on a clear observation point. */
 export default function BrandMark({
   className,
   loading = false,
@@ -16,22 +18,20 @@ export default function BrandMark({
       focusable="false"
       className={cn('coach-brand-mark', loading ? 'coach-brand-loading' : '', className)}
     >
-      <path
-        className="coach-brand-arc"
-        d="M24.4 7.6a11.8 11.8 0 1 0 0 16.8"
-        stroke="currentColor"
-        strokeWidth="2.8"
-        strokeLinecap="round"
-      />
-      <path
-        className="coach-brand-trace"
-        d="m10.1 20.2 5.2-6.4 4.4 3.5 5.2-7.1"
-        stroke="currentColor"
-        strokeWidth="2.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle className="coach-brand-point" cx="26.5" cy="8.5" r="2.2" fill="currentColor" />
+      <g className="coach-brand-wheel">
+        {rotations.map((angle) => (
+          <g key={angle} transform={`rotate(${angle} 16 16)`}>
+            <path
+              className="coach-brand-petal"
+              d="M16 12.7C14.6 8.8 16.4 5.1 20.2 3.8"
+              stroke="currentColor"
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+          </g>
+        ))}
+        <circle cx="16" cy="16" r="1.65" fill="currentColor" />
+      </g>
     </svg>
   )
 }

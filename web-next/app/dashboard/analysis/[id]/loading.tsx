@@ -1,4 +1,4 @@
-import { Slide } from 'loading-dev'
+import BrandMark from '@/components/BrandMark'
 
 export default function AnalysisLoading() {
   return (
@@ -7,7 +7,7 @@ export default function AnalysisLoading() {
       role="status"
       aria-label="Loading analysis"
     >
-      <Slide size={48} />
+      <BrandMark className="size-12" loading />
       <p className="text-body leading-5 text-muted-foreground">Loading analysis...</p>
     </div>
   )

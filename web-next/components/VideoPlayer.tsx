@@ -10,7 +10,7 @@ import {
   useMemo,
   useId,
 } from 'react'
-import { Slide } from 'loading-dev'
+import BrandMark from '@/components/BrandMark'
 import { getAuthorizedDownloadUrl, getDownloadUrl } from '@/lib/scan'
 import type { AnalysisSummary, ShotEvent } from '@/types'
 
@@ -502,7 +502,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         )}
         {isLoading && !hasError && (
           <div className="absolute inset-0 flex items-center justify-center z-10">
-            <Slide size={24} className="text-white/85" />
+            <BrandMark className="size-6 text-white/85" loading />
           </div>
         )}
         <video
