@@ -161,3 +161,10 @@ The first staging CI run passed engine and academy Postgres jobs. The server/web
 checks detected advisory versions of semver and Vite. The staging lockfiles now pin semver
 7.8.6 (6.3.2 for existing 6.x web consumers) and Vite 8.3.7. Local Bun and npm audits both
 reported zero vulnerabilities after regeneration. Hosted CI is rerunning the full suite.
+
+## Staging follow-up — 21 December 2026
+
+- Render's approved Blueprint sync still lists no managed resources. Direct creation of the isolated free engine was rejected because the workspace's free-tier usage quota is exhausted. Hosted engine/server and browser verification remain blocked by compute capacity and the separate Auth0 staging application's configuration.
+- The responsive sidebar, brand, theme switch, role-gated navigation and player section links were inspected in a local browser using synthetic personas. This confirms rendering and navigation presentation; the browser fixture does not exercise hosted sign-in.
+- The expanded academy Postgres integration exercises owner, head coach, junior coach, and linked and foreign player identities, including coach-reviewed findings, assignments, follow-up clip access, and role and team boundaries. Run it on a fresh test database with the private media fixture URL; reused databases contain migration markers and durable queue rows that can invalidate fresh-schema assertions.
+- Fresh database verification completed with **12 passing tests, 138 assertions, zero failures** on the isolated Neon project. The expanded role HTTP journey passed alongside report migration, attendance transactions, job queue and cancellation, artifact cleanup, private range downloads and quota counters. Media fixture URL: local loopback on port 18001. Hosted browser verification is still pending.

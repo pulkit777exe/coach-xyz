@@ -103,6 +103,11 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
         report: { id: string }
         objectives: Array<{ id: string }>
         records: unknown[]
+        analysis: {
+          student_id?: string
+          summary_json: { findings: Array<Record<string, unknown>> }
+        }
+        analyses: Array<{ server_job_id: string }>
       }
       return { status: res.status, body: (await res.json()) as FixtureResponse }
     }
@@ -185,10 +190,51 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
         ).toEqual([athlete])
         await expectStatus(role, 'GET', `${org}/students/${foreign}`, 404)
       }
+      const firstJob = `base-${suffix}`
+      const otherJob = `other-${suffix}`
+      const followupJob = `followup-${suffix}`
+      const authPath = `/api/auth/user/${encodeURIComponent(ids.owner)}/analyses`
+      const fixtureSummary = JSON.stringify({
+        findings: [{ id: 'clip-finding', observation: 'Original finding' }],
+      })
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`insert into analysis_history
+          (server_job_id, engine_job_id, model, auth0_id, student_id, complete, summary_json, requested_at)
+          values
+          (${firstJob}, ${firstJob}, 'fixture', ${ids.owner}, ${athlete}, true, ${fixtureSummary}::text::jsonb, now() - interval '1 day'),
+          (${otherJob}, ${otherJob}, 'fixture', ${ids.owner}, ${foreign}, true, '{}'::jsonb, now() - interval '1 day')`
+        await db`insert into findings (id, server_job_id, category, observation)
+          values ('clip-finding', ${firstJob}, 'technique', 'Original finding')`
+      })
+      expect((await expectStatus('owner', 'GET', authPath, 200)).analyses).toHaveLength(2)
+      for (const role of ['head', 'junior'] as const) {
+        expect(
+          (await expectStatus(role, 'GET', authPath, 200)).analyses.map((row) => row.server_job_id),
+        ).toEqual([firstJob])
+        await expectStatus(role, 'GET', `${authPath}/${otherJob}`, 404)
+        await expectStatus(role, 'GET', `${authPath}/${firstJob}`, 200)
+      }
+      await expectStatus('player', 'GET', authPath, 403)
+      await expectStatus('foreign', 'GET', `/api/me/analyses/${firstJob}`, 404)
+      const reviewPath = `${org}/analyses/${firstJob}/findings/clip-finding`
+      const correction = { review_state: 'approved', correction: 'Coach-confirmed cue' }
+      await expectStatus('junior', 'PATCH', reviewPath, 403, correction)
+      await expectStatus('head', 'PATCH', reviewPath, 200, correction)
+      const reviewed = await expectStatus('player', 'GET', `/api/me/analyses/${firstJob}`, 200)
+      expect(reviewed.analysis.summary_json.findings).toEqual([
+        {
+          id: 'clip-finding',
+          observation: 'Original finding',
+          review_state: 'approved',
+          coach_correction: 'Coach-confirmed cue',
+        },
+      ])
       const objective = (
         await expectStatus('head', 'POST', `${org}/objectives`, 201, {
           student_id: athlete,
           title: 'Instep kick drill',
+          analysis_job_id: firstJob,
+          finding_id: 'clip-finding',
           description: '5 repetitions',
           due_on: '2027-01-01',
         })
@@ -228,6 +274,20 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       expect(
         (await expectStatus('foreign', 'GET', '/api/me/objectives', 200)).objectives,
       ).toHaveLength(0)
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`insert into analysis_history
+          (server_job_id, engine_job_id, model, auth0_id, student_id, complete, summary_json, requested_at)
+          values (${followupJob}, ${followupJob}, 'fixture', ${ids.owner}, ${athlete}, true, '{}'::jsonb, now() + interval '1 hour')`
+      })
+      const followupPath = `/api/me/objectives/${objective.id}/followup`
+      await expectStatus('foreign', 'POST', followupPath, 404, { job_id: followupJob })
+      await expectStatus('player', 'POST', followupPath, 404, { job_id: otherJob })
+      await expectStatus('player', 'POST', followupPath, 404, { job_id: firstJob })
+      await expectStatus('player', 'POST', followupPath, 200, { job_id: followupJob })
+      await expectStatus('player', 'POST', followupPath, 404, { job_id: followupJob })
+      await expectStatus('head', 'PATCH', `${org}/objectives/${objective.id}`, 200, {
+        status: 'done',
+      })
       await expectStatus('player', 'GET', `${org}/students`, 403)
     } finally {
       if (previousToken === undefined) delete process.env.SERVICE_TOKEN
