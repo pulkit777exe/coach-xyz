@@ -708,4 +708,56 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       else process.env.ORG_DAILY_ANALYSIS_LIMIT = previousLimit
     }
   })
+
+  test('concurrent retries with one idempotency key admit exactly one analysis', async () => {
+    const owner = `fixture|idem-${randomUUID()}`
+    const key = `retry-${randomUUID()}`
+    const ids = [randomUUID(), randomUUID()]
+    const engineIds = ids.map(() => randomUUID())
+
+    const outcomes = await Promise.all(
+      ids.map((id, i) =>
+        enqueueAnalysis(
+          {
+            server_job_id: id,
+            engine_job_id: engineIds[i],
+            session_token: null,
+            player_index: null,
+            video_key: null,
+          },
+          {
+            serverJobId: id,
+            engineJobId: engineIds[i],
+            sessionToken: null,
+            playerIndex: null,
+            model: 'fixture',
+            auth0Id: owner,
+            clientIp: null,
+            userAgent: null,
+            idempotencyKey: key,
+          },
+        ),
+      ),
+    )
+
+    const effective = new Set(outcomes.map((outcome) => outcome.serverJobId))
+    expect(effective.size).toBe(1)
+    expect(outcomes.filter((outcome) => outcome.duplicate === false)).toHaveLength(1)
+
+    const [jobId] = [...effective]
+    const history = await withHistoryStoreOrThrow(
+      (db) => db<{ server_job_id: string }[]>`
+        select server_job_id from analysis_history where idempotency_key = ${key};
+      `,
+    )
+    expect(history).toHaveLength(1)
+    expect(history[0].server_job_id).toBe(jobId)
+
+    const queued = await withHistoryStoreOrThrow(
+      (db) => db<{ key: string }[]>`
+        select key from server_jobs where kind = 'analysis' and key = ${jobId};
+      `,
+    )
+    expect(queued).toHaveLength(1)
+  })
 })

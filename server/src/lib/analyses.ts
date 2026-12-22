@@ -34,6 +34,33 @@ type AnalysisStartRecord = RequestMeta & {
   videoKey?: string | null
   reanalyzedFromJobId?: string | null
   analysisKind?: 'standard' | 'reanalyze'
+  /** Client retry key; unique per caller (see analysis_history_idempotency_idx). */
+  idempotencyKey?: string | null
+}
+
+/** Owner scope for idempotency: the user, or the IP for anonymous callers. */
+export const idempotencyScope = (record: {
+  auth0Id?: string | null
+  clientIp?: string | null
+}): string => record.auth0Id || record.clientIp || 'anonymous'
+
+/** Existing job for a (caller, retry key) pair, or null. Accepts a transaction. */
+export const findAnalysisByIdempotencyKey = async (
+  key: string,
+  scope: string,
+  tx?: SQL,
+): Promise<string | null> => {
+  const read = async (db: SQL): Promise<string | null> => {
+    const [row] = await db<{ server_job_id: string }[]>`
+      select server_job_id from analysis_history
+      where idempotency_key = ${key}
+        and coalesce(auth0_id, client_ip, 'anonymous') = ${scope}
+      limit 1;
+    `
+    return row?.server_job_id ?? null
+  }
+  if (tx) return read(tx)
+  return (await withHistoryStore(read)) ?? null
 }
 
 type AnalysisStatusRecord = {
@@ -139,11 +166,24 @@ export const persistVideoConversation = async (record: VideoConversationRecord):
   })
 }
 
+/**
+ * Persist the analysis registry row. Returns the ACTUAL server job id: when a
+ * caller retries with an idempotency key that already belongs to this scope,
+ * the existing row's id is returned instead of inserting a second job.
+ */
 export const persistAnalysisStart = async (
   record: AnalysisStartRecord,
   tx?: SQL,
-): Promise<void> => {
-  const write = async (db: SQL) => {
+): Promise<string> => {
+  const write = async (db: SQL): Promise<string> => {
+    if (record.idempotencyKey) {
+      const existing = await findAnalysisByIdempotencyKey(
+        record.idempotencyKey,
+        idempotencyScope(record),
+        db,
+      )
+      if (existing) return existing
+    }
     await db`
       insert into analysis_history (
         server_job_id,
@@ -161,6 +201,7 @@ export const persistAnalysisStart = async (
         video_key,
         reanalyzed_from_job_id,
         analysis_kind,
+        idempotency_key,
         updated_at
       ) values (
         ${record.serverJobId},
@@ -178,6 +219,7 @@ export const persistAnalysisStart = async (
         ${record.videoKey ?? null},
         ${record.reanalyzedFromJobId ?? null},
         ${record.analysisKind ?? 'standard'},
+        ${record.idempotencyKey ?? null},
         now()
       )
       on conflict (server_job_id) do update set
@@ -197,9 +239,10 @@ export const persistAnalysisStart = async (
         analysis_kind = coalesce(analysis_history.analysis_kind, excluded.analysis_kind),
         updated_at = now();
     `
+    return record.serverJobId
   }
-  if (tx) await write(tx)
-  else await withHistoryStore(write)
+  if (tx) return write(tx)
+  return (await withHistoryStore(write)) ?? record.serverJobId
 }
 
 export const persistAnalysisStatus = async (

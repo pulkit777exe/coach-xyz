@@ -326,6 +326,44 @@ describe('admitAnalysis', () => {
     expect(record.auth0Id).toBeNull()
   })
 
+  test('forwards a valid Idempotency-Key into the persisted record', async () => {
+    setToken(SECRET)
+    const store = makeStore()
+    const request = analyzeRequest(VALID_BODY, OWNER)
+    request.headers.set('idempotency-key', 'retry-abc:1')
+    await admitAnalysis({ request }, makeSeams(makeRate(), makeQueue(), store))
+
+    const record = store.persisted[0] as { idempotencyKey?: string }
+    expect(record.idempotencyKey).toBe('retry-abc:1')
+  })
+
+  test('ignores a malformed Idempotency-Key instead of indexing it', async () => {
+    setToken(SECRET)
+    const store = makeStore()
+    const request = analyzeRequest(VALID_BODY, OWNER)
+    request.headers.set('idempotency-key', 'bad key with spaces')
+    await admitAnalysis({ request }, makeSeams(makeRate(), makeQueue(), store))
+
+    const record = store.persisted[0] as { idempotencyKey?: string }
+    expect(record.idempotencyKey).toBeUndefined()
+  })
+
+  test('a retry resolving to the existing job returns it without double-charging usage', async () => {
+    setToken(SECRET)
+    const store = makeStore({ memberships: [{ org_auth0_id: ORG }] })
+    const seams: AdmissionSeams = {
+      rate: makeRate(),
+      queue: {
+        enqueue: async () => ({ serverJobId: 'srv-existing', duplicate: true }),
+      },
+      store,
+    }
+    const outcome = await admitAnalysis({ request: analyzeRequest(VALID_BODY, OWNER) }, seams)
+
+    expect(outcome).toEqual({ ok: true, serverJobId: 'srv-existing' })
+    expect(store.usage).toEqual([])
+  })
+
   test('invalid session_token rejects with 400 without enqueueing', async () => {
     setToken(SECRET)
     const queue = makeQueue()

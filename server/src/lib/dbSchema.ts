@@ -493,6 +493,8 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `alter table analysis_history add column if not exists video_key text;`,
     `alter table analysis_history add column if not exists reanalyzed_from_job_id text;`,
     `alter table analysis_history add column if not exists analysis_kind text not null default 'standard';`,
+    // Optional client-supplied retry key. Nullable so every existing row stays valid.
+    `alter table analysis_history add column if not exists idempotency_key text;`,
 
     `alter table students add column if not exists account_auth0_id text;`,
     // Team assignment must exist before any student query runs — the teams
@@ -700,6 +702,12 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `create index if not exists analysis_history_reanalysis_source_idx
       on analysis_history (reanalyzed_from_job_id, requested_at desc)
       where reanalyzed_from_job_id is not null;`,
+    // One job per (caller, retry key). The scope falls back to the client IP
+    // for anonymous callers so a retried anonymous submit also dedupes; the
+    // key is an unguessable client UUID, never an authorization signal.
+    `create unique index if not exists analysis_history_idempotency_idx
+      on analysis_history ((coalesce(auth0_id, client_ip, 'anonymous')), idempotency_key)
+      where idempotency_key is not null;`,
     `create table if not exists coachxyz_schema_migrations (
       name text primary key,
       applied_at timestamptz not null default now()

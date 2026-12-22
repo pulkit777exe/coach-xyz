@@ -108,6 +108,18 @@ export const isSchemaMissingError = (error: unknown): boolean => {
   )
 }
 
+/** True for a Postgres unique-constraint violation (race loser on a unique key). */
+export const isUniqueViolation = (error: unknown): boolean => {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : ''
+  return (
+    code === '23505' ||
+    (error instanceof Error && /duplicate key value violates unique constraint/.test(error.message))
+  )
+}
+
 /** Retry once after a dropped connection or a missing-schema failure. */
 const execute = async <T>(fn: (db: SQL) => Promise<T>): Promise<T> => {
   const run = async (): Promise<T> => {

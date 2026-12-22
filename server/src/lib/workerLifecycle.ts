@@ -18,7 +18,12 @@ import {
   updateAiReportJob,
 } from './aiReportData'
 import { reserveAnalysisAdmission } from './analysisPolicy'
-import { persistAnalysisStart, persistAnalysisStatus } from './analyses'
+import {
+  findAnalysisByIdempotencyKey,
+  idempotencyScope,
+  persistAnalysisStart,
+  persistAnalysisStatus,
+} from './analyses'
 import {
   analyzeVideo,
   cancelEngineAnalysis,
@@ -26,7 +31,12 @@ import {
   getEngineJobStatus,
   markEngineJobFailed,
 } from './engine'
-import { historyStoreEnabled, shutdownHistoryStore, withTransaction } from './historyStore'
+import {
+  historyStoreEnabled,
+  isUniqueViolation,
+  shutdownHistoryStore,
+  withTransaction,
+} from './historyStore'
 import { getJob } from './jobs'
 import { logEvent } from './log'
 import { notifyAnalysisOutcome } from './notificationsEvents'
@@ -84,32 +94,55 @@ export const hasRecentQueuePoll = (): boolean =>
 
 // ── Enqueue paths ────────────────────────────────────────────────────────────
 
-/** Store the analysis registry entry and queue job in one transaction. */
+/**
+ * Store the analysis registry entry and queue job in one transaction.
+ * Idempotent per (caller, `record.idempotencyKey`): a retry returns the first
+ * job instead of creating a second one.
+ */
 export async function enqueueAnalysis(
   job: AnalysisPayload,
   record: Parameters<typeof persistAnalysisStart>[0],
   orgAuth0Id?: string | null,
-): Promise<void> {
+): Promise<{ serverJobId: string; duplicate: boolean }> {
   if (!historyStoreEnabled()) throw new Error('QUEUE_UNAVAILABLE')
-  await withTransaction(async (tx) => {
-    if (orgAuth0Id) {
-      const reserved = await reserveAnalysisAdmission(
+  const scope = idempotencyScope(record)
+  try {
+    return await withTransaction(async (tx) => {
+      if (record.idempotencyKey) {
+        const existing = await findAnalysisByIdempotencyKey(record.idempotencyKey, scope, tx)
+        if (existing) return { serverJobId: existing, duplicate: true }
+      }
+      if (orgAuth0Id) {
+        const reserved = await reserveAnalysisAdmission(
+          tx,
+          orgAuth0Id,
+          record.serverJobId,
+          record.reanalyzedFromJobId ?? null,
+        )
+        if (!reserved) return { serverJobId: record.serverJobId, duplicate: true }
+      }
+      const serverJobId = await persistAnalysisStart(record, tx)
+      if (serverJobId !== record.serverJobId) {
+        return { serverJobId, duplicate: true }
+      }
+      await enqueueDurableJob(
+        'analysis',
+        serverJobId,
+        { ...job, server_job_id: serverJobId },
+        { priority: job.priority ?? JOB_PRIORITY, maxAttempts: 3 },
         tx,
-        orgAuth0Id,
-        record.serverJobId,
-        record.reanalyzedFromJobId ?? null,
       )
-      if (!reserved) return
+      return { serverJobId, duplicate: false }
+    })
+  } catch (error) {
+    // Two retries raced past the pre-check: the unique index picked one, and
+    // the loser returns the winner's job instead of surfacing a 500.
+    if (record.idempotencyKey && isUniqueViolation(error)) {
+      const existing = await findAnalysisByIdempotencyKey(record.idempotencyKey, scope)
+      if (existing) return { serverJobId: existing, duplicate: true }
     }
-    await persistAnalysisStart(record, tx)
-    await enqueueDurableJob(
-      'analysis',
-      job.server_job_id,
-      { ...job },
-      { priority: job.priority ?? JOB_PRIORITY, maxAttempts: 3 },
-      tx,
-    )
-  })
+    throw error
+  }
 }
 
 /** Create a queued report job record and enqueue the durable job. */
