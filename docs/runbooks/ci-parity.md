@@ -94,6 +94,29 @@ DATABASE_URL=postgres://coachxyz:coachxyz_test@127.0.0.1:55432/coachxyz_test \
 - Use a **fresh** database per run: reused databases carry migration markers and durable queue rows that invalidate fresh-schema assertions.
 - Media smoke needs ffmpeg/ffprobe on `PATH`, `DATA_DIR` on a writable temp dir, and the engine test server on the port the check expects (see `engine/tests/academy_media_smoke.py`).
 
+## containers (CI job `containers`)
+
+**CI:** Ubuntu, Docker, builds `server/Dockerfile` and `engine/Dockerfile`, then boots each image on a non-default port and probes `/health` (server) and `/health/deep` (engine). This is the only check that exercises the deployed image shape rather than the source tree.
+
+**Local parity (podman works too):**
+
+```bash
+podman build -t coachxyz-server:test -f server/Dockerfile server
+podman build -t coachxyz-engine:test -f engine/Dockerfile engine
+podman run -d --name server -e PORT=18000 -p 18000:18000 \
+  -e SERVICE_TOKEN=ci-token -e ENGINE_URL=http://127.0.0.1:18001 coachxyz-server:test
+curl -sf http://127.0.0.1:18000/health
+podman run -d --name engine -e PORT=18002 -p 18002:18002 \
+  -e SERVICE_TOKEN=ci-token -e DATA_DIR=/app/data -e STORAGE_BACKEND=local \
+  -e ENVIRONMENT=development coachxyz-engine:test
+curl -sf -H 'x-service-token: ci-token' http://127.0.0.1:18002/health/deep
+```
+
+**Prereqs/notes:**
+- Render runs `linux/amd64`; on another host pass `--platform linux/amd64` (emulated) to match production.
+- The engine build downloads the pose model, and `pip install` of mediapipe/OpenCV dominates its build time; expect several minutes without a layer cache.
+- Podman in `enforcing` short-name mode refuses `FROM oven/bun:1` without a TTY; use a permissive `registries.conf` or a fully-qualified base image when building locally.
+
 ## engine (CI job `engine`)
 
 **CI:** Python 3.12, `pip install -r requirements.txt` plus `pytest ruff pip-audit`, `pip-audit -r requirements.txt --progress-spinner off`, `ruff check .`, `pytest tests -q`.
