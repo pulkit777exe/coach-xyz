@@ -268,6 +268,21 @@ describe('abort + job_id single source (postJob)', () => {
     expect(calls[1]?.url).toBe('http://localhost:3000/api/me/analyze')
   })
 
+  it('sends a replay-safe Idempotency-Key and reuses an explicit one', async () => {
+    const keys: Array<string | null> = []
+    const t = fakeTransport(async (_url, init) => {
+      keys.push(new Headers(init?.headers).get('idempotency-key'))
+      return jsonResponse({ job_id: 'job-1' })
+    })
+
+    await postJob('http://localhost:3000/api/analyze-video', {}, { transport: t })
+    await postJob('http://localhost:3000/api/analyze-video', {}, { transport: t, idempotencyKey: 'retry-1' })
+    await postJob('http://localhost:3000/api/analyze-video', {}, { transport: t, idempotencyKey: 'retry-1' })
+
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
+    expect(keys.slice(1)).toEqual(['retry-1', 'retry-1'])
+  })
+
   it('maps a timeout abort to REQUEST_TIMEOUT', async () => {
     const t = fakeTransport(
       (_url, init) =>

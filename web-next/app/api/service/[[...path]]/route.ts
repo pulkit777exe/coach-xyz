@@ -91,6 +91,9 @@ async function proxy(request: NextRequest, ctx: RouteContext) {
   // backend forwards it to the engine — don't drop it at the proxy hop.
   const requestId = request.headers.get('x-request-id')
   if (requestId) headers.set('x-request-id', requestId)
+  // Retry key for the job POSTs: the backend dedupes it per caller.
+  const idempotencyKey = request.headers.get('idempotency-key')
+  if (idempotencyKey) headers.set('idempotency-key', idempotencyKey)
   if (process.env.SERVICE_TOKEN) headers.set('x-service-token', process.env.SERVICE_TOKEN)
   headers.set('x-verified-auth0-id', verifiedSub)
 

@@ -126,12 +126,25 @@ export async function withTimeout<T>(
 export async function postJob(
   url: string,
   payload: Record<string, unknown>,
-  opts: { timeoutMs?: number; headers?: Record<string, string>; transport?: Transport } = {},
+  opts: {
+    timeoutMs?: number
+    headers?: Record<string, string>
+    transport?: Transport
+    idempotencyKey?: string
+  } = {},
 ): Promise<{ job_id: string }> {
+  // Every job POST is replay-safe: the server dedupes this key per caller, so
+  // a cold-start timeout + retry returns the first job instead of a second one.
+  const idempotencyKey = opts.idempotencyKey ?? globalThis.crypto.randomUUID()
   return withTimeout(opts.timeoutMs ?? 30_000, (signal) =>
     requestJson<{ job_id: string }>(
       url,
-      { method: 'POST', body: JSON.stringify(payload), headers: opts.headers, signal },
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        headers: { 'Idempotency-Key': idempotencyKey, ...opts.headers },
+        signal,
+      },
       false,
       opts.transport,
     ),
