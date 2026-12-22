@@ -8,7 +8,10 @@ google-genai==2.33.0
 # brings numpy and opencv-contrib-python with it
 mediapipe==1.1.1
 numpy>=2.0
-Pillow>=11.0
+# 13.0 is the first line without the older parser/decoder CVEs. One advisory
+# (CVE-2026-137940, ImageMath) still has no fixed release; it is ignored
+# explicitly in the CI audit and is not reachable from our Image/ImageDraw use.
+Pillow>=13.0
 sentry-sdk==2.73.0
 # only needed when STORAGE_BACKEND=s3
 # boto3>=1.40

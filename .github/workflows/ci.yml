@@ -42,7 +42,10 @@ jobs:
 
       - name: Dependency audit
         working-directory: engine
-        run: pip-audit -r requirements.txt --progress-spinner off
+        # CVE-2026-137940 (Pillow ImageMath) has no fixed release yet. The engine
+        # uses only Image/ImageDraw/ImageFont for overlay rendering, not ImageMath.
+        # Remove the ignore as soon as a patched Pillow ships.
+        run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
 
       - name: Ruff lint
         working-directory: engine
