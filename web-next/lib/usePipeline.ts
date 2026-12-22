@@ -5,7 +5,11 @@ import { useRouter, usePathname } from 'next/navigation'
 import { startAnalysis, getJobStatus } from '@/lib/scan'
 import type { CoachAIError } from '@/types'
 import { toCoachAIError } from '@/lib/errors'
-import { startJobPolling, type JobPollingController } from '@/lib/jobPolling'
+import {
+  COLD_START_MAX_FAILURES,
+  startJobPolling,
+  type JobPollingController,
+} from '@/lib/jobPolling'
 import { mapEngineStateToPipeline } from '@/lib/pipelineState'
 import { useScanFlow } from '@/lib/useScanFlow'
 import type { ScanPhase } from '@/lib/useScanFlow'
@@ -58,7 +62,7 @@ export interface Pipeline extends PipelineActions {
 export const PIPELINE_POLL = {
   intervalMs: 2000,
   timeoutMs: 12 * 60 * 1000,
-  maxFailures: 5,
+  maxFailures: COLD_START_MAX_FAILURES,
 } as const
 
 /** Single displayed-progress cap: the bar never hits 100% before completion. */

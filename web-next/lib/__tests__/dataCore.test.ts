@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createAttributionStore } from '../data/attribution'
 import { mutateJson, postJob, queryJson, requestJson, withTimeout } from '../data/client'
@@ -26,6 +26,10 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: { 'Content-Type': 'application/json' },
   })
 }
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 function fakeTransport(fetchFn: Transport['fetchFn'], randomId = 'test-request-id'): Transport {
   return {
@@ -283,7 +287,28 @@ describe('abort + job_id single source (postJob)', () => {
     expect(keys.slice(1)).toEqual(['retry-1', 'retry-1'])
   })
 
-  it('maps a timeout abort to REQUEST_TIMEOUT', async () => {
+  it('replays a transient job POST with the same Idempotency-Key', async () => {
+    vi.useFakeTimers()
+    const keys: Array<string | null> = []
+    let calls = 0
+    const t = fakeTransport(async (_url, init) => {
+      keys.push(new Headers(init?.headers).get('idempotency-key'))
+      calls += 1
+      if (calls === 1) throw new TypeError('fetch failed')
+      return jsonResponse({ job_id: 'job-1' })
+    })
+
+    const pending = postJob('http://localhost:3000/api/analyze-video', {}, { transport: t })
+    const assertion = expect(pending).resolves.toEqual({ job_id: 'job-1' })
+    await vi.advanceTimersByTimeAsync(2_000)
+    await assertion
+
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBe(keys[1])
+  })
+
+  it('maps a timeout abort to REQUEST_TIMEOUT after replaying', async () => {
+    vi.useFakeTimers()
     const t = fakeTransport(
       (_url, init) =>
         new Promise<Response>((_resolve, reject) => {
@@ -295,12 +320,17 @@ describe('abort + job_id single source (postJob)', () => {
           signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
         }),
     )
-    await expect(
-      postJob(
-        'http://localhost:3000/api/analyze-video',
-        { session_token: 's' },
-        { timeoutMs: 10, transport: t },
-      ),
-    ).rejects.toMatchObject({ code: 'REQUEST_TIMEOUT', layer: 'client', retryable: true })
+    const pending = postJob(
+      'http://localhost:3000/api/analyze-video',
+      { session_token: 's' },
+      { timeoutMs: 10, transport: t },
+    )
+    const assertion = expect(pending).rejects.toMatchObject({
+      code: 'REQUEST_TIMEOUT',
+      layer: 'client',
+      retryable: true,
+    })
+    await vi.advanceTimersByTimeAsync(20_000)
+    await assertion
   })
 })

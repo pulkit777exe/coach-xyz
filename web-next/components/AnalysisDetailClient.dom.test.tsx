@@ -55,6 +55,7 @@ const load = async (opts?: { shareToken?: { url: string; expires_at: string } })
   }))
   vi.doMock('@/lib/aiReports', () => ({ createShareToken }))
   vi.doMock('@/lib/jobPolling', () => ({
+    COLD_START_MAX_FAILURES: 8,
     startJobPolling: (opts: any) => {
       const s = { complete: true, video_ready: false, summary: null }
       opts.onStatus?.(s)

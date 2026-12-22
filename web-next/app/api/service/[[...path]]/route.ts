@@ -14,6 +14,10 @@ import { NextRequest, NextResponse } from 'next/server'
 
 const BACKEND = process.env.NEXT_PUBLIC_API_URL
 
+// A sleeping Free backend takes about a minute to wake; let the proxy wait for
+// it instead of being killed at the platform's short default duration.
+export const maxDuration = 60
+
 // Identity-bearing payloads are JSON documents (org rows, reports, invites).
 // The backend's own upload cap is 500 MB, but nothing proxied through this
 // handler is an upload — cap the body here so an authenticated caller cannot
