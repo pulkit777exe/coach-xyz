@@ -64,6 +64,7 @@ const EXPECTED = {
     detail: { 'Player A': 200, 'Player B': 200 },
     invites: 200,
     audit: 200,
+    objectiveProfile: true,
   },
   headcoach: {
     role: 'head_coach',
@@ -71,6 +72,7 @@ const EXPECTED = {
     detail: { 'Player A': 200, 'Player B': 404 },
     invites: 200,
     audit: 403,
+    objectiveProfile: true,
   },
   junior: {
     role: 'junior_coach',
@@ -78,6 +80,7 @@ const EXPECTED = {
     detail: { 'Player A': 200, 'Player B': 404 },
     invites: 403,
     audit: 403,
+    objectiveProfile: true,
   },
   othercoach: {
     role: 'junior_coach',
@@ -85,6 +88,7 @@ const EXPECTED = {
     detail: { 'Player A': 404, 'Player B': 200 },
     invites: 403,
     audit: 403,
+    objectiveProfile: false,
   },
   player: {
     role: 'player',
@@ -92,6 +96,7 @@ const EXPECTED = {
     detail: { 'Player A': 403, 'Player B': 403 },
     invites: 403,
     audit: 403,
+    objectiveHub: true,
   },
   playerb: {
     role: 'player',
@@ -99,6 +104,7 @@ const EXPECTED = {
     detail: { 'Player A': 403, 'Player B': 403 },
     invites: 403,
     audit: 403,
+    objectiveHub: false,
   },
 }
 
@@ -113,6 +119,24 @@ if (!fs.existsSync(FIXTURE_FILE)) {
   process.exit(1)
 }
 const FIXTURE = JSON.parse(fs.readFileSync(FIXTURE_FILE, 'utf8'))
+const OBJECTIVE_TITLE = FIXTURE.objective?.title
+const PLAYER_A = (FIXTURE.students ?? []).find((s) => s.name === FIXTURE.objective?.student)
+if (!OBJECTIVE_TITLE || !PLAYER_A) {
+  console.error('Fixture has no coaching objective. Re-run: node scripts/seedPersonas.mjs')
+  process.exit(1)
+}
+
+/** Wait for expected text (or settle for absence), then report what is on the page. */
+const textOnPage = async (page, text, expected) => {
+  if (expected) {
+    await page
+      .waitForFunction((t) => document.body.innerText.includes(t), text, { timeout: 10_000 })
+      .catch(() => {})
+  } else {
+    await page.waitForTimeout(1500)
+  }
+  return page.evaluate((t) => document.body.innerText.includes(t), text)
+}
 
 // Fail with something actionable rather than a raw ERR_CONNECTION_RESET from the
 // first page.goto. The dev server picks the next free port when 3000 is taken,
@@ -198,7 +222,29 @@ for (const [persona, want] of Object.entries(EXPECTED)) {
   const renderedOk = rendered === want.students.length
   const detailOk = JSON.stringify(got.detail) === JSON.stringify(want.detail)
   const floorsOk = got.invites === want.invites && got.audit === want.audit
-  const ok = roleOk && studentsOk && renderedOk && detailOk && floorsOk && res.status() === 200
+
+  // Coaching follow-up: players see assigned objectives on their hub, staff on
+  // the athlete profile. The second player and the other team's coach must not.
+  let objectiveSeen = null
+  if (want.objectiveHub !== undefined) {
+    objectiveSeen = await textOnPage(page, OBJECTIVE_TITLE, want.objectiveHub)
+  } else {
+    await page.goto(`${BASE}/dashboard/students/${PLAYER_A.id}`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await page.waitForTimeout(500)
+    objectiveSeen = await textOnPage(page, OBJECTIVE_TITLE, want.objectiveProfile)
+  }
+  const objectiveOk = objectiveSeen === (want.objectiveHub ?? want.objectiveProfile)
+
+  const ok =
+    roleOk &&
+    studentsOk &&
+    renderedOk &&
+    detailOk &&
+    floorsOk &&
+    objectiveOk &&
+    res.status() === 200
   if (!ok) failures += 1
 
   rows.push({
@@ -210,6 +256,7 @@ for (const [persona, want] of Object.entries(EXPECTED)) {
     detail: JSON.stringify(got.detail),
     invites: got.invites,
     audit: got.audit,
+    objective: objectiveSeen ? 'seen' : 'absent',
     verdict: ok ? 'ok' : 'FAIL',
   })
   await ctx.close()
@@ -219,7 +266,7 @@ await browser.close()
 console.table(rows)
 console.log(
   failures === 0
-    ? 'PASS: every persona authenticated with its role, saw exactly its scoped students, and hit the expected record and role floors.'
+    ? 'PASS: every persona authenticated with its role, saw exactly its scoped students, hit the expected record and role floors, and the coaching objective reached only its athlete.'
     : `FAIL: ${failures} persona check(s) did not match.`,
 )
 process.exit(failures === 0 ? 0 : 1)

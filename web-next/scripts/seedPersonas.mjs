@@ -92,6 +92,10 @@ const STUDENTS = [
   { name: 'Player B', team: 'B', email: 'e2e-playerb@personas.example.com' },
 ]
 
+// A coaching follow-up assigned to Player A only: the browser check asserts it
+// reaches A's player hub and A's staff profile, and never B's.
+const OBJECTIVE_TITLE = 'Persona follow-up: knee alignment'
+
 for (const p of PERSONAS) {
   // Deterministic so re-runs are idempotent upserts, not a new generation of
   // identities. The sub is what org_members is keyed on.
@@ -261,6 +265,37 @@ if (!SESSIONS_ONLY) {
     check(`${p.key} added to team ${p.team}`, r.status === 201, r.json)
   }
 
+  console.log('coaching follow-up')
+  const headcoach = PERSONAS.find((p) => p.key === 'headcoach')
+  const playerA = byName.get('Player A')
+  check('Player A resolves to a student id', Boolean(playerA?.id), playerA?.id)
+  // Idempotent: a re-run reuses the objective instead of stacking duplicates.
+  const listedObjectives = await call(
+    'GET',
+    `/api/org/${orgId}/objectives?student_id=${playerA.id}`,
+    undefined,
+    headcoach.sub,
+  )
+  const existingObjective = (listedObjectives.json?.objectives ?? []).find(
+    (o) => o.title === OBJECTIVE_TITLE,
+  )
+  if (existingObjective) {
+    check('follow-up objective exists', true)
+  } else {
+    const r = await call(
+      'POST',
+      `/api/org/${orgId}/objectives`,
+      {
+        student_id: playerA.id,
+        title: OBJECTIVE_TITLE,
+        description: 'Review the planted-foot frame, then film one rep from the side.',
+        due_on: '2026-12-31',
+      },
+      headcoach.sub,
+    )
+    check('head coach assigned a follow-up objective', r.status === 201, r.json)
+  }
+
   console.log('verify')
   // A persona must have exactly one org: the club. resolveOrgContext in
   // web-next/lib/orgContext.ts prefers an org the caller OWNS over one they were
@@ -304,6 +339,7 @@ if (!SESSIONS_ONLY) {
           name: s.full_name,
           team_id: s.team_id,
         })),
+        objective: { title: OBJECTIVE_TITLE, student: 'Player A' },
       },
       null,
       2,
