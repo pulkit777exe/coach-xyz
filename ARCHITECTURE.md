@@ -291,7 +291,7 @@ coach-xyz/
 ├── docker-compose.yml         # Local development (engine + server)
 ├── docker-compose.prod.yml    # Hardened production compose
 ├── render.yaml                # Render blueprint (engine starter + server free)
-└── .github/workflows/         # CI (tests) + deploy hooks + keepalive cron
+└── .github/workflows/         # CI (tests) + deploy hooks
 ```
 
 ---
@@ -720,11 +720,14 @@ Player data endpoints resolve one linked student via `students.account_auth0_id`
 - Output: `.next`
 - Env: `NEXT_PUBLIC_API_URL` from server service
 
-### Keep-Alive (CONFIRMED)
+### Sleep / Wake Behavior (Free web services)
 
-- **External cron:** `.github/workflows/keepalive.yml` pings server `GET /health` every 9 minutes (keeps the free-plan server warm)
-- **Frontend:** `web-next/lib/usePipeline.ts:56-61` — pings server `/health` every 8 minutes while the pipeline is mounted
-- **Engine:** paid/starter plan stays up on its own; sessions evict on TTL, stuck jobs are reclaimed/failed at 13 min, retention prunes daily
+- **No keep-alive.** Render spins a Free web service down after 15 minutes without inbound HTTP/WebSocket traffic. The server is allowed to sleep; there is no cron or frontend ping.
+- **Queue drain** (`server/src/lib/workerLifecycle.ts`): boots with the process, drains immediately on every wake, and stops while asleep. Postgres `server_jobs` is the durable queue, so queued work waits rather than disappearing.
+- **Stuck recovery at boot:** a job interrupted by a spin-down is reclaimed before the first drain; the 10-minute sweep remains the ongoing safety net.
+- **Notifications** (`web-next/lib/notifications.ts`): the SSE stream pauses on hidden/inactive tabs and reconnects (with a snapshot reconcile) on visibility or input, so an abandoned tab does not keep waking the API.
+- **Engine:** the production engine is on a paid starter plan and stays up on its own (persistent disk); the staging engine is Free and loses local SQLite/media on spin-down (`STORAGE_BACKEND=s3` covers objects only). Sessions evict on TTL, stuck jobs are reclaimed/failed at 13 min, retention prunes daily.
+- **Neon:** the 1-second queue claim loop (plus the 15-second cancellation sweep) keeps the Postgres compute active while the server is awake; once the server sleeps, Neon can suspend after its idle window.
 
 ### Graceful Shutdown (CONFIRMED — `server/src/lib/workerLifecycle.ts`)
 
@@ -843,7 +846,7 @@ None documented. Person detection is centralized in `core/people.py` and pose ex
 
 ### Missing Features
 
-**CI/CD is active** — `.github/workflows/ci.yml` (engine pytest + ruff, server typecheck/lint/tests, web typecheck/lint/tests/build), `deploy.yml` (Vercel + Render deploy hooks), `keepalive.yml` (9-min server ping cron).
+**CI/CD is active** — `.github/workflows/ci.yml` (engine pytest + ruff, server typecheck/lint/tests, web typecheck/lint/tests/build), `deploy.yml` (Vercel + Render deploy hooks).
 
 ### Technical Debt
 
@@ -883,8 +886,8 @@ None documented. Person detection is centralized in `core/people.py` and pose ex
 | HOG singleton | `engine/core/detection_utils.py` module-level descriptor used by `detector.py` + `analyzer.py` |
 | No Redis/Upstash/BullMQ | `rg -i "redis|upstash|bullmq" server/src engine/core engine/requirements.txt` returns only migration comments |
 | Auth0 auth (beta gate removed) | `grep -rn "BETA_CODES" server/src/` returns nothing |
-| Keep-alive: 9 min (external cron) | `.github/workflows/keepalive.yml` → `GET /health` |
-| Frontend status poll: 8 min | `web-next/lib/usePipeline.ts` |
+| Queue drain: on wake/boot | `server/src/lib/workerLifecycle.ts` (`bootWorkerRuntime`) |
+| Notification SSE: paused when hidden/idle | `web-next/lib/notifications.ts` |
 | Session via React.cache | `web-next/lib/session.ts` wraps `auth0.getSession` in `React.cache` |
 | Server fetchers via React.cache | `web-next/lib/serverData.ts` wraps facade/`lib/org` fetchers |
 | recharts isolated in own chunk | `components/org/PerformanceChart.tsx` imported via `next/dynamic` (`ssr: false`) |

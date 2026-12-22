@@ -386,25 +386,27 @@ type CoachAIError = {
 
 ### 8.2 Free-Tier Constraints
 
-- **Render server (free):** Spins down after 15 min inactivity. Kept warm by the keepalive workflow
-  (`.github/workflows/keepalive.yml` pings `/health` every 9 min) so the BullMQ worker never stalls —
-  the engine is on a paid plan, so the server can use the full ~720 h/mo of the 750 h free budget.
-  If the keep-alive is removed, expect ~1 min cold starts and stalled queued jobs until the next request.
+- **Render server (free):** Spins down after 15 min without inbound traffic and takes ~1 min to wake.
+  No keep-alive: queued work is durable in Postgres and drains on the next request or at boot; an
+  interrupted job claim is recovered before the first drain. Expect a cold start on the first
+  request after idle. (This doc predates the Postgres queue; see `ARCHITECTURE.md`.)
 - **Render engine (starter):** Paid plan required — free tier's 15min spin-down kills in-flight background analyses and wipes `/tmp/storage`. Local-backend videos are still lost on deploy/restart (use `STORAGE_BACKEND=s3` for durable storage).
 - **Upstash free tier:** 10,000 commands/day, 256MB storage
 - **Supabase free tier:** 500MB database, pausing after inactivity
 - **Vercel free tier:** 100GB bandwidth/month
 
-### 8.3 Keep-Alive Strategy
+### 8.3 Wake-Ups
 
-Only the **server** is kept alive externally (it hosts the queue workers); the engine is paid and stays up on its own. The frontend also pings while the pipeline is mounted.
+Nothing is pinged on a schedule. The **server** sleeps when idle and wakes on real requests; the queue
+drains at boot and on each wake. The production engine is paid and stays up on its own. (This doc
+predates the Postgres queue; see `ARCHITECTURE.md` for the current behavior.)
 
 | Component | Interval | Target |
 |---|---|---|
-| keepalive → Server | 9 min | `GET /health` (GitHub Actions cron) |
-| Pipeline → Server | 8 min | `GET /health` (while `usePipeline` mounted) |
-| Engine session eviction | 5 min | In-memory cleanup (2h TTL, 10-session cap) |
-| BullMQ stuck recovery | 10 min sweep | Jobs active > 13 min → fail (1 min buffer over 12-min timeout) |
+| Server queue drain | on wake/boot | Postgres `server_jobs` claim loop |
+| Stuck-job recovery | boot + 10 min sweep | Claims older than 13 min are requeued or failed |
+| Notification SSE | paused when hidden/idle | Reconnects on visibility/input |
+| Engine session eviction | 10 min | In-memory cleanup (TTL + session cap) |
 | Retention prune | 24 h sweep | Analyses + findings + clips + player events + chat past `RETENTION_DAYS` |
 
 ---
