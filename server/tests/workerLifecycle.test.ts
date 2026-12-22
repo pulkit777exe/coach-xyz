@@ -9,6 +9,7 @@ import {
   STUCK_SWEEP_INTERVAL_MS,
   RETENTION_SWEEP_INITIAL_DELAY_MS,
   RETENTION_SWEEP_INTERVAL_MS,
+  bootWorkerRuntime,
   classifyProcessorError,
   createIdempotentBoot,
   extractUnrecoverableCode,
@@ -405,6 +406,33 @@ describe('handleReportFailure', () => {
     )
     expect(result).toEqual({ handled: true })
     expect(updates).toEqual([{ status: 'failed', error: 'UnrecoverableError: BAD_INPUT: bad' }])
+  })
+})
+
+// ── Boot ordering ────────────────────────────────────────────────────────────
+
+describe('bootWorkerRuntime', () => {
+  test('recovers interrupted claims before starting the drain', async () => {
+    const order: string[] = []
+    await bootWorkerRuntime({
+      recoverStuck: async () => {
+        order.push('recover')
+      },
+      startDrain: () => {
+        order.push('start-drain')
+      },
+      startSweeps: () => {
+        order.push('start-sweeps')
+        return { stop: () => {} }
+      },
+      registerSignals: () => {
+        order.push('signals')
+      },
+      drain: async () => {
+        order.push('drain')
+      },
+    })
+    expect(order).toEqual(['recover', 'start-drain', 'start-sweeps', 'signals', 'drain'])
   })
 })
 

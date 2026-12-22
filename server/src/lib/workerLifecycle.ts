@@ -421,38 +421,64 @@ function registerSignalHandlers(): void {
   }
 }
 
-const doBootReal = async () => {
-  startDrainTimer()
-  sweeps = startSweeps(
-    () => {
-      void runStuckRecovery()
-    },
-    () => {
-      if (isDbBackingOff()) return
-      void pruneOldAnalyses()
-      if (process.env.AUDIT_PRUNE_ENABLED === 'true') {
-        void pruneAuditLogs(AUDIT_RETENTION_DAYS)
-          .then((pruned) => {
-            if (pruned > 0)
-              logEvent('info', 'audit_retention_pruned', {
-                rows: pruned,
-                retention_days: AUDIT_RETENTION_DAYS,
-              })
-          })
-          .catch((err) => {
-            logEvent('error', 'audit_retention_prune_error', {
-              error: err instanceof Error ? err.message : String(err),
-            })
-          })
-      }
-    },
-  )
-  registerSignalHandlers()
-  // Drain immediately so work enqueued before boot does not wait for the first tick.
-  void drain().catch((error) => {
+export type BootRuntimeSteps = {
+  recoverStuck: () => Promise<void>
+  startDrain: () => void
+  startSweeps: () => { stop: () => void }
+  registerSignals: () => void
+  drain: () => Promise<void>
+}
+
+/**
+ * Boot sequence, exported for its ordering test. Recovery runs BEFORE the
+ * first drain: a Free instance can spin down mid-job, leaving `server_jobs`
+ * rows claimed by a dead process, and the drain cannot see them until the
+ * stuck sweep requeues them.
+ */
+export async function bootWorkerRuntime(steps: BootRuntimeSteps): Promise<void> {
+  await steps.recoverStuck()
+  steps.startDrain()
+  sweeps = steps.startSweeps()
+  steps.registerSignals()
+  void steps.drain().catch((error) => {
     logEvent('error', 'queue_drain_error', {
       error: error instanceof Error ? error.message : String(error),
     })
+  })
+}
+
+const doBootReal = async () => {
+  await bootWorkerRuntime({
+    recoverStuck: runStuckRecovery,
+    startDrain: startDrainTimer,
+    startSweeps: () =>
+      startSweeps(
+        () => {
+          void runStuckRecovery()
+        },
+        () => {
+          if (isDbBackingOff()) return
+          void pruneOldAnalyses()
+          if (process.env.AUDIT_PRUNE_ENABLED === 'true') {
+            void pruneAuditLogs(AUDIT_RETENTION_DAYS)
+              .then((pruned) => {
+                if (pruned > 0)
+                  logEvent('info', 'audit_retention_pruned', {
+                    rows: pruned,
+                    retention_days: AUDIT_RETENTION_DAYS,
+                  })
+              })
+              .catch((err) => {
+                logEvent('error', 'audit_retention_prune_error', {
+                  error: err instanceof Error ? err.message : String(err),
+                })
+              })
+          }
+        },
+      ),
+    registerSignals: registerSignalHandlers,
+    // Drain immediately so work enqueued before boot does not wait for the first tick.
+    drain,
   })
 }
 
