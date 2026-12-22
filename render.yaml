@@ -69,6 +69,7 @@ services:
         value: "1"
       - key: RESEND_API_KEY
         sync: false
+      # Full sender address on a verified domain (or a bare verified domain, mapped to noreply@…).
       - key: RESEND_FROM_DOMAIN
         sync: false
       - key: SENTRY_DSN

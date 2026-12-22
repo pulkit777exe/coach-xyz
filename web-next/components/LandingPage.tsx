@@ -2,765 +2,305 @@
 
 import { useRef, useState } from 'react'
 import Link from 'next/link'
+import BrandMark from '@/components/BrandMark'
+import Image from 'next/image'
+import { ArrowDownRight, ArrowRight, CalendarDays, Check, ChevronDown, CirclePlay, ClipboardList, Focus, Upload, Users, Video } from 'lucide-react'
 import { MAX_FILE_SIZE_BYTES } from '@/types'
 import { Button } from '@/components/9ui/ui/button'
-import { ArrowRight, Check, Play, ChevronDown, Globe } from 'lucide-react'
 
 interface LandingPageProps {
   onFileSelected: (file: File) => void
 }
 
-/* ── Notion palette recipes (semantic Tailwind tokens — light/dark handled by the token) ── */
-const surface = 'bg-background'
-const band = 'bg-muted'
-const hairline = 'border-border'
-const textMain = 'text-foreground-strong'
-const textMuted = 'text-muted-foreground'
-const eyebrow = 'text-caption font-medium uppercase tracking-[0.08em] text-muted-foreground'
-const sectionTitle =
-  'text-[26px] font-bold tracking-[-0.01em] text-balance sm:text-[34px] text-foreground-strong'
-const card =
-  'rounded-[8px] border bg-background transition-colors duration-[var(--dur-base)] hover:bg-surface-hover border-border hover:border-border-hover'
-const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
-const statValue =
-  'text-[30px] font-semibold leading-none tracking-[-0.01em] tabular-nums text-foreground-strong'
-const statLabel = 'text-label font-medium uppercase tracking-[0.08em] text-muted-foreground'
-const footerLink = `block text-body leading-5 text-foreground transition-colors duration-[var(--dur-fast)] hover:text-primary hover:underline ${focusRing}`
-
-const PREVIEW_CARDS = [
-  { k: 'Analysis', d: 'Criterion-level evidence' },
-  { k: 'Scores', d: 'Experimental composite' },
-  { k: 'Chat', d: 'Ask about reps' },
-  { k: 'Video', d: 'Pose overlays' },
-  { k: 'Report', d: 'Share link' },
-]
-
-const LIFECYCLE_STEPS = [
-  { l: 'Upload', sub: 'MP4, MOV or AVI' },
-  { l: 'Detect', sub: 'MediaPipe' },
-  { l: 'Analyze', sub: 'Gemini AI' },
-  { l: 'Deliver', sub: 'Video + report' },
-]
-
-const FEATURE_BLOCKS = [
+const workflows = [
   {
-    eyebrow: 'AI AGENTS',
-    title: 'Ship video analysis faster, without losing control',
-    bullets: ['Govern every analysis', 'Custom sport configs', 'Policy-aware sharing'],
-    cta: 'Explore pipeline',
-    href: '/features',
-  },
-  {
-    eyebrow: 'ONBOARDING',
-    title: 'Drive adoption with frictionless upload',
-    bullets: ['Drag & drop 500 MB', 'Auto player detection', 'Shareable Links'],
-    cta: 'See upload flow',
+    title: 'Review training footage',
+    description: 'Select the athlete and camera angle. Inspect the moments that matter with timestamped evidence and pose measurements.',
     href: '#analyze',
+    label: 'Analyze a video',
+    kind: "video",
   },
   {
-    eyebrow: 'ENTERPRISE',
-    title: 'Build academy-ready workflows without the headache',
-    bullets: ['Roster & attendance', 'Schedule & reports', 'Player hub'],
-    cta: 'Discover org tools',
+    title: 'Turn feedback into practice',
+    description: 'Review findings, assign a drill with a target, and use a follow-up clip to assess progress.',
     href: '/features',
+    label: 'Explore coaching tools',
+    kind: "drill",
   },
   {
-    eyebrow: 'SCALE',
-    title: 'Secure machine reviews at scale',
-    bullets: ['Role-based access', 'Audit-ready exports', 'Private video URLs'],
-    cta: 'View security',
-    href: '/privacy',
+    title: 'Run your academy',
+    description: 'Bring rosters, sessions, attendance, reports and each athlete’s objectives into one shared workspace.',
+    href: '/features',
+    label: 'Explore the workspace',
+    kind: "academy",
   },
 ]
 
-const TIMELINE_STEPS = [
-  { n: '1', t: 'Upload your clip', d: 'Drag MP4/MOV/AVI up to 500 MB. Auto-validated.' },
-  {
-    n: '2',
-    t: 'Choose an athlete to track',
-    d: 'Review detected candidates and select the athlete you want to analyse.',
-  },
-  {
-    n: '3',
-    t: 'Review detected attempts',
-    d: 'See pose measurements and qualitative feedback where the footage supports them.',
-  },
-  { n: '4', t: 'You get annotated video', d: 'Pose overlays, HUD stats, coaching cues.' },
-  { n: '5', t: 'Share & track progress', d: 'Link to roster, reports and trends.' },
+const questions = [
+  ['Which sports can I analyze?', 'The engine has configurations for football, basketball, cricket, tennis, hockey and baseball. Measurement coverage depends on the camera angle, athlete visibility and action.'],
+  ['What happens after I upload a clip?', 'Choose the athlete and camera view, then queue the analysis. Review detected events and their evidence, and reopen your analysis later from your history.'],
+  ['Can athletes see their own feedback?', 'Yes. An invited player can use their Player Hub to view their linked analyses, reports, attendance, schedule and training objectives.'],
+  ['What if the footage is insufficient?', 'The report flags missing evidence and findings that need review. Research-scoped measurements and model observations are presented separately.'],
 ]
 
-const FAQS = [
-  {
-    q: 'What does a clip analysis cover?',
-    a: 'The analysis follows one selected athlete and timestamps detected attempts. Coverage depends on the camera view and athlete visibility.',
-  },
-  {
-    q: 'What can I manage in the coaching workspace?',
-    a: 'Organize athletes by team, schedule sessions, take attendance and prepare reports.',
-  },
-  {
-    q: 'How is feedback personal for the student?',
-    a: 'Linked player hub shows only that athlete’s video, scores and reports.',
-  },
+const footer = [
+  { title: 'Product', links: [['Video analysis', '/#analyze'], ['Features', '/features'], ['Match demo', '/match-demo'], ['Pricing', '/pricing']] },
+  { title: 'Academies', links: [['Create a workspace', '/signup'], ['Request a demo', '/contact'], ['Player Hub', '/player']] },
+  { title: 'Resources', links: [['Blog', '/blog'], ['About', '/about'], ['Contact', '/contact']] },
+  { title: 'Company', links: [['Terms', '/terms'], ['Privacy', '/privacy']] },
 ]
 
-const FOOTER_COLUMNS = [
-  {
-    title: 'Product',
-    links: [
-      { href: '/features', label: 'Workflow' },
-      { href: '/features', label: 'Features' },
-      { href: '/pricing', label: 'Pricing' },
-    ],
-  },
-  {
-    title: 'Resources',
-    links: [
-      { href: '/blog', label: 'Blog' },
-      { href: '/privacy', label: 'Privacy' },
-      { href: '/terms', label: 'Terms' },
-    ],
-  },
-  {
-    title: 'Company',
-    links: [
-      { href: '/about', label: 'About' },
-      { href: '/contact', label: 'Contact' },
-    ],
-  },
-  {
-    title: 'For teams',
-    links: [
-      { href: '/signup', label: 'Create a workspace' },
-      { href: '/contact', label: 'Request a demo' },
-      { href: '/#analyze', label: 'Analyze a video' },
-    ],
-  },
-]
+function AnalysisPreview() {
+  return (
+    <div className="landing-preview">
+      <div className="landing-preview-header">
+        <div className="flex items-center gap-2">
+          <BrandMark className="size-7 shrink-0" />
+          <span className="font-medium">Analysis workspace</span>
+        </div>
+        <span className="text-caption text-muted-foreground">Illustrative training clip</span>
+      </div>
+      <div className="landing-preview-body">
+        <aside className="landing-preview-sidebar">
+          <p className="text-caption text-muted-foreground">Training library</p>
+          {[
+            ['Instep kick', 'Football'],
+            ['Free throw', 'Basketball'],
+            ['Off-drive', 'Cricket'],
+          ].map(([title, sport], i) => (
+            <div key={title} className={`landing-preview-row ${i === 0 ? 'landing-preview-selected' : ''}`}>
+              <Video className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="truncate text-meta font-medium">{title}</p>
+                <p className="text-caption text-muted-foreground">{sport}</p>
+              </div>
+            </div>
+          ))}
+          <div className="mt-auto border-t border-border pt-3 text-caption text-muted-foreground">One athlete · Side view</div>
+        </aside>
+        <div className="landing-preview-main">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lead font-medium tracking-tight">Football · Instep kick</h2>
+              <p className="mt-1 text-caption text-muted-foreground">Session review</p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-caption text-muted-foreground"><span className="size-2 rounded-full bg-success" /> Ready to review</span>
+          </div>
+          <div className="landing-preview-film">
+            <Image src="/images/football-review.webp" alt="Illustrative side-on view of a football athlete practicing a kick" fill sizes="(max-width: 640px) 100vw, 640px" priority className="object-cover" />
+            <span className="landing-film-label font-mono">SIDE VIEW · EXAMPLE</span>
+            <span className="landing-film-play"><CirclePlay className="size-9" aria-hidden="true" /></span>
+          </div>
+          <div className="flex items-center gap-3 py-3 font-mono text-caption text-muted-foreground">
+            <span>00:03</span><span className="h-1 flex-1 rounded-full bg-border"><span className="block h-full w-2/5 rounded-full bg-foreground" /></span><span>00:08</span>
+          </div>
+          <div className="grid grid-cols-3 divide-x divide-border border-t border-border pt-3">
+            {['Approach', 'Foot plant', 'Ball contact'].map((label, i) => (
+              <div key={label} className="px-2 first:pl-0">
+                <span className="font-mono text-caption text-muted-foreground">00:0{i + 2}</span>
+                <p className="mt-1 text-caption font-medium">{label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="landing-preview-review">
+          <div className="flex items-center gap-2 text-caption font-medium text-muted-foreground"><Focus className="size-4" aria-hidden="true" /> Evidence</div>
+          <h3 className="mt-3 text-lead font-medium">Review the technique</h3>
+          <p className="mt-2 text-meta leading-5 text-muted-foreground">Inspect the plant foot and body position around contact.</p>
+          <div className="mt-5 divide-y divide-border border-y border-border">
+            <div className="py-3">
+              <p className="text-caption text-muted-foreground">Measurement</p>
+              <p className="mt-1 text-meta font-medium">Joint visibility</p>
+              <p className="mt-1 text-caption text-muted-foreground">Check evidence before scoring</p>
+            </div>
+            <div className="py-3">
+              <p className="text-caption text-muted-foreground">Model observation</p>
+              <p className="mt-1 text-meta font-medium">Plant-foot placement</p>
+              <p className="mt-1 flex items-center gap-1.5 text-caption text-muted-foreground"><span className="size-2 rounded-full bg-warning" /> Needs coach review</p>
+            </div>
+          </div>
+          <div className="mt-4 flex items-center gap-2 text-caption font-medium"><Check className="size-4 text-success" aria-hidden="true" /> Assign a follow-up drill</div>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export default function LandingPage({ onFileSelected }: LandingPageProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const [isDragging, setIsDragging] = useState(false)
-  const [fileName, setFileName] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const [dragging, setDragging] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
-  const [openFaq, setOpenFaq] = useState<number | null>(0)
-  const [subscribeEmail, setSubscribeEmail] = useState('')
-  const subscribe = (e: React.FormEvent) => {
-    e.preventDefault()
-    const query = new URLSearchParams({ subject: 'Newsletter signup', body: subscribeEmail.trim() })
-    window.location.href = `mailto:hello@coachxyz.app?${query.toString()}`
-  }
+  const [email, setEmail] = useState('')
 
-  const pick = (f?: File) => {
-    if (!f) return
-    setFileError(null)
-    if (!f.type.startsWith('video/')) {
+  function pick(file?: File) {
+    if (!file) return
+    if (!file.type.startsWith('video/')) {
       setFileError('Please select a video file (MP4, MOV, AVI, MKV).')
       return
     }
-    if (f.size > MAX_FILE_SIZE_BYTES) {
+    if (file.size > MAX_FILE_SIZE_BYTES) {
       setFileError('File exceeds 500 MB limit.')
       return
     }
-    setFileName(f.name)
-    onFileSelected(f)
+    setFileError(null)
+    onFileSelected(file)
   }
-  const open = () => fileInputRef.current?.click()
 
   return (
-    <main
-      id="main"
-      tabIndex={-1}
-      className={`antialiased selection:bg-primary/15 ${surface} ${textMain}`}
-    >
-      {/* ── Hero — Notion: huge centered headline, plain surface ─────────── */}
-      <section className={`${surface} px-6 pt-16 pb-14 lg:px-8`}>
-        <div className="mx-auto max-w-[1120px] text-center">
-          <p className={eyebrow}>For coaching academies and teams</p>
-          <h1 className="mx-auto mt-5 max-w-[900px] text-balance text-[38px] font-bold leading-[1.05] tracking-[-0.02em] text-foreground-strong sm:text-[56px] lg:text-[68px]">
-            Review training footage and manage your teams
-          </h1>
-          <p className="mx-auto mt-6 max-w-[640px] text-balance text-[18px] leading-7 text-muted-foreground lg:text-[20px]">
-            Review one athlete at a time, link feedback to their roster profile, and manage
-            schedules, attendance and reports in the same workspace.
-          </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <Button
-              onClick={open}
-              className="h-10 rounded-[6px] bg-primary px-6 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
-            >
-              Choose a training clip
-            </Button>
-            <Link
-              href="/contact"
-              className="inline-flex h-10 items-center rounded-[6px] border border-input bg-transparent px-6 text-body leading-5 font-medium text-link hover:bg-muted transition-colors"
-            >
-              Discuss academy access
-            </Link>
+    <main id="main" tabIndex={-1} className="landing-site bg-background text-foreground">
+      <section className="landing-frame landing-hero">
+        <div className="landing-hero-copy">
+          <h1>See the game differently.<br /><span>Coach what matters.</span></h1>
+          <p>CoachXYZ gives your team a place to review training footage, turn evidence into better practice, and follow every athlete’s development.</p>
+          <div className="mt-6 flex flex-wrap items-center gap-2">
+            <button type="button" className="landing-action" onClick={() => input.current?.click()}>Analyze a clip <ArrowRight className="size-4" aria-hidden="true" /></button>
+            <Link href="/contact" className="landing-secondary">Request a demo</Link>
           </div>
+        </div>
+        <div className="landing-hero-note">
+          <span className="font-pixel-circle text-[32px] leading-none">↗</span>
+          <div>
+            <p className="text-body font-medium">Explore Match Center</p>
+            <p className="mt-1 text-caption text-muted-foreground">Compare reception patterns from a synthetic fixture.</p>
+            <Link className="mt-2 inline-flex items-center gap-1 text-caption font-medium text-link hover:underline" href="/match-demo">Open the demo <ArrowRight className="size-3" aria-hidden="true" /></Link>
+          </div>
+        </div>
+        <div className="landing-hero-visual"><AnalysisPreview /></div>
+      </section>
 
-          {/* product mock — hairline bordered container */}
-          <div
-            className={`mx-auto mt-12 max-w-[900px] rounded-[8px] border p-3 sm:p-4 ${hairline} ${surface}`}
-          >
-            <div className="flex justify-center gap-3 overflow-x-auto pb-1">
-              {PREVIEW_CARDS.map((x) => (
-                <div
-                  key={x.k}
-                  className={`h-[200px] w-[144px] shrink-0 rounded-[8px] border p-3 ${hairline} ${band}`}
-                >
-                  <div className={`h-full rounded-[6px] border p-2.5 ${hairline} ${surface}`}>
-                    <div
-                      className={`mx-auto mb-3 h-1.5 w-8 rounded-full ${hairline} border bg-transparent`}
-                    />
-                    <p className="text-label font-semibold text-foreground-strong">{x.k}</p>
-                    <p className="text-[10px] text-muted-foreground">{x.d}</p>
-                    <div className="mt-3 space-y-1.5">
-                      <div className="h-1.5 rounded bg-primary/40" />
-                      <div className="h-1.5 w-3/4 rounded bg-foreground/8 dark:bg-white/10" />
-                      <div className={`mt-3 h-14 rounded-[6px] border ${hairline} bg-muted`} />
-                    </div>
+      <section className="landing-frame landing-sports" aria-label="Sport configurations">
+        <p className="text-caption text-muted-foreground">Available sport configurations</p>
+        <div className="flex flex-wrap gap-x-8 gap-y-3">
+          {['Football', 'Basketball', 'Cricket', 'Tennis', 'Hockey', 'Baseball'].map(sport => <span key={sport} className="text-body font-medium">{sport}</span>)}
+        </div>
+      </section>
+
+      <section className="landing-frame landing-section">
+        <h2 className="landing-heading">One workspace, from film to field.</h2>
+        <div className="landing-workflows">
+          {workflows.map(({ title, description, href, label, kind }) => (
+            <article key={title} className="landing-workflow">
+              <div className="landing-workflow-art">
+                {kind === 'video' ? (
+                  <div className="relative h-full w-full overflow-hidden rounded-md">
+                    <Image src="/images/football-review.webp" alt="Illustrative football technique review" fill sizes="(max-width: 640px) 100vw, 340px" className="object-cover" />
+                    <span className="landing-film-label font-mono">00:03 · EXAMPLE</span>
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* scope — the three actions scoped by the research protocol */}
-          <div
-            className={`mx-auto mt-10 flex max-w-[900px] flex-wrap items-center justify-center gap-x-8 gap-y-3 border-t pt-6 text-label font-medium tracking-[0.12em] uppercase ${hairline} text-muted-foreground/70`}
-          >
-            <span>Research-scoped actions</span>
-            {['Cricket off-drive', 'Football instep kick', 'Basketball free throw'].map((s) => (
-              <span key={s} className="font-semibold tracking-widest">
-                {s.toUpperCase()}
-              </span>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Stats bar — label above, tabular value ───────────────────────── */}
-      <section className={`border-y px-6 lg:px-8 ${band} ${hairline}`}>
-        <div
-          className={`mx-auto grid max-w-[1120px] grid-cols-1 divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0 divide-border `}
-        >
-          {[
-            {
-              k: '3',
-              l: 'bounded actions',
-              d: 'Cricket off-drive · football instep kick · basketball free throw',
-            },
-            {
-              k: '33',
-              l: 'paper criteria',
-              d: 'CR/FB/BB IDs traced from manuscript to measurement',
-            },
-            {
-              k: '2',
-              l: 'evidence lanes',
-              d: 'Measured vs judged — labelled separately, never blended',
-            },
-          ].map((s) => (
-            <div key={s.k} className="px-6 py-7 text-center">
-              <p className={statLabel}>{s.l}</p>
-              <p className={`mt-2 ${statValue}`}>{s.k}</p>
-              <p className={`mt-2 text-caption leading-4 ${textMuted}`}>{s.d}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ── Intelligence for the entire athlete lifecycle ─────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${surface}`}>
-        <div className="mx-auto max-w-[1120px] text-center">
-          <p className={eyebrow}>The pipeline</p>
-          <h2 className={`mt-3 ${sectionTitle}`}>Intelligence for the entire athlete lifecycle</h2>
-          <div
-            className={`mx-auto mt-8 max-w-[720px] rounded-[8px] border p-8 ${hairline} ${surface}`}
-          >
-            <div className="relative mx-auto h-[180px] w-full max-w-[560px]">
-              <div className="absolute inset-x-12 top-6 bottom-0 rounded-t-[280px] border border-b-0 border-foreground/12 bg-gradient-to-b from-primary/[0.08] to-transparent dark:from-primary/[0.10]" />
-              <div className="absolute top-6 left-1/2 h-[140px] w-px -translate-x-1/2 bg-border dark:bg-white/10" />
-              <div className="absolute inset-0 flex items-end justify-between px-2">
-                {LIFECYCLE_STEPS.map((s) => (
-                  <div key={s.l} className="flex flex-col items-center gap-2">
-                    <div
-                      className={`grid size-10 place-items-center rounded-full border bg-background text-caption leading-4 font-bold text-foreground-strong ${hairline}`}
-                    >
-                      {s.l[0]}
-                    </div>
-                    <span className="text-caption leading-4 font-semibold text-foreground-strong">
-                      {s.l}
-                    </span>
-                    <span className={`text-[10px] ${textMuted}`}>{s.sub}</span>
+                ) : kind === 'drill' ? (
+                  <div className="landing-mini-panel">
+                    <p className="text-caption text-muted-foreground">Training objective · example</p>
+                    <p className="mt-2 text-body font-medium text-foreground">Plant-foot control</p>
+                    <p className="mt-1 text-caption text-muted-foreground">Repeat the drill with a side-view clip.</p>
+                    <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-caption"><span>Follow-up video</span><span className="text-foreground">Requested</span></div>
                   </div>
-                ))}
-              </div>
-              <div className="absolute top-[22%] left-1/2 -translate-x-1/2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-caption leading-4 font-semibold text-link">
-                Pipeline
-              </div>
-            </div>
-            <div className="mt-6 flex justify-center">
-              <Link
-                href="/features"
-                className="inline-flex h-9 items-center rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover transition-colors"
-              >
-                Explore pipeline
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── 4 reasons — hairline cards on muted band ─────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${band}`}>
-        <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>
-            4 reasons to build coaching with CoachXYZ
-          </h2>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                n: '1',
-                t: 'Full-funnel',
-                d: 'From upload to annotated video and shareable report — no gaps.',
-              },
-              {
-                n: '2',
-                t: 'Your workflow',
-                d: 'Roster, attendance, schedule and analysis in one place.',
-              },
-              {
-                n: '3',
-                t: 'Grandparent-simple',
-                d: 'Drag, drop, select player, get results. No manual tagging.',
-              },
-              {
-                n: '4',
-                t: 'Sport-aware',
-                d: 'Basketball, football, cricket, tennis, baseball, hockey.',
-              },
-            ].map((c) => (
-              <div key={c.n} className={`p-6 ${card}`}>
-                <div className="grid size-7 place-items-center rounded-[6px] bg-primary/10 text-meta font-semibold text-link">
-                  {c.n}
-                </div>
-                <p className="mt-4 text-title font-semibold text-foreground-strong">{c.t}</p>
-                <p className={`mt-2 text-body leading-6 ${textMuted}`}>{c.d}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Feature blocks — alternating stacked cards ────────────────────── */}
-      <section className={`px-6 pb-14 lg:px-8 ${surface}`}>
-        <div className="mx-auto flex max-w-[1120px] flex-col gap-5">
-          {FEATURE_BLOCKS.map((f) => (
-            <div
-              key={f.title}
-              className={`grid gap-6 rounded-[8px] border p-6 lg:grid-cols-[1.1fr_0.9fr] lg:p-7 ${hairline} ${surface}`}
-            >
-              <div>
-                <p className={eyebrow}>{f.eyebrow}</p>
-                <h3 className="mt-3 text-[20px] font-bold leading-tight tracking-[-0.01em] text-foreground-strong sm:text-[24px]">
-                  {f.title}
-                </h3>
-                <ul className="mt-4 space-y-2 text-body leading-5 text-muted-foreground">
-                  {f.bullets.map((b) => (
-                    <li key={b} className="flex gap-2">
-                      <Check className="mt-0.5 size-4 shrink-0 text-check" />
-                      {b}
-                    </li>
-                  ))}
-                </ul>
-                <Link
-                  href={f.href}
-                  className="mt-5 inline-flex h-9 items-center gap-2 rounded-[6px] border border-input bg-transparent px-4 text-body leading-5 font-medium text-link hover:bg-muted transition-colors"
-                >
-                  {f.cta} <ArrowRight className="size-3.5" />
-                </Link>
-              </div>
-              <div className={`rounded-[8px] border p-3 ${hairline} ${band}`}>
-                <div
-                  className={`flex aspect-[16/10] items-center justify-center rounded-[6px] border ${hairline} ${surface}`}
-                >
-                  <div className={`h-24 w-40 rounded-[6px] border p-3 ${hairline} ${band}`}>
-                    <div className="mx-auto h-2 w-16 rounded bg-foreground/10 dark:bg-white/10" />
-                    <div className="mt-3 h-2 rounded bg-primary/40" />
-                    <div className="mt-2 h-2 w-3/4 rounded bg-foreground/8 dark:bg-white/10" />
-                    <div className={`mt-3 h-10 rounded-[6px] border ${hairline} bg-background`} />
+                ) : (
+                  <div className="landing-mini-panel">
+                    <p className="text-caption text-muted-foreground">Training schedule · example</p>
+                    <div className="mt-2 flex items-center gap-3 border-b border-border py-2"><CalendarDays className="size-4" aria-hidden="true" /><span className="text-body font-medium text-foreground">Technical session</span></div>
+                    <div className="flex items-center gap-3 py-2"><Users className="size-4" aria-hidden="true" /><span className="text-body font-medium text-foreground">Team roster</span></div>
                   </div>
-                </div>
-                <p className="mt-2 text-center text-[10px] font-medium tracking-[0.08em] text-muted-foreground/70 uppercase">
-                  Analysis preview
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ── Industries ───────────────────────────────────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${band}`}>
-        <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>
-            Built for every sport that can&apos;t afford to slow down
-          </h2>
-          <div className="mt-5 flex flex-wrap justify-center gap-2">
-            {['Basketball', 'Football', 'Cricket', 'Tennis', 'Baseball', 'Hockey'].map((s) => (
-              <span
-                key={s}
-                className={`rounded-full border bg-background px-3 py-1 text-caption leading-4 font-medium text-foreground ${hairline}`}
-              >
-                {s}
-              </span>
-            ))}
-          </div>
-          <div
-            className={`mt-8 grid gap-4 rounded-[8px] border p-6 lg:grid-cols-[280px_1fr] ${hairline} ${surface}`}
-          >
-            <div className={`rounded-[6px] border p-4 ${hairline} ${band}`}>
-              <p className="text-label font-medium tracking-[0.08em] text-muted-foreground uppercase">
-                Featured
-              </p>
-              <p className="mt-2 text-body leading-5 font-semibold text-foreground-strong">
-                Research-aligned engineering
-              </p>
-              <p className={`mt-1 text-caption leading-4 ${textMuted}`}>
-                Every claim carries its source, validity state and confidence — and abstains when
-                the footage cannot support it.
-              </p>
-              <div className="mt-3 flex gap-4 text-caption leading-4">
-                <span className="text-muted-foreground">
-                  <strong className="font-semibold text-primary">Measured vs judged</strong>,
-                  labelled
-                </span>
-                <span className="text-muted-foreground">
-                  <strong className="font-semibold text-primary">No score</strong> without coverage
-                </span>
-              </div>
-            </div>
-            <div className="rounded-[6px] border border-primary/20 bg-primary/[0.05] p-5 dark:bg-primary/[0.08]">
-              <p className="text-label font-medium tracking-[0.08em] text-muted-foreground uppercase">
-                Why coaches choose CoachXYZ
-              </p>
-              <ul className="mt-3 space-y-2 text-body leading-5 text-muted-foreground">
-                <li className="flex gap-2">
-                  <Check className="size-4 shrink-0 text-check" /> Timeline of detected attempts
-                </li>
-                <li className="flex gap-2">
-                  <Check className="size-4 shrink-0 text-check" /> Session summary with strengths
-                  &amp; fixes
-                </li>
-                <li className="flex gap-2">
-                  <Check className="size-4 shrink-0 text-check" /> Annotated video renders
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Artifacts — what every job hands back ─────────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${surface}`}>
-        <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>Analysis outputs</h2>
-          <div
-            className={`mx-auto mt-8 max-w-[760px] overflow-hidden rounded-[8px] border ${hairline} ${band}`}
-          >
-            <div className={`flex items-center gap-2 border-b px-4 py-2.5 ${hairline}`}>
-              <span className="size-2.5 rounded-full bg-destructive/60" />
-              <span className="size-2.5 rounded-full bg-warning/60" />
-              <span className="size-2.5 rounded-full bg-success/60" />
-              <span className={`ml-3 font-mono text-caption leading-4 ${textMuted}`}>
-                job artifacts · schema 5
-              </span>
-            </div>
-            <pre className="overflow-x-auto p-4 font-mono text-caption leading-5 text-foreground-strong/80">
-              <code>{`result.json        events + criterion-level measurements (state · source · confidence)
-manifest.json      git commit · pack checksum · model IDs · video hash · camera
-measurements.csv   criterion × value × state × source × frames
-findings.csv       click-traceable evidence, review state per finding
-session.csv        provenance, job status, experimental composite
-analysis.mp4       annotated video + tracked-evidence overlay`}</code>
-            </pre>
-            <div className={`flex items-center gap-2 border-t px-4 py-2.5 ${hairline}`}>
-              <span className="text-caption leading-4 text-muted-foreground">
-                Composite scores are experimental and unvalidated; research exports strip them.
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Results ──────────────────────────────────────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${band}`}>
-        <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>What you actually get</h2>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              { k: '33', d: 'paper criteria with permanent CR/FB/BB IDs, manuscript to report' },
-              {
-                k: '2',
-                d: 'evidence lanes — measured values never blend with qualitative judgement',
-              },
-              { k: '≥65%', d: 'measured criterion coverage required to score an individual attempt' },
-              {
-                k: 'F01–F14',
-                d: 'structured failure codes — missing evidence is never scored as zero',
-              },
-            ].map((s) => (
-              <div key={s.k} className={`p-6 text-center ${card}`}>
-                <p className={statLabel}>{s.d}</p>
-                <p className={`mt-2 ${statValue}`}>{s.k}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── What happens after you upload — timeline ─────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${surface}`}>
-        <div className="mx-auto max-w-[1120px]">
-          <h2 className={`text-center ${sectionTitle}`}>What happens after you upload</h2>
-          <div className="relative mx-auto mt-8 max-w-[760px]">
-            <div className="absolute top-0 bottom-0 left-4 w-px bg-border sm:left-1/2 sm:-translate-x-px " />
-            {TIMELINE_STEPS.map((s, i) => (
-              <div
-                key={s.n}
-                className={`relative flex gap-4 py-6 ${i % 2 === 0 ? 'sm:flex-row' : 'sm:flex-row-reverse'}`}
-              >
-                <div className={`flex-1 ${i % 2 === 0 ? 'sm:text-right' : ''}`}>
-                  <div
-                    className={`rounded-[8px] border p-4 ${hairline} ${surface} ${i % 2 === 0 ? 'sm:ml-auto' : ''} sm:max-w-[320px]`}
-                  >
-                    <p className="text-body leading-5 font-semibold text-foreground-strong">
-                      {s.n}. {s.t}
-                    </p>
-                    <p className={`mt-1 text-caption leading-4 ${textMuted}`}>{s.d}</p>
-                  </div>
-                </div>
-                <div className="absolute left-4 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-caption leading-4 font-semibold text-link sm:left-1/2">
-                  {s.n}
-                </div>
-                <div className="hidden flex-1 sm:block" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── analyze dropzone ─────────────────────────────────────────────── */}
-      <section id="analyze" className={`px-6 pb-14 lg:px-8 ${band}`}>
-        <div className={`mx-auto max-w-[760px] rounded-[8px] border p-6 ${hairline} ${surface}`}>
-          <h2 className={`text-center ${sectionTitle}`}>Drop your training video here</h2>
-          <p className={`mt-3 text-center text-body leading-5 ${textMuted}`}>
-            Six sport packs · Single-athlete review
-          </p>
-          <div
-            onDragOver={(e) => {
-              e.preventDefault()
-              setIsDragging(true)
-            }}
-            onDragLeave={(e) => {
-              e.preventDefault()
-              setIsDragging(false)
-            }}
-            onDrop={(e) => {
-              e.preventDefault()
-              setIsDragging(false)
-              pick(e.dataTransfer.files[0])
-            }}
-            className={`mt-5 flex min-h-[200px] flex-col items-center justify-center rounded-[8px] border-2 border-dashed p-6 text-center transition-colors duration-150 ${
-              isDragging
-                ? 'border-primary bg-primary/5'
-                : 'border-input bg-background hover:border-primary/50'
-            }`}
-          >
-            <input
-              ref={fileInputRef}
-              id="analyze-file"
-              type="file"
-              accept="video/*"
-              className="sr-only"
-              // Visually hidden, but still in the tab order and still announced.
-              // The visible `<Button>` opens it programmatically, so it carries the
-              // affordance — but a keyboard or screen-reader user who tabs onto the
-              // input itself reached a file field with no announced purpose, which is
-              // the same defect class as the pointer-only rename affordance and the
-              // unnamed dialog that previously shipped through here.
-              aria-label="Upload a video to analyse"
-              onChange={(e) => {
-                pick(e.target.files?.[0])
-                e.target.value = ''
-              }}
-            />
-            <div className="grid size-12 place-items-center rounded-full bg-primary text-primary-foreground">
-              <Play className="size-5 translate-x-[1px]" />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-foreground-strong">
-              {fileName || 'Drop video or click to browse'}
-            </p>
-            <p className={`text-xs ${textMuted}`}>MP4, MOV, AVI • 500 MB max</p>
-            <Button
-              size="sm"
-              onClick={open}
-              className="mt-4 h-9 rounded-[6px] bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
-            >
-              Choose video
-            </Button>
-            {fileError && (
-              <p role="alert" className="mt-2 text-xs text-destructive">
-                {fileError}
-              </p>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* ── FAQ ──────────────────────────────────────────────────────────── */}
-      <section className={`px-6 py-14 lg:px-8 ${band}`}>
-        <div className="mx-auto max-w-[760px]">
-          <h2 className={`text-center ${sectionTitle}`}>Frequently Asked Questions</h2>
-          <div className={`mt-8 divide-y border-t ${hairline} divide-border `}>
-            {FAQS.map((f, i) => (
-              <div key={f.q} className="py-5">
-                <button
-                  type="button"
-                  onClick={() => setOpenFaq(openFaq === i ? null : i)}
-                  aria-expanded={openFaq === i}
-                  aria-controls={`faq-${i}`}
-                  className={`flex w-full items-center justify-between gap-4 rounded-[6px] text-left ${focusRing}`}
-                >
-                  <span className="text-title font-medium text-foreground-strong">{f.q}</span>
-                  <ChevronDown
-                    className={`size-4 shrink-0 text-muted-foreground transition-transform duration-150 ${openFaq === i ? 'rotate-180' : ''}`}
-                  />
-                </button>
-                {openFaq === i && (
-                  <p id={`faq-${i}`} className={`mt-3 text-body leading-[1.6] ${textMuted}`}>
-                    {f.a}
-                  </p>
                 )}
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── final CTA — split ────────────────────────────────────────────── */}
-      <section className={`px-6 pb-14 lg:px-8 ${surface}`}>
-        <div className="mx-auto grid max-w-[1120px] gap-4 lg:grid-cols-2">
-          <div className="rounded-[8px] border border-primary/20 bg-primary/[0.06] p-8 dark:bg-primary/[0.09]">
-            <h2 className="text-[24px] font-bold leading-tight tracking-[-0.01em] text-balance text-foreground-strong sm:text-[28px]">
-              Ready to make your training more efficient?
-            </h2>
-            <Button
-              onClick={open}
-              className="mt-5 h-10 rounded-[6px] bg-primary px-5 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
-            >
-              Create a workspace
-            </Button>
-          </div>
-          <div
-            className={`flex flex-col items-start justify-center rounded-[8px] border p-8 ${hairline} ${surface}`}
-          >
-            <p className="text-[18px] font-semibold text-foreground-strong">
-              Not ready to buy yet?
-            </p>
-            <p className={`mt-1 text-body leading-5 ${textMuted}`}>
-              Book a call with our coaching specialist
-            </p>
-            <Button
-              variant="outline"
-              nativeButton={false}
-              render={<Link href="/contact" />}
-              className="mt-4 h-10 rounded-[6px] border-input bg-transparent px-5 text-body leading-5 font-medium text-link hover:bg-muted"
-            >
-              Book a call
-            </Button>
-          </div>
-        </div>
-      </section>
-
-      {/* ── Footer — Notion: 4 link columns + quote + bottom row ─────────── */}
-      <footer className={`border-t px-6 py-12 lg:px-8 ${hairline} bg-muted dark:bg-background`}>
-        <div className="mx-auto max-w-[1120px]">
-          <div className="grid gap-10 md:grid-cols-[1.5fr_repeat(4,minmax(0,1fr))]">
-            <div>
-              <Link
-                href="/"
-                className={`inline-flex items-center gap-2 rounded-[6px] ${focusRing}`}
-              >
-                <span className="grid size-6 place-items-center rounded-[6px] bg-primary text-label font-bold text-primary-foreground">
-                  C
-                </span>
-                <span className="text-body leading-5 font-semibold text-foreground-strong">
-                  CoachXYZ
-                </span>
-              </Link>
-            </div>
-
-            {FOOTER_COLUMNS.map((col) => (
-              <div key={col.title}>
-                <p className="text-meta font-medium text-muted-foreground">{col.title}</p>
-                <div className="mt-3 flex flex-col gap-2.5">
-                  {col.links.map((l) => (
-                    <Link key={l.label} href={l.href} className={footerLink}>
-                      {l.label}
-                    </Link>
-                  ))}
-                </div>
+              <div>
+                <h3 className="text-lead font-medium">{title}</h3>
+                <p className="mt-2 text-body leading-6 text-muted-foreground">{description}</p>
+                <Link href={href} className="mt-4 inline-flex items-center gap-1.5 text-meta font-medium text-link hover:underline">{label}<ArrowRight className="size-3.5" aria-hidden="true" /></Link>
               </div>
-            ))}
-          </div>
+            </article>
+          ))}
+        </div>
+      </section>
 
-          {/* newsletter */}
-          <div
-            className={`mt-10 flex flex-col gap-3 border-t pt-6 sm:flex-row sm:items-center sm:justify-between ${hairline}`}
-          >
-            <p className="text-meta text-muted-foreground">
-              Email us to ask about product updates.
-            </p>
-            <form onSubmit={subscribe} className="flex gap-2">
-              <label htmlFor="footer-subscribe" className="sr-only">
-                Email address
-              </label>
-              <input
-                id="footer-subscribe"
-                value={subscribeEmail}
-                onChange={(e) => setSubscribeEmail(e.target.value)}
-                type="email"
-                required
-                placeholder="you@academy.com"
-                className={`h-9 w-full min-w-0 rounded-[6px] border bg-background px-3 text-body leading-5 text-foreground-strong transition-colors duration-150 placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${hairline}`}
-              />
-              <Button
-                type="submit"
-                size="sm"
-                className="h-9 rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
-              >
-                Open email draft
-              </Button>
-            </form>
-          </div>
-
-          {/* bottom row */}
-          <div
-            className={`mt-6 flex flex-col items-start justify-between gap-4 border-t pt-6 sm:flex-row sm:items-center ${hairline}`}
-          >
-            <div className="flex flex-wrap items-center gap-4 text-meta text-muted-foreground">
-              <span>© {new Date().getFullYear()} CoachXYZ, Inc.</span>
+      <section className="landing-frame landing-section landing-editorial">
+        <div>
+          <h2 className="landing-heading">Every finding starts with evidence.</h2>
+          <p className="mt-4 max-w-md text-body leading-6 text-muted-foreground">See measured results, model observations and findings requiring a coach’s judgment. Review what the footage supports before giving feedback.</p>
+          <Link href="/features" className="mt-5 inline-flex items-center gap-2 text-meta text-link hover:underline">See how analysis works <ArrowRight className="size-4" aria-hidden="true" /></Link>
+        </div>
+        <div className="landing-editorial-panel">
+          {[
+            ['Measured', 'Pose measurements and timestamps', 'success'],
+            ['Observation', 'Technique feedback for coach review', 'warning'],
+            ['Insufficient evidence', 'Coverage required before scoring', 'muted-foreground'],
+          ].map(([label, description, tone]) => (
+            <div key={label} className="flex items-start gap-3 border-b border-border py-4 last:border-b-0">
+              <span className={`mt-1.5 size-2 shrink-0 rounded-full ${tone === 'success' ? 'bg-success' : tone === 'warning' ? 'bg-warning' : 'bg-muted-foreground'}`} />
+              <div><p className="text-body font-medium">{label}</p><p className="mt-1 text-meta text-muted-foreground">{description}</p></div>
             </div>
-            <span
-              className={`inline-flex h-8 items-center gap-1.5 rounded-full border bg-background px-3 text-meta font-medium text-foreground dark:bg-transparent ${hairline}`}
-            >
-              <Globe className="size-3.5" aria-hidden />
-              English
-            </span>
-          </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="landing-frame landing-section landing-editorial">
+        <div className="landing-editorial-panel order-2 md:order-1">
+          <p className="mb-3 text-caption font-medium text-muted-foreground">Academy workspace</p>
+          {[
+            [CalendarDays, 'Training schedule', 'Upcoming sessions'],
+            [ClipboardList, 'Training objectives', 'Assignments and follow-up clips'],
+            [Users, 'Player Hub', 'Personal feedback and progress'],
+          ].map(([Icon, label, description]) => {
+            const RowIcon = Icon as typeof CalendarDays
+            return <div key={String(label)} className="flex items-center gap-3 border-b border-border py-4 last:border-b-0"><RowIcon className="size-5 text-muted-foreground" aria-hidden="true" /><div><p className="text-body font-medium">{String(label)}</p><p className="mt-1 text-caption text-muted-foreground">{String(description)}</p></div></div>
+          })}
+        </div>
+        <div className="order-1 md:order-2">
+          <h2 className="landing-heading">Keep the next training session in view.</h2>
+          <p className="mt-4 max-w-md text-body leading-6 text-muted-foreground">Give athletes a clear next step, and give coaches a weekly view of reviews, drills and upcoming sessions.</p>
+          <Link href="/signup" className="mt-5 inline-flex items-center gap-2 text-meta text-link hover:underline">Create an academy workspace <ArrowRight className="size-4" aria-hidden="true" /></Link>
+        </div>
+      </section>
+
+      <section id="analyze" className="landing-frame landing-section landing-editorial">
+        <div>
+          <h2 className="landing-heading">Start with one clip.</h2>
+          <p className="mt-4 max-w-md text-body leading-6 text-muted-foreground">Use a clear view of the athlete and keep their full body visible. You can choose the athlete and camera view before analysis begins.</p>
+        </div>
+        <div
+          onDragOver={e => { e.preventDefault(); setDragging(true) }}
+          onDragLeave={e => { e.preventDefault(); setDragging(false) }}
+          onDrop={e => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files[0]) }}
+          className={`landing-upload ${dragging ? 'border-primary bg-muted' : 'border-border bg-card'}`}
+        >
+          <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
+          <p className="mt-4 text-lead font-medium">Drop your training video here</p>
+          <p className="mt-2 text-meta text-muted-foreground">MP4, MOV, AVI, MKV · Up to 500 MB</p>
+          <input ref={input} type="file" accept="video/*" id="analyze-file" aria-label="Upload a video to analyse" className="sr-only" onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
+          <Button variant="neutral" className="mt-5" onClick={() => input.current?.click()}>Choose video</Button>
+          {fileError ? <p role="alert" className="mt-3 text-meta text-destructive">{fileError}</p> : null}
+        </div>
+      </section>
+
+      <section className="landing-frame landing-section landing-editorial">
+        <h2 className="landing-heading self-start">Questions about CoachXYZ?</h2>
+        <div className="border-t border-border">
+          {questions.map(([question, answer]) => (
+            <details key={question} className="group border-b border-border py-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-body font-medium">{question}<ChevronDown className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" /></summary>
+              <p className="mt-3 text-body leading-6 text-muted-foreground">{answer}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <section className="landing-frame landing-close">
+        <h2 className="landing-heading">Better feedback.<br /><span className="text-muted-foreground">A better next session.</span></h2>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <Link href="/signup" className="landing-action">Create a workspace <ArrowRight className="size-4" aria-hidden="true" /></Link>
+          <Link href="/contact" className="landing-secondary">Talk to us</Link>
+        </div>
+      </section>
+      <footer className="landing-frame landing-footer">
+        <Link href="/" className="flex items-center gap-2 text-lead font-medium"><BrandMark className="size-7 shrink-0" /><span>Coach<span className="font-pixel-circle">XYZ</span></span></Link>
+        <div className="mt-9 grid grid-cols-2 gap-8 sm:grid-cols-4">
+          {footer.map(section => <div key={section.title}><p className="text-caption font-medium">{section.title}</p><ul className="mt-3 space-y-2">{section.links.map(([label, href]) => <li key={label}><Link href={href} className="text-meta text-muted-foreground hover:text-foreground">{label}</Link></li>)}</ul></div>)}
+        </div>
+        <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
+          <p className="text-caption text-muted-foreground">© {new Date().getFullYear()} CoachXYZ</p>
+          <form className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); window.location.href = 'mailto:hello@coachxyz.app?' + new URLSearchParams({subject: 'Product updates', body: email.trim()}).toString() }}>
+            <label htmlFor="footer-email" className="sr-only">Email address</label>
+            <input id="footer-email" type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Email for updates" className="h-8 min-w-0 rounded-md border border-input bg-background px-3 text-meta" />
+            <button type="submit" aria-label="Open email draft" className="landing-secondary h-8 px-3"><ArrowDownRight className="size-4" aria-hidden="true" /></button>
+          </form>
         </div>
       </footer>
     </main>

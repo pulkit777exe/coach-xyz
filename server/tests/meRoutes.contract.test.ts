@@ -30,6 +30,15 @@ describe('me routes contract (real app, identity boundary)', () => {
       ['/api/me/performance', {}],
       ['/api/me/objectives', {}],
       ['/api/me/analyses', {}],
+      ['/api/me/analyses/job-1', {}],
+      [
+        '/api/me/objectives/11111111-1111-1111-1111-111111111111/followup',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{"job_id":"job-2"}',
+        },
+      ],
       ['/api/me/reports', {}],
       ['/api/me/reports/rep-1', {}],
       [

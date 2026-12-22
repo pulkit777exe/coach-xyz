@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import BrandMark from '@/components/BrandMark'
 import { usePathname } from 'next/navigation'
 import { Menu, X, ChevronDown } from 'lucide-react'
 import UserAvatar from './UserAvatar'
@@ -30,6 +31,7 @@ const MARKETING_ROUTES = [
   '/privacy',
   '/terms',
   '/blog',
+  '/match-demo',
 ]
 const isMarketing = (p: string) => MARKETING_ROUTES.some((r) => p === r || p.startsWith(r + '/'))
 
@@ -41,6 +43,15 @@ const NAV_GROUPS = [
     items: [
       { href: '/features', label: 'Features' },
       { href: '/#analyze', label: 'Analyze a video' },
+      { href: '/match-demo', label: 'Match Center demo' },
+    ],
+  },
+  {
+    label: 'For teams',
+    items: [
+      { href: '/signup', label: 'Academy workspace' },
+      { href: '/player', label: 'Player Hub' },
+      { href: '/contact', label: 'Academy access' },
     ],
   },
   {
@@ -55,15 +66,12 @@ const NAV_GROUPS = [
 
 const NAV_DIRECT = [
   { href: '/pricing', label: 'Pricing' },
-  { href: '/contact', label: 'Request a demo' },
 ] as const
 
 /* Notion palette via semantic tokens — ink, hover fill and CTA colors all
    resolve through globals.css (docs/DESIGN_FOUNDATIONS.md, Tokens). */
 const NAV_TEXT = 'text-foreground hover:text-foreground-strong'
 const NAV_FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
-const BLUE_CTA =
-  'bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-ring/40'
 
 function NavGroup({
   label,
@@ -81,7 +89,7 @@ function NavGroup({
   const toggleRef = useRef<HTMLButtonElement>(null)
 
   return (
-    <div className="relative">
+    <div>
       <button
         ref={toggleRef}
         type="button"
@@ -108,7 +116,7 @@ function NavGroup({
         />
       </button>
       {isOpen && (
-        <div className="absolute top-full left-1/2 z-50 w-56 -translate-x-1/2 pt-2">
+        <div className="absolute inset-x-0 top-full z-50 border-b border-border bg-background">
           <div
             role="menu"
             onClick={(e) => e.stopPropagation()}
@@ -126,7 +134,7 @@ function NavGroup({
             // dropdown-menu all pair their light shadow with `dark:shadow-none`. This
             // one site had a hand-written rgba pair that went the other way and
             // DEEPENED the shadow 5.6x in dark mode, inverting the system.
-            className="rounded-[8px] border border-border bg-background p-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.08)] dark:shadow-none"
+            className="mx-auto grid max-w-[1200px] grid-cols-3 gap-4 px-8 py-7 shadow-none dark:shadow-none"
           >
             {items.map((it) => (
               <Link
@@ -134,7 +142,7 @@ function NavGroup({
                 href={it.href}
                 role="menuitem"
                 onClick={onClose}
-                className={`block rounded-[6px] px-3 py-2 text-body leading-5 transition-colors duration-150 hover:bg-muted ${NAV_TEXT} ${NAV_FOCUS}`}
+                className={`block border-b border-border px-3 py-4 text-lead leading-5 transition-colors duration-150 hover:bg-muted ${NAV_TEXT} ${NAV_FOCUS}`}
               >
                 {it.label}
               </Link>
@@ -180,10 +188,11 @@ function MarketingNav({ user }: { user: HeaderUser }) {
         Dashboard
       </Link>
       <Button
+        variant="neutral"
         nativeButton={false}
         render={<Link href="/account" />}
         onClick={() => setOpen(false)}
-        className={`h-9 rounded-[6px] px-4 text-body leading-5 font-medium ${BLUE_CTA}`}
+        className="h-9 rounded-full px-4 text-body leading-5 font-medium"
       >
         Account
       </Button>
@@ -198,10 +207,11 @@ function MarketingNav({ user }: { user: HeaderUser }) {
         Log in
       </Link>
       <Button
+        variant="neutral"
         nativeButton={false}
         render={<Link href="/signup" />}
         onClick={() => setOpen(false)}
-        className={`h-9 rounded-[6px] px-4 text-body leading-5 font-medium ${BLUE_CTA}`}
+        className="h-9 rounded-full px-4 text-body leading-5 font-medium"
       >
         Get started free
       </Button>
@@ -210,12 +220,10 @@ function MarketingNav({ user }: { user: HeaderUser }) {
 
   return (
     <nav className="sticky top-0 z-40 border-b border-topbar-border bg-topbar">
-      <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between gap-4 px-5 lg:px-8">
+      <div className="mx-auto flex h-14 max-w-[1200px] items-center gap-7 px-5 lg:px-12">
         <Link href="/" className={`flex shrink-0 items-center gap-2 rounded-[6px] ${NAV_FOCUS}`}>
-          <span className="grid size-6 place-items-center rounded-[6px] bg-primary text-label font-bold text-primary-foreground">
-            C
-          </span>
-          <span className="text-body leading-5 font-semibold text-foreground-strong">CoachXYZ</span>
+          <BrandMark className="size-7 shrink-0" />
+          <span className="text-[20px] leading-5 font-medium tracking-tight text-foreground-strong">Coach<span className="font-pixel-circle">XYZ</span></span>
         </Link>
 
         {/* Center links — 14px/500 */}
@@ -241,7 +249,11 @@ function MarketingNav({ user }: { user: HeaderUser }) {
           ))}
         </div>
 
-        <div className="hidden items-center gap-2 lg:flex">{authActions}</div>
+        <div className="ml-auto hidden items-center gap-3 lg:flex">
+          <ThemeToggle />
+          <Link href="/contact" className="text-meta text-muted-foreground hover:text-foreground">Get a demo</Link>
+          {authActions}
+        </div>
 
         <button
           ref={mobileMenuButtonRef}
@@ -253,7 +265,7 @@ function MarketingNav({ user }: { user: HeaderUser }) {
             setOpenGroup(null)
             setOpen((v) => !v)
           }}
-          className={`inline-flex size-11 items-center justify-center rounded-[6px] text-foreground transition-colors duration-150 hover:bg-muted lg:hidden ${NAV_FOCUS}`}
+          className={`inline-flex ml-auto size-11 items-center justify-center rounded-[6px] text-foreground transition-colors duration-150 hover:bg-muted lg:hidden ${NAV_FOCUS}`}
         >
           {open ? <X className="size-4" /> : <Menu className="size-4" />}
         </button>
@@ -264,7 +276,7 @@ function MarketingNav({ user }: { user: HeaderUser }) {
           id="marketing-mobile-menu"
           className="border-t border-topbar-border bg-topbar lg:hidden"
         >
-          <div className="mx-auto flex max-w-[1200px] flex-col px-5 py-3">
+          <div className="mx-auto flex max-w-[1184px] flex-col px-5 py-3">
             {NAV_GROUPS.map((g) => (
               <div key={g.label} className="py-1">
                 <p className="px-2 pb-1 text-label font-medium tracking-[0.08em] text-muted-foreground uppercase">
@@ -296,6 +308,7 @@ function MarketingNav({ user }: { user: HeaderUser }) {
             </div>
             <div className="mt-2 flex items-center gap-2 border-t border-topbar-border pt-3">
               {authActions}
+              <ThemeToggle />
             </div>
           </div>
         </div>
@@ -328,8 +341,24 @@ export default function HeaderClient({
   // dashboard to open (/dashboard redirects them to /player) — the sidebar's
   // My Hub is their nav.
   const isPlayer = playerFace
+  const inWorkspace = pathname === "/dashboard" || pathname.startsWith("/dashboard/") || pathname === "/player" || pathname.startsWith("/player/")
 
   // Marketing pages get their own theme-aware Notion nav
+  if (pathname === '/login' || pathname === '/signup') {
+    return (
+      <header className="flex h-14 items-center justify-between px-5 sm:px-8">
+        <Link
+          href="/"
+          className="flex items-center gap-2 text-meta font-medium text-muted-foreground hover:text-foreground"
+        >
+          <span aria-hidden>←</span>
+          Home
+        </Link>
+        <ThemeToggle />
+      </header>
+    )
+  }
+
   if (isMarketing(pathname)) return <MarketingNav user={user} />
 
   // Dashboard / app — theme-aware (light/dark) with spacer so body doesn't need pt
@@ -339,36 +368,40 @@ export default function HeaderClient({
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/"
-            className="flex items-center gap-2.5 shrink-0 rounded-[6px] px-1 py-1 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            aria-label="CoachXYZ home"
+            className={`flex items-center gap-2.5 shrink-0 rounded-[6px] px-1 py-1 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${inWorkspace ? "md:hidden" : ""}`}
           >
-            <span className="inline-flex size-7 items-center justify-center rounded-[6px] bg-primary text-primary-foreground text-caption leading-4 font-bold">
-              C
-            </span>
+            <BrandMark className="size-7 shrink-0" />
             <span className="hidden sm:inline text-body leading-5 font-semibold text-foreground">
-              CoachXYZ
+              Coach<span className="font-pixel-circle">XYZ</span>
             </span>
           </Link>
           {/* Workspace context — the orgs registered under the user. The app
               brand lives only above; the sidebar stays nav-only. */}
-          {!isPlayer && orgs.length > 0 && (
+          {!isPlayer && orgs.length > 0 && !inWorkspace && (
             <span className="hidden sm:inline text-muted-foreground/40" aria-hidden>
               |
             </span>
           )}
           {!isPlayer && <OrgPill orgs={orgs} currentAuth0Id={currentOrgId} />}
+          {isPlayer && inWorkspace ? <span className="hidden text-meta font-medium md:inline">Player Hub</span> : null}
         </div>
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <GlobalSearch sub={user?.sub ?? null} />
+          {!isPlayer &&
+          orgs.find((org) => org.org_auth0_id === currentOrgId)?.role !== 'player' &&
+          currentOrgId ? (
+            <GlobalSearch key={currentOrgId} sub={currentOrgId} keyboardShortcut={!inWorkspace} />
+          ) : null}
           <div className="hidden sm:flex items-center text-muted-foreground">
             <ThemeToggle />
           </div>
           {user ? (
             <div className="flex items-center gap-2">
               <NotificationBell />
-              {!isPlayer && (
+              {!isPlayer && !inWorkspace && (
                 <Link
                   href="/dashboard"
-                  className="hidden sm:inline-flex h-9 items-center rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="hidden sm:inline-flex h-9 items-center rounded-[6px] bg-foreground px-4 text-body leading-5 font-medium text-background transition-colors duration-150 hover:bg-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   Dashboard
                 </Link>
@@ -390,7 +423,7 @@ export default function HeaderClient({
               </a>
               <a
                 href="/auth/login?screen_hint=signup"
-                className="inline-flex h-9 items-center rounded-[6px] bg-primary px-4 text-body leading-5 font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                className="inline-flex h-9 items-center rounded-[6px] bg-foreground px-4 text-body leading-5 font-medium text-background transition-colors duration-150 hover:bg-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
               >
                 Sign up
               </a>

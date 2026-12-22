@@ -92,16 +92,17 @@ export default function OrgPill({
     if (orgId === current.org_auth0_id) return
     setOrgCookie(orgId)
     startTransition(() => {
+      router.push('/dashboard')
       router.refresh()
     })
   }
 
   return (
-    <div className="hidden sm:block">
+    <div className="min-w-0">
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label="Switch organization"
-          className={cn(TRIGGER_CLASS, 'max-w-[260px]', isPending && 'opacity-60')}
+          className={cn(TRIGGER_CLASS, 'max-w-[125px] sm:max-w-[260px]', isPending && 'opacity-60')}
         >
           {face}
         </DropdownMenuTrigger>

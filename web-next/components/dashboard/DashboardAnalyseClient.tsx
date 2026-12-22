@@ -1,5 +1,9 @@
 'use client'
 
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { postJob } from '@/lib/data/client'
+import { orgUrl } from '@/lib/data/transport'
 import { useEffect, useState } from 'react'
 import { usePipeline } from '@/lib/usePipeline'
 import AnalysisProgress from '@/components/AnalysisProgress'
@@ -94,7 +98,7 @@ function AnalysisCompleteView({
       <div className="mx-auto max-w-5xl px-6 py-8">
         <div className="mb-8 flex items-center justify-between gap-4">
           <div>
-            <h2 className="text-lead font-semibold text-foreground">Analysis complete</h2>
+            <h1 className="text-lead font-semibold text-foreground">Analysis complete</h1>
             <p className="text-meta text-muted-foreground">
               Review the annotated video, scores and findings — then chat with the AI coach.
             </p>
@@ -109,7 +113,15 @@ function AnalysisCompleteView({
   )
 }
 
-export default function DashboardAnalyzeClient({ auth0Id }: { auth0Id: string | null }) {
+export default function DashboardAnalyzeClient({
+  auth0Id,
+  students,
+}: {
+  auth0Id: string | null
+  students?: { id: string; full_name: string }[]
+}) {
+  const [studentId, setStudentId] = useState('')
+  const router = useRouter()
   const {
     pipelineState,
     scanResult,
@@ -127,14 +139,70 @@ export default function DashboardAnalyzeClient({ auth0Id }: { auth0Id: string | 
     handleReset,
     handleStartChat,
     handleBackToResults,
-  } = usePipeline(auth0Id)
+  } = usePipeline(
+    auth0Id,
+    null,
+    auth0Id && students
+      ? {
+          startAnalysisImpl: (scan, index) =>
+            postJob(orgUrl(auth0Id, '/analyze'), {
+              session_token: scan.session_token,
+              player_index: index,
+              video_key: scan.video_key,
+              angle: scan.angle,
+              student_id: studentId,
+            }),
+          navigate: (jobId) => router.push(`/dashboard/analysis/${encodeURIComponent(jobId)}`),
+        }
+      : undefined,
+  )
 
   const activeScan = angleScans.find((s) => (s.angle ?? 'primary') === activeAngle) ?? scanResult
   const angleLabels = angleScans.map((s) => s.angle ?? 'primary')
 
   switch (pipelineState) {
     case 'idle':
-      return <AnalyzeUploadCard onFileSelected={handleFileSelected} />
+      return (
+        <div className="space-y-4">
+          {students ? (
+            <div className="p-4">
+              <label className="block text-body font-medium">
+                Roster athlete
+                <select
+                  className="mt-2 block rounded border border-border bg-background p-2"
+                  value={studentId}
+                  onChange={(e) => setStudentId(e.target.value)}
+                >
+                  <option value="">Choose athlete</option>
+                  {students.map((student) => (
+                    <option key={student.id} value={student.id}>
+                      {student.full_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!studentId ? (
+                <p className="mt-2 text-muted-foreground">
+                  {students.length ? (
+                    'Select the athlete before uploading their clip.'
+                  ) : (
+                    <>
+                      No athletes available.{' '}
+                      <Link className="text-link underline" href="/dashboard/students">
+                        Open the roster
+                      </Link>{' '}
+                      to add or request access to an athlete.
+                    </>
+                  )}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {!students || studentId ? (
+            <AnalyzeUploadCard onFileSelected={handleFileSelected} />
+          ) : null}
+        </div>
+      )
 
     case 'uploading':
     case 'scanning':

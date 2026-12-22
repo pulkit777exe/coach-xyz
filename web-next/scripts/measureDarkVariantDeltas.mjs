@@ -69,7 +69,7 @@ const entries = [...tableBlock[1].matchAll(/'([^']+)'/g)]
     return { entry, file: p[1], count: p[2] ? Number(p[2]) : 1, literal: p[3] }
   })
   .filter(Boolean)
-if (entries.length === 0) fail('the GRANDFATHERED table parsed to zero entries')
+// An empty table is valid after all exceptions are removed.
 
 // ── 2. Theme tokens from globals.css ─────────────────────────────────────────────
 

@@ -86,6 +86,7 @@ export type CameraAngleGuidance = {
 
 export type Finding = {
   id: string
+  coach_correction?: string | null
   category?: string
   start_ms?: number
   end_ms?: number

@@ -23,7 +23,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params
   const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
-  if (!session) return { title: 'Student | CoachXYZ' }
+  if (!session || orgCtx.role === 'player') return { title: 'Student | CoachXYZ' }
 
   try {
     const { auth0Id } = orgCtx
@@ -39,6 +39,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
   const { id } = await params
   const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
   if (!session) redirect('/auth/login')
+  if (orgCtx.role === 'player') redirect('/dashboard')
   const { auth0Id, role } = orgCtx
 
   const studentRes = await orgStudent(auth0Id, id).catch(() => null)

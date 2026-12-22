@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 import Image from 'next/image'
-import { Slide } from 'loading-dev'
+import BrandMark from '@/components/BrandMark'
 import { Button } from '@/components/9ui/ui/button'
 import {
   Select,
@@ -55,7 +55,7 @@ function PlayerImage({ player }: { player: Player }) {
     <>
       {!imgLoaded && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <Slide size={24} className="text-foreground" />
+          <BrandMark className="size-6 text-foreground" loading />
         </div>
       )}
       <Image

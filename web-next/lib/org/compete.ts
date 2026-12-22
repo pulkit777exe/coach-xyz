@@ -25,6 +25,7 @@ export type Match = {
   match_on: string | null
   location: string | null
   result: string | null
+  demo_fixture_id?: string | null
   created_at: string
 }
 
@@ -66,3 +67,14 @@ export const orgCreateMatch = async (
 
 export const orgDeleteMatch = async (auth0Id: string, id: string): Promise<{ deleted: boolean }> =>
   mutateJson<{ deleted: boolean }>(orgUrl(auth0Id, `/matches/${encodeURIComponent(id)}`), 'DELETE')
+
+export const orgLinkDemoFixture = (
+  auth0Id: string,
+  matchId: string,
+  fixtureId: 'football-receptions-v1' | null,
+): Promise<{ match: Match }> =>
+  mutateJson<{ match: Match }>(
+    orgUrl(auth0Id, `/matches/${encodeURIComponent(matchId)}/demo-fixture`),
+    'PATCH',
+    { fixture_id: fixtureId },
+  )

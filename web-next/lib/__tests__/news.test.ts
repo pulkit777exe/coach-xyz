@@ -8,6 +8,7 @@ import {
   fetchNews,
   formatNewsTime,
   normalizeNewsSport,
+  prioritizeCoachNews,
   parseFeed,
   stripHtml,
   type NewsFeed,
@@ -244,5 +245,20 @@ describe('fetchNews', () => {
     expect(bundle.sources).toEqual([])
     expect(bundle.articles).toEqual([])
     expect(bundle.failures).toEqual([])
+  })
+})
+
+describe('coach news ranking', () => {
+  it('prioritizes matching opponent and team sport, preserving headlines and original order on ties', () => {
+    const [example] = parseFeed(RSS, FEED)
+    const articles = [
+      { ...example, sport: 'basketball' as const, title: 'Arsenal basketball preview' },
+      { ...example, sport: 'football' as const, title: 'Training tips' },
+      { ...example, sport: 'football' as const, title: 'Arsenal & the press' },
+      { ...example, sport: 'tennis' as const, title: 'Tennis news' },
+    ]
+    expect(
+      prioritizeCoachNews(articles, ['Football'], [{ sport: 'football', opponent: 'Arsenal' }]),
+    ).toEqual([articles[2], articles[1], articles[0], articles[3]])
   })
 })

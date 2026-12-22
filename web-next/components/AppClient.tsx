@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Slide } from 'loading-dev'
+import BrandMark from '@/components/BrandMark'
 import { ProgressBar } from '@/components/interior/progress-bar'
 import { Button } from '@/components/9ui/ui/button'
 import LandingPage from '@/components/LandingPage'
@@ -24,7 +24,7 @@ const ResultsSummary = dynamic(() => import('@/components/ResultsSummary'), {
   ssr: false,
   loading: () => (
     <div className="flex min-h-screen items-center justify-center pt-20">
-      <Slide />
+      <BrandMark className="size-8" loading />
     </div>
   ),
 })
@@ -122,7 +122,7 @@ export default function AppClient({
     case 'scanning':
       return (
         <div className="min-h-screen bg-background flex flex-col items-center justify-center">
-          <Slide size={48} className="mb-6" />
+          <BrandMark className="size-12 mb-6" loading />
           <RotatingMessage
             messages={pipelineState === 'uploading' ? UPLOAD_MESSAGES : SCANNING_MESSAGES}
             percent={progressPercent}

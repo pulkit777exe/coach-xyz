@@ -40,7 +40,7 @@ type ProfileMenuItem = {
  * Settings (→ /player/settings), a separator, the email row, and Log out.
  */
 const TRIGGER_CLASS =
-  'flex w-full items-center gap-2 rounded-[6px] px-1 py-1 text-left outline-none transition-[background-color,color,transform] duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]'
+  'workspace-sidebar-profile flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left outline-none transition-[background-color,color,transform] duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]'
 /** Notion popover pattern (shared with OrgPill/SidebarProfileMenu): exit fade only, no entrance. */
 const MENU_CLASS =
   'w-64 rounded-[6px] border border-border bg-popover p-1 shadow-md duration-[var(--dur-fast)]! ease-in! data-starting-style:scale-100! data-starting-style:opacity-100! data-ending-style:scale-100!'
@@ -82,12 +82,13 @@ export default function SidebarProfileMenu({
       <DropdownMenuTrigger aria-label="Account menu" className={TRIGGER_CLASS}>
         <UserAvatar picture={picture} name={name} email={email} size="sm" />
         <span
-          className="min-w-0 flex-1 truncate text-body leading-5 text-foreground/90"
+          className="workspace-sidebar-label min-w-0 flex-1 text-body leading-5"
           title={email ?? undefined}
         >
-          {name || email || 'Account'}
+          <span className="block truncate font-medium">{name || email || 'Account'}</span>
+          <span className="block truncate text-caption text-muted-foreground">{variant === 'player' ? 'Player Hub' : 'Academy workspace'}</span>
         </span>
-        <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <ChevronUp className="workspace-sidebar-label size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className={MENU_CLASS}>
         {items.map((item) => (

@@ -99,11 +99,11 @@ export const NEWS_SOURCES: NewsFeed[] = [
     canShowImages: false,
   },
   {
-    id: 'espn-soccer',
+    id: 'espn-football',
     name: 'ESPN',
     sport: 'football',
-    url: 'https://www.espn.com/espn/rss/soccer/news',
-    homepage: 'https://www.espn.com/soccer/',
+    url: 'https://www.espn.com/espn/rss/football/news',
+    homepage: 'https://www.espn.com/football/',
     licenseStatus: 'approved',
     licenseUrl: 'https://www.espn.com/espn/news/story/_/page/rssinfo',
     licenseNote:
@@ -633,4 +633,30 @@ export function formatNewsTime(iso: string | null, now: number = Date.now()): st
   const days = Math.round(hours / 24)
   if (Math.abs(days) < 7) return formatter.format(days, 'day')
   return formatDateShort(iso)
+}
+
+/** Workspace relevance is a ranking signal; headlines and dates stay intact. */
+export function prioritizeCoachNews(
+  articles: readonly NewsArticle[],
+  teamSports: readonly string[],
+  nextOpponents: ReadonlyArray<{ sport: string; opponent: string }>,
+): NewsArticle[] {
+  const normalize = (value: string) =>
+    value
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, ' ')
+  const sports = new Set(teamSports.map(normalize))
+  const score = (article: NewsArticle) => {
+    const headline = ` ${normalize(article.title)} `
+    const fixtureMatch = nextOpponents.some(({ sport, opponent }) => {
+      const name = normalize(opponent).trim()
+      return name.length >= 3 && sport === article.sport && headline.includes(` ${name} `)
+    })
+    return Number(sports.has(article.sport)) + (fixtureMatch ? 2 : 0)
+  }
+  return articles
+    .map((article, index) => ({ article, index, relevance: score(article) }))
+    .sort((a, b) => b.relevance - a.relevance || a.index - b.index)
+    .map(({ article }) => article)
 }

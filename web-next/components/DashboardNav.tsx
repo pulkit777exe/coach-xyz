@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   ClipboardCheck,
   CalendarDays,
+  Trophy,
   FileText,
   History,
   Newspaper,
@@ -43,7 +44,10 @@ type NavGroup = { label: string | null; items: NavItem[] }
 const NAV_GROUPS: NavGroup[] = [
   {
     label: null,
-    items: [{ href: '/dashboard', label: 'Home', icon: House, exact: true }],
+    items: [
+      { href: '/dashboard/new-analysis', label: 'New analysis', icon: Sparkles, exact: true, roles: ANALYZE_NAV_ROLES },
+      { href: '/dashboard', label: 'Home', icon: House, exact: true },
+    ],
   },
   {
     label: 'Roster',
@@ -79,15 +83,14 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Analysis',
     items: [
-      { href: '/dashboard/news', label: 'News', icon: Newspaper },
-      { href: '/dashboard/history', label: 'History', icon: History, roles: HISTORY_NAV_ROLES },
+      { href: '/dashboard/news', label: 'News', icon: Newspaper, roles: ALL_NON_PLAYER_ROLES },
       {
-        href: '/dashboard/new-analysis',
-        label: 'New Analysis',
-        icon: Sparkles,
-        exact: true,
-        roles: ANALYZE_NAV_ROLES,
+        href: '/dashboard/matches',
+        label: 'Match Center',
+        icon: Trophy,
+        roles: ALL_NON_PLAYER_ROLES,
       },
+      { href: '/dashboard/history', label: 'History', icon: History, roles: HISTORY_NAV_ROLES },
     ],
   },
   {
@@ -110,54 +113,47 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ]
 
-/**
- * Notion sidebar rows — shared at module scope so no component is defined
- * inside a component. Section rows are 28px/r4; the unlabeled top group
- * renders as the taller "tab" pill directly under search.
- */
-const NAV_ROW_CLASS =
-  'flex h-7 items-center gap-2 rounded-[4px] px-2 text-body leading-5 outline-none transition-[background-color,color,transform] duration-150 focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]'
-const NAV_TAB_CLASS =
-  'flex h-8 items-center gap-2 rounded-[6px] px-2 text-body leading-5 font-medium outline-none transition-[background-color,color,transform] duration-150 focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]'
-const NAV_ACTIVE_CLASS = 'bg-accent text-foreground'
-const NAV_IDLE_CLASS = 'text-foreground/90 hover:bg-accent'
-const NAV_SECTION_LABEL_CLASS =
-  'px-2 pt-4 pb-1 text-caption leading-4 font-medium text-muted-foreground'
+const NAV_ROW_CLASS = 'workspace-sidebar-row'
+const NAV_ACTIVE_CLASS = 'workspace-sidebar-active'
+const NAV_IDLE_CLASS = 'workspace-sidebar-idle'
 
 export default function DashboardNav({ role = null }: { role?: NavRole | null }) {
   const pathname = usePathname()
   const groups = visibleNavGroups(NAV_GROUPS, role)
 
   return (
-    <nav className="flex min-h-0 flex-1 flex-col pb-3 pt-1">
+    <nav aria-label="Workspace pages" className="workspace-sidebar-nav">
       {groups.map((group) => (
-        <div key={group.label ?? 'home'}>
-          {group.label && <p className={NAV_SECTION_LABEL_CLASS}>{group.label}</p>}
+        <div key={group.label ?? 'home'} className="workspace-sidebar-group">
+          {group.label && <p className="workspace-sidebar-section-label font-mono">{group.label}</p>}
           <div className="flex flex-col">
             {group.items.map(({ href, label, icon: Icon, exact, badge }) => {
               const isActive = exact
                 ? pathname === href
                 : pathname === href || pathname.startsWith(href + '/')
-              const isTab = group.label === null
+              const isPrimary = href === '/dashboard/new-analysis'
               return (
                 <Link
                   key={href + label}
                   href={href}
                   aria-current={isActive ? 'page' : undefined}
+                  aria-label={label}
+                  title={label}
                   className={cn(
-                    isTab ? NAV_TAB_CLASS : NAV_ROW_CLASS,
+                    NAV_ROW_CLASS,
+                    isPrimary ? 'workspace-sidebar-primary' : '',
                     isActive ? NAV_ACTIVE_CLASS : NAV_IDLE_CLASS,
                   )}
                 >
                   <Icon
                     className={cn(
-                      'size-4 shrink-0',
-                      isActive ? 'text-foreground' : 'text-muted-foreground',
+                      'size-[18px] shrink-0',
+                      isPrimary ? 'text-current' : isActive ? 'text-foreground' : 'text-muted-foreground',
                     )}
                   />
-                  <span className="min-w-0 flex-1 truncate">{label}</span>
+                  <span className="workspace-sidebar-label min-w-0 flex-1 truncate">{label}</span>
                   {badge ? (
-                    <span className="shrink-0 rounded-[3px] bg-accent px-1.5 text-[9px] font-semibold leading-4 tracking-wider text-muted-foreground">
+                    <span className="workspace-sidebar-label shrink-0 rounded-[3px] bg-accent px-1.5 text-[9px] font-semibold leading-4 tracking-wider text-muted-foreground">
                       {badge}
                     </span>
                   ) : null}

@@ -72,7 +72,50 @@ bun test
 
 **Prereqs/notes:**
 - Unit tests expect the configured test environment; live-Neon/integration coverage may require reachable `DATABASE_URL` and related env. Failures from DB connectivity are environmental unless reproduced against the intended database.
-- HTTP smoke (`bun run smoke` from `server/`, or `npm run smoke` from root) is **not** part of the default CI job above; it requires `.env`, a running server, and DB/service access.
+- HTTP smoke (`bun run smoke` from `server/`, or `npm run smoke` from root) is **not** part of the `server` unit job above; it runs in the `postgres` job with a live database and service token, and locally it requires `.env`, a running server, and DB/service access.
+
+## postgres (CI job `postgres`)
+
+**CI:** Ubuntu with a `postgres:17` service container, Bun, then three real-boundary checks on a fresh database: `bun test tests/academyPostgres.test.ts` (`RUN_ACADEMY_DB_TESTS=1`), the authenticated org HTTP smoke (`bun run smoke` with `SERVICE_TOKEN`), and the synthetic server+engine media smoke (`python -m tests.academy_media_smoke`, with a fake Gemini key and ffmpeg installed).
+
+**Local parity:**
+
+```bash
+# Fresh Postgres 17 (podman example; any local Postgres works)
+podman run -d --name coachxyz-pg17 -e POSTGRES_USER=coachxyz \
+  -e POSTGRES_PASSWORD=coachxyz_test -e POSTGRES_DB=coachxyz_test -p 55432:5432 postgres:17
+# From server/
+DATABASE_URL=postgres://coachxyz:coachxyz_test@127.0.0.1:55432/coachxyz_test \
+  RUN_ACADEMY_DB_TESTS=1 ENGINE_URL=http://127.0.0.1:18001 \
+  bun test tests/academyPostgres.test.ts
+```
+
+**Prereqs/notes:**
+- Use a **fresh** database per run: reused databases carry migration markers and durable queue rows that invalidate fresh-schema assertions.
+- Media smoke needs ffmpeg/ffprobe on `PATH`, `DATA_DIR` on a writable temp dir, and the engine test server on the port the check expects (see `engine/tests/academy_media_smoke.py`).
+
+## containers (CI job `containers`)
+
+**CI:** Ubuntu, Docker, builds `server/Dockerfile` and `engine/Dockerfile`, then boots each image on a non-default port and probes `/health` (server) and `/health/deep` (engine). This is the only check that exercises the deployed image shape rather than the source tree.
+
+**Local parity (podman works too):**
+
+```bash
+podman build -t coachxyz-server:test -f server/Dockerfile server
+podman build -t coachxyz-engine:test -f engine/Dockerfile engine
+podman run -d --name server -e PORT=18000 -p 18000:18000 \
+  -e SERVICE_TOKEN=ci-token -e ENGINE_URL=http://127.0.0.1:18001 coachxyz-server:test
+curl -sf http://127.0.0.1:18000/health
+podman run -d --name engine -e PORT=18002 -p 18002:18002 \
+  -e SERVICE_TOKEN=ci-token -e DATA_DIR=/app/data -e STORAGE_BACKEND=local \
+  -e ENVIRONMENT=development coachxyz-engine:test
+curl -sf -H 'x-service-token: ci-token' http://127.0.0.1:18002/health/deep
+```
+
+**Prereqs/notes:**
+- Render runs `linux/amd64`; on another host pass `--platform linux/amd64` (emulated) to match production.
+- The engine build downloads the pose model, and `pip install` of mediapipe/OpenCV dominates its build time; expect several minutes without a layer cache.
+- Podman in `enforcing` short-name mode refuses `FROM oven/bun:1` without a TTY; use a permissive `registries.conf` or a fully-qualified base image when building locally.
 
 ## engine (CI job `engine`)
 

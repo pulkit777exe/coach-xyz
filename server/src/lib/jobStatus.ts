@@ -6,6 +6,7 @@
 
 import { buildError } from './errors'
 import { getJob } from './jobs'
+import { resolveCurrentJobAccess } from './capability'
 import { verifyJobAccess } from './jobAccess'
 import { getEngineJobStatus, requestIdFrom } from './engine'
 import { redactWellness, resolveMedicalAccess } from './permissions'
@@ -63,7 +64,15 @@ export const resolveJobStatus = async (
 ): Promise<StatusOutcome> => {
   const getJobFn = seams.getJob ?? getJob
   const getPersisted = seams.getPersisted ?? getAnalysisByServerJobId
-  const checkAccess = seams.checkAccess ?? verifyJobAccess
+  const checkReader = async (
+    job: Parameters<typeof verifyJobAccess>[1],
+    persisted?: Parameters<typeof verifyJobAccess>[2],
+  ) =>
+    seams.checkAccess
+      ? seams.checkAccess(request, job, persisted)
+      : resolveCurrentJobAccess(serverJobId, request, job, persisted, {
+          getAnalysisOwner: seams.ownerOf,
+        })
   const pollEngine = seams.pollEngine ?? getEngineJobStatus
   const persist = seams.persist ?? persistAnalysisStatus
   const ownerOf = seams.ownerOf ?? getAnalysisOwner
@@ -77,7 +86,7 @@ export const resolveJobStatus = async (
     // Registry miss — check Supabase for persisted analysis
     const persisted = await getPersisted(serverJobId)
     if (persisted) {
-      const access = checkAccess(request, null, persisted)
+      const access = await checkReader(null, persisted)
       if (!access.ok) return { ok: false, status: access.status, body: access.body }
       // Wellness signals stay behind the medical boundary (§5).
       const maySee = await medical(persisted.auth0_id, access.callerSub)
@@ -106,7 +115,7 @@ export const resolveJobStatus = async (
     }
   }
 
-  const access = checkAccess(request, serverJob)
+  const access = await checkReader(serverJob)
   if (!access.ok) return { ok: false, status: access.status, body: access.body }
 
   if (serverJob.cancellation_progress !== undefined) {
