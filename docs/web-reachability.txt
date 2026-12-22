@@ -9,7 +9,7 @@ touched by nothing at all         63
   static import edge              75.2% of files
   any loader at all (edge+sweep)  76.3% of files
 
-lines in source                  39614
+lines in source                  39602
 lines in untouched files         4633  (11.7%)
 
 touched by nothing, by top-level directory

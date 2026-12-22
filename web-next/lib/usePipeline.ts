@@ -152,8 +152,6 @@ export interface PipelineServices {
   onCompleted?: () => void
 }
 
-const BASE = process.env.NEXT_PUBLIC_API_URL
-
 export function usePipeline(
   auth0Id: string | null = null,
   initialJobId: string | null = null,
@@ -190,16 +188,6 @@ export function usePipeline(
     if (lastNotifyKeyRef.current === key) return
     lastNotifyKeyRef.current = key
     notifyRef.current?.error?.(code, message)
-  }, [])
-
-  // ── Keep-alive ping ────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!BASE) return
-    const ping = () =>
-      fetch(`${BASE}/health`, { signal: AbortSignal.timeout(5000) }).catch(() => {})
-    ping()
-    const t = setInterval(ping, 8 * 60 * 1000)
-    return () => clearInterval(t)
   }, [])
 
   // ── Polling ────────────────────────────────────────────────────────────
