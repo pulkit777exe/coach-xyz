@@ -167,6 +167,16 @@ export async function markAllRead(): Promise<void> {
  *
  * Returns an unsubscribe function that also aborts the stream.
  */
+/**
+ * How long a tab can sit without user input before the stream is dropped. The
+ * subscription reconnects (and reconciles via a snapshot) on the next input, so
+ * an abandoned-but-open tab cannot keep waking a sleeping backend.
+ */
+const ACTIVITY_IDLE_MS = 10 * 60 * 1000
+/** No chunk (heartbeat included) for this long means the stream is dead. */
+const STREAM_IDLE_MS = 90_000
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'mousemove', 'scroll', 'touchstart'] as const
+
 export function subscribeNotifications(
   onEvent: (n: AppNotification) => void,
   signal: AbortSignal,
@@ -176,11 +186,13 @@ export function subscribeNotifications(
   let attemptController: AbortController | null = null
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let connectionTimer: ReturnType<typeof setTimeout> | null = null
-  let idleTimer: ReturnType<typeof setTimeout> | null = null
+  let activityTimer: ReturnType<typeof setTimeout> | null = null
   let reconnectAttempt = 0
   let isConnecting = false
   let isStreaming = false
   let timedOut = false
+  // Paused = hidden tab or no user activity: no connection and no reconnects.
+  let paused = false
   const maxReconnectAttempts = 6
   const reconnectDelays = [10_000, 20_000, 40_000, 60_000]
 
@@ -190,20 +202,40 @@ export function subscribeNotifications(
   }
   const clearConnectionTimers = () => {
     if (connectionTimer) clearTimeout(connectionTimer)
-    if (idleTimer) clearTimeout(idleTimer)
     connectionTimer = null
-    idleTimer = null
   }
-  const armIdleTimer = (attempt: AbortController) => {
-    if (idleTimer) clearTimeout(idleTimer)
-    idleTimer = setTimeout(() => {
-      timedOut = true
-      attempt.abort()
-    }, 90_000)
+  const clearActivityTimer = () => {
+    if (activityTimer) clearTimeout(activityTimer)
+    activityTimer = null
+  }
+  const armActivityTimer = () => {
+    clearActivityTimer()
+    activityTimer = setTimeout(() => pause(), ACTIVITY_IDLE_MS)
+  }
+  /** Drop the stream and stop reconnecting until the tab is visible and active. */
+  function pause() {
+    paused = true
+    clearReconnect()
+    clearConnectionTimers()
+    clearActivityTimer()
+    attemptController?.abort()
+  }
+  /** User is back (visible tab + input): reconnect immediately and reconcile. */
+  function resume() {
+    if (outerSignal.aborted || document.visibilityState === 'hidden') return
+    paused = false
+    reconnectAttempt = 0
+    clearReconnect()
+    armActivityTimer()
+    void connect()
+  }
+  const onActivity = () => {
+    if (paused) resume()
+    else armActivityTimer()
   }
 
   const scheduleReconnect = () => {
-    if (outerSignal.aborted || reconnectAttempt >= maxReconnectAttempts) return
+    if (paused || outerSignal.aborted || reconnectAttempt >= maxReconnectAttempts) return
     const delay = reconnectDelays[Math.min(reconnectAttempt, reconnectDelays.length - 1)]
     reconnectAttempt += 1
     reconnectTimer = setTimeout(() => {
@@ -213,7 +245,7 @@ export function subscribeNotifications(
   }
 
   async function connect() {
-    if (outerSignal.aborted || isConnecting || isStreaming) return
+    if (paused || outerSignal.aborted || isConnecting || isStreaming) return
     const attempt = new AbortController()
     attemptController = attempt
     const forwardAbort = () => attempt.abort()
@@ -238,11 +270,16 @@ export function subscribeNotifications(
       // Reconcile only after the response body is established, so a snapshot
       // cannot race ahead of the new stream subscription.
       onReconnect?.()
-      armIdleTimer(attempt)
 
-      for await (const event of parseEventStream<NotificationStreamEvent>(res)) {
-        if (timedOut) break
-        armIdleTimer(attempt)
+      // The signal matters after the response is established too: pausing
+      // (hidden/idle tab) aborts the attempt, and a pending reader.read()
+      // must reject instead of holding the stream open until the next chunk.
+      // idleMs resets on every chunk, so the server heartbeat keeps a live
+      // stream open while a silent one still times out.
+      for await (const event of parseEventStream<NotificationStreamEvent>(res, {
+        signal: attempt.signal,
+        idleMs: STREAM_IDLE_MS,
+      })) {
         // Skip connected handshake and transport heartbeat.
         if ('type' in event && event.type === 'heartbeat') continue
         if (!('id' in event)) continue
@@ -261,27 +298,44 @@ export function subscribeNotifications(
       isConnecting = false
       isStreaming = false
     }
-    if (!outerSignal.aborted && (!attempt.signal.aborted || timedOut)) scheduleReconnect()
+    if (!paused && !outerSignal.aborted && (!attempt.signal.aborted || timedOut)) {
+      scheduleReconnect()
+    }
   }
 
   const onOnline = () => {
-    if (outerSignal.aborted || isConnecting || isStreaming) return
+    if (paused || outerSignal.aborted || isConnecting || isStreaming) return
     reconnectAttempt = 0
     clearReconnect()
     void connect()
   }
   const onVisibilityChange = () => {
-    if (document.visibilityState === 'visible') onOnline()
+    if (document.visibilityState === 'hidden') pause()
+    else resume()
   }
   window.addEventListener('online', onOnline)
   document.addEventListener('visibilitychange', onVisibilityChange)
-  void connect()
+  for (const event of ACTIVITY_EVENTS) {
+    window.addEventListener(event, onActivity, { passive: true })
+  }
+
+  // A hidden tab starts paused: no stream, no reconnect churn.
+  if (document.visibilityState === 'hidden') {
+    paused = true
+  } else {
+    armActivityTimer()
+    void connect()
+  }
 
   return () => {
     clearReconnect()
     clearConnectionTimers()
+    clearActivityTimer()
     attemptController?.abort()
     window.removeEventListener('online', onOnline)
     document.removeEventListener('visibilitychange', onVisibilityChange)
+    for (const event of ACTIVITY_EVENTS) {
+      window.removeEventListener(event, onActivity)
+    }
   }
 }
