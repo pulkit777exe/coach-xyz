@@ -15,12 +15,15 @@ creating a tenant or rotating credentials.
 - [ ] Application type: Regular Web Application.
 - [ ] Allowed Callback URLs (one per environment, comma-separated):
   - local: `http://localhost:3000/auth/callback`
+  - staging: `https://coachxyz-staging.vercel.app/auth/callback`
   - prod: `<APP_BASE_URL>/auth/callback`
 - [ ] Allowed Logout URLs:
   - local: `http://localhost:3000`
+  - staging: `https://coachxyz-staging.vercel.app`
   - prod: `<APP_BASE_URL>`
 - [ ] Allowed Web Origins:
   - local: `http://localhost:3000`
+  - staging: `https://coachxyz-staging.vercel.app`
   - prod: `<APP_BASE_URL>`
 - [ ] Refresh Token Rotation enabled (the SDK keeps the session alive).
 - [ ] Client Secret stored — never committed (see §4).
@@ -37,7 +40,7 @@ creating a tenant or rotating credentials.
 
 ## 4. Environment variables
 
-Web (`web-next/.env`, see `web-next/.env.example`):
+Web (`web-next/.env.local` locally, deployment env on Vercel; see `web-next/.env.example`):
 
 - [ ] `AUTH0_DOMAIN` — tenant domain, no scheme (e.g. `xyz.us.auth0.com`).
 - [ ] `AUTH0_CLIENT_ID` / `AUTH0_CLIENT_SECRET` — from §2.

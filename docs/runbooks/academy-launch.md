@@ -43,7 +43,7 @@ its own evidence and camera-motion gates.
 | Engine restart | Restart the engine after a completed analysis and during a queued analysis. Confirm session and result recovery, then trigger expiry and check that historical summaries remain available without video. |
 | Consent and measurement | Record clip provenance and permission. Compare the selected athlete, event timing, measured coverage and unknown outcomes with independent labels on representative footage. |
 
-The engine uses `DATA_DIR` for SQLite metadata, local media and work files. The production Compose definition mounts `engine_data` at `/app/data`. For Render, the blueprint proposes a 20 GB disk at that path. Verify capacity, container write permissions and artifact recovery after a staging redeploy before syncing it to production. Record the configured `SESSION_TTL_S`, `RESULT_TTL_S` and `RETENTION_DAYS` separately. Cache maintenance runs every ten minutes and evicts analysis intermediates older than `CACHE_TTL_S` (seven days) or beyond `CACHE_MAX_MB` (1,024 MiB). Check disk usage separately for uploads, work files and rendered outputs. A source clip stays available while its scan session or an engine analysis references it. The engine deletes retired uploads after their last reference ends.
+The engine uses `DATA_DIR` for SQLite metadata, local media and work files. The production Compose definition mounts `engine_data` at `/app/data`, and the production Render blueprint (`render.yaml`) attaches a 20 GB disk there. The staging blueprint (`render.staging.yaml`) intentionally uses a free instance with no disk, so staging artifacts are ephemeral; restart/redeploy recovery can only be verified after upgrading the staging engine to a paid instance with a persistent disk mounted at `/app/data`. Verify capacity, container write permissions and artifact recovery after a staging redeploy before syncing it to production. Record the configured `SESSION_TTL_S`, `RESULT_TTL_S` and `RETENTION_DAYS` separately. Cache maintenance runs every ten minutes and evicts analysis intermediates older than `CACHE_TTL_S` (seven days) or beyond `CACHE_MAX_MB` (1,024 MiB). Check disk usage separately for uploads, work files and rendered outputs. A source clip stays available while its scan session or an engine analysis references it. The engine deletes retired uploads after their last reference ends.
 
 ## First academy measurement pilot — stationary-ball instep kick
 
@@ -160,7 +160,8 @@ quality and approved inbox delivery remain release gates.
 The first staging CI run passed engine and academy Postgres jobs. The server/web dependency
 checks detected advisory versions of semver and Vite. The staging lockfiles now pin semver
 7.8.6 (6.3.2 for existing 6.x web consumers) and Vite 8.3.7. Local Bun and npm audits both
-reported zero vulnerabilities after regeneration. Hosted CI is rerunning the full suite.
+reported zero vulnerabilities after regeneration. CI on `codex/staging` is now green
+(engine, server, academy Postgres and web build).
 
 ## Staging follow-up — 21 December 2026
 
@@ -168,3 +169,29 @@ reported zero vulnerabilities after regeneration. Hosted CI is rerunning the ful
 - The responsive sidebar, brand, theme switch, role-gated navigation and player section links were inspected in a local browser using synthetic personas. This confirms rendering and navigation presentation; the browser fixture does not exercise hosted sign-in.
 - The expanded academy Postgres integration exercises owner, head coach, junior coach, and linked and foreign player identities, including coach-reviewed findings, assignments, follow-up clip access, and role and team boundaries. Run it on a fresh test database with the private media fixture URL; reused databases contain migration markers and durable queue rows that can invalidate fresh-schema assertions.
 - Fresh database verification completed with **12 passing tests, 138 assertions, zero failures** on the isolated Neon project. The expanded role HTTP journey passed alongside report migration, attendance transactions, job queue and cancellation, artifact cleanup, private range downloads and quota counters. Media fixture URL: local loopback on port 18001. Hosted browser verification is still pending.
+
+## Staging follow-up — 22 December 2026
+
+Local browser verification with the current four-role model now passes against a fresh local
+Postgres: six synthetic personas (owner, head coach, junior coach on Team A, junior coach on
+Team B, two linked players) authenticate with their expected roles; each sees exactly its
+scoped roster; cross-team student detail is 404, permission floors are 403/200 as pinned;
+114 owner/coach/player/public routes were walked at desktop and mobile widths with no layout
+overflow, no dark-mode mismatches, and working sidebar/drawer keyboard interactions. This
+supersedes the earlier presentation-only inspection, but still uses synthetic local sessions,
+not hosted Auth0 sign-in.
+
+Staging configuration still required (external dashboards, not repo code):
+
+| Surface | Required values / action |
+| --- | --- |
+| Render Blueprint | Branch `codex/staging`, custom Blueprint path `render.staging.yaml` (root `render.yaml` is production). Create both free services, or upgrade the engine to a paid instance with a persistent disk at `/app/data` before restart-recovery checks. |
+| Render engine | `SERVICE_TOKEN` (same value everywhere); optional `GEMINI_API_KEY`, `SENTRY_DSN`. |
+| Render server | `SERVICE_TOKEN`, `ENGINE_URL` (public HTTPS engine URL), `DATABASE_URL` (Neon staging), and after verification `RESEND_API_KEY`, `RESEND_FROM_DOMAIN` (full sender address or bare verified domain), `RESEND_FROM_NAME`. |
+| Vercel | `NEXT_PUBLIC_API_URL` (Render server HTTPS origin, no trailing slash, set **before** build), `SERVICE_TOKEN`, `APP_BASE_URL=https://coachxyz-staging.vercel.app`, `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_SECRET`; redeploy after changes. |
+| Auth0 | Separate staging application; callback `https://coachxyz-staging.vercel.app/auth/callback`, logout and web origin `https://coachxyz-staging.vercel.app`; staging connection and synthetic owner/coach/player users. |
+| Resend | Verify the staging sending domain (SPF/DKIM), create a staging API key, send only to approved test inboxes. |
+
+After services exist, verify `https://<server>/health/deep` (with `x-service-token`) reports
+database, engine and queue OK, and record the exact deployed revisions for web, server and
+engine.

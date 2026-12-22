@@ -24,6 +24,10 @@ services:
         value: https://coachxyz-staging.vercel.app
       - key: SERVICE_TOKEN
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
   - type: web
     name: coachxyz-staging-server
     runtime: docker
@@ -51,3 +55,13 @@ services:
         value: production
       - key: WORKER_CONCURRENCY
         value: "1"
+      # Enable after the staging domain is verified in Resend. RESEND_FROM_DOMAIN
+      # takes a full sender address (or a bare verified domain → noreply@domain).
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_DOMAIN
+        sync: false
+      - key: RESEND_FROM_NAME
+        value: CoachXYZ
+      - key: SENTRY_DSN
+        sync: false

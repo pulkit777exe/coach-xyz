@@ -65,7 +65,8 @@ cp .env.example .env           # set ENGINE_URL, DATABASE_URL, SERVICE_TOKEN, SE
 bun run dev                    # or bun run start
 ```
 
-Required env: `ENGINE_URL` (`http://localhost:8001` by default). `DATABASE_URL` is optional —
+Required env: `ENGINE_URL` is required — the server exits at boot if it is unset (local
+default in `.env.example` is `http://localhost:8001`). `DATABASE_URL` is optional —
 history, the durable analysis queue, share tokens, org data and rate-limit-backed features
 degrade gracefully when absent. Rate limits default to scan 10/min, analysis 5/hr, chat 30/hr,
 download 60/hr, scan-progress 30/min, clips 60/hr, email 20/day per org, AI reports 10/hr per
@@ -136,8 +137,9 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `ORG_DAILY_ANALYSIS_LIMIT` | server | `50` (per org per UTC day) | no |
 | `DATABASE_URL` | server | — | recommended (durable queue/history/org data; graceful degradation) |
 | `MAX_NON_UPLOAD_BODY_BYTES` | server | `2097152` | no |
-| `RESEND_API_KEY` (+ `RESEND_FROM_DOMAIN/NAME`) | server | — | no (email routes return 501 `EMAIL_NOT_CONFIGURED` when unset) |
-| `SENTRY_DSN` | engine + server + web | — | no |
+| `RESEND_API_KEY` (+ `RESEND_FROM_DOMAIN/NAME`) | server | — | no (email routes return 501 `EMAIL_NOT_CONFIGURED` when unset). `RESEND_FROM_DOMAIN` is a full sender address on a verified domain (bare verified domains map to `noreply@<domain>`; empty uses `onboarding@resend.dev`). |
+| `SENTRY_DSN` | engine + server | — | no |
+| `NEXT_PUBLIC_SENTRY_DSN` | web-next | — | no (web client errors; build-time `SENTRY_AUTH_TOKEN` uploads source maps) |
 | `NEXT_PUBLIC_API_URL` | web-next | `http://localhost:8000` | yes |
 | `SERVICE_PROXY_MAX_BODY_BYTES` | web-next | `2097152` | no |
 | Auth0 vars (`AUTH0_*`, `APP_BASE_URL`) | web-next | — | yes (for auth) |

@@ -72,7 +72,27 @@ bun test
 
 **Prereqs/notes:**
 - Unit tests expect the configured test environment; live-Neon/integration coverage may require reachable `DATABASE_URL` and related env. Failures from DB connectivity are environmental unless reproduced against the intended database.
-- HTTP smoke (`bun run smoke` from `server/`, or `npm run smoke` from root) is **not** part of the default CI job above; it requires `.env`, a running server, and DB/service access.
+- HTTP smoke (`bun run smoke` from `server/`, or `npm run smoke` from root) is **not** part of the `server` unit job above; it runs in the `postgres` job with a live database and service token, and locally it requires `.env`, a running server, and DB/service access.
+
+## postgres (CI job `postgres`)
+
+**CI:** Ubuntu with a `postgres:17` service container, Bun, then three real-boundary checks on a fresh database: `bun test tests/academyPostgres.test.ts` (`RUN_ACADEMY_DB_TESTS=1`), the authenticated org HTTP smoke (`bun run smoke` with `SERVICE_TOKEN`), and the synthetic server+engine media smoke (`python -m tests.academy_media_smoke`, with a fake Gemini key and ffmpeg installed).
+
+**Local parity:**
+
+```bash
+# Fresh Postgres 17 (podman example; any local Postgres works)
+podman run -d --name coachxyz-pg17 -e POSTGRES_USER=coachxyz \
+  -e POSTGRES_PASSWORD=coachxyz_test -e POSTGRES_DB=coachxyz_test -p 55432:5432 postgres:17
+# From server/
+DATABASE_URL=postgres://coachxyz:coachxyz_test@127.0.0.1:55432/coachxyz_test \
+  RUN_ACADEMY_DB_TESTS=1 ENGINE_URL=http://127.0.0.1:18001 \
+  bun test tests/academyPostgres.test.ts
+```
+
+**Prereqs/notes:**
+- Use a **fresh** database per run: reused databases carry migration markers and durable queue rows that invalidate fresh-schema assertions.
+- Media smoke needs ffmpeg/ffprobe on `PATH`, `DATA_DIR` on a writable temp dir, and the engine test server on the port the check expects (see `engine/tests/academy_media_smoke.py`).
 
 ## engine (CI job `engine`)
 
