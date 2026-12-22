@@ -177,7 +177,7 @@ if (!SESSIONS_ONLY) {
       check(`team ${letter} exists`, true)
       continue
     }
-    const r = await call('POST', `/api/org/${orgId}/teams`, { name, sport: 'soccer' }, owner.sub)
+    const r = await call('POST', `/api/org/${orgId}/teams`, { name, sport: 'football' }, owner.sub)
     teamIds[letter] = r.json?.team?.id
     check(`team ${letter} created`, r.status === 201, r.json)
   }
@@ -193,7 +193,7 @@ if (!SESSIONS_ONLY) {
     const r = await call(
       'POST',
       `/api/org/${orgId}/students`,
-      { full_name: s.name, team_id: teamIds[s.team], email: s.email, sport: 'soccer' },
+      { full_name: s.name, team_id: teamIds[s.team], email: s.email, sport: 'football' },
       owner.sub,
     )
     check(`${s.name} created on team ${s.team}`, r.status === 201, r.json)

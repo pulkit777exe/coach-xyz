@@ -15,9 +15,7 @@ export default async function MatchCenterPage() {
     orgTeams(auth0Id).catch(() => null),
   ])
   const footballTeams =
-    teamResult?.teams.filter((team) =>
-      ['football', 'soccer'].includes(team.sport?.trim().toLowerCase() ?? ''),
-    ) ?? []
+    teamResult?.teams.filter((team) => team.sport?.trim().toLowerCase() === 'football') ?? []
   const teamIds = new Set(footballTeams.map((team) => team.id))
   return (
     <div className="mx-auto max-w-[1200px] px-6 py-6 lg:px-8">

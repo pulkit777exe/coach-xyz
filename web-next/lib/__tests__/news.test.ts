@@ -258,7 +258,7 @@ describe('coach news ranking', () => {
       { ...example, sport: 'tennis' as const, title: 'Tennis news' },
     ]
     expect(
-      prioritizeCoachNews(articles, ['Soccer'], [{ sport: 'soccer', opponent: 'Arsenal' }]),
+      prioritizeCoachNews(articles, ['Football'], [{ sport: 'football', opponent: 'Arsenal' }]),
     ).toEqual([articles[2], articles[1], articles[0], articles[3]])
   })
 })

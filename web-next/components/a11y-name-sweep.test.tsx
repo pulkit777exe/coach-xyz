@@ -1472,7 +1472,7 @@ add(
         open: true,
         onOpenChange: noop,
         student: null,
-        sports: ['basketball', 'soccer'],
+        sports: ['basketball', 'football'],
         teams: [],
         onCreated: noop,
         onUpdated: noop,

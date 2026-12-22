@@ -1,8 +1,8 @@
 # Public Sports Data, Heatmaps, News, and Post-Game Analysis
 
-**Status:** news restriction implemented; frame-space heatmap Phase 1 implemented (dirty worktree, release-gated); stats-provider choice pending budget/quality review; post-game linkage not implemented  
-**Date:** 2026-12-03 (revised after quality review)  
-**Scope:** latest match news, public player/match data, heatmaps, and post-game analysis for CoachXYZ  
+**Status:** news restriction implemented; frame-space heatmap Phase 1 implemented (dirty worktree, release-gated); stats-provider choice pending budget/quality review; post-game linkage not implemented
+**Date:** 2026-12-03 (revised after quality review)
+**Scope:** latest match news, public player/match data, heatmaps, and post-game analysis for CoachXYZ
 **Related:** `docs/DECISION_RECORD_2026-12-02.md`, `docs/V2_COACH.md`, `docs/RESEARCH_ALIGNMENT.md`, `docs/runbooks/release-gate-v2.md`
 
 > This document is a product/engineering assessment, not legal advice. Provider terms,
@@ -137,7 +137,7 @@ official league data, independently collected data, commercial aggregators, and 
 | **Official** | **Sportradar** | Official NBA, MLB, and NHL data provider; Cricket v2 is official for ICC, ECB and CPL; venue statisticians plus in-house QA; 80+ sports, 500+ leagues; 24/7 support; player tracking and shot zones | All six CoachXYZ sports incl. cricket | B2B enterprise quote; 30-day trial; display/caching rights must be contracted | Cost and sales cycle; confirm cricket competition depth and coaching-SaaS display rights |
 | **Official** | **Genius Sports** | Exclusive official NFL and NCAA data; official Premier League and 400+ leagues; venue collection, not scraped; low-latency Next Gen Stats | NFL, NCAA, Premier League, 400+ leagues; not a six-sport generalist | Enterprise/betting-oriented quote | Built for betting/trading; overkill and likely too expensive for post-game context |
 | **Official / own collection** | **Stats Perform (Opta)** | 3,900 competitions, 20+ sports, 7.2 PB proprietary data, 30 years, expert analysts + computer vision; 100+ global partnerships | Football, cricket, basketball, tennis and more | Enterprise quote | Cost; consumer-facing API access may be limited; confirm rights for CoachXYZ use |
-| **Commercial** | **SportsDataIO** | 13 league APIs + 40-sport Global API; 10+ years historical; SLAs and 24/7 support; used by FanDuel, Fanatics, Microsoft; not the official league feed | NFL, NBA, MLB, NHL, soccer, tennis, golf, MMA, NASCAR; **no cricket** | Quote-based; public review median ~$16.5k/yr; news/images add-on | Cost; licence must explicitly cover display, caching, and derived analytics; confirm cricket gap |
+| **Commercial** | **SportsDataIO** | 13 league APIs + 40-sport Global API; 10+ years historical; SLAs and 24/7 support; used by FanDuel, Fanatics, Microsoft; not the official league feed | NFL, NBA, MLB, NHL, football, tennis, golf, MMA, NASCAR; **no cricket** | Quote-based; public review median ~$16.5k/yr; news/images add-on | Cost; licence must explicitly cover display, caching, and derived analytics; confirm cricket gap |
 | **Commercial** | **Sportmonks** | Own scout network plus specialist partners; human reconciliation; 99.99% uptime; 2,000 calls/hour; 10 years; not official | Football 2,200+ leagues; cricket 140+ leagues; F1 | €29/€75/€125+ per month, no contract; 14-day trial | Not official; images/logos need separate rights; football/cricket only |
 | **Aggregator** | **BALLDONTLIE** | Aggregates third-party sources; NBA 1946–present; real-time box scores; **explicitly not official** and accuracy is “best effort,” not guaranteed | 42 APIs / 20+ leagues incl. NBA, MLB, NHL, NFL, EPL, ATP/WTA; **no cricket** | Free–$299.99/mo; commercial use allowed; no attribution required | Accuracy, completeness, and corrections are not guaranteed; third-party rights not cleared; unsuitable as the authoritative source |
 | **Open data** | **Cricsheet** | 23,193 matches of ball-by-ball data; automated score/balls-faced validation; ODC-By 1.0 (JSON/YAML/CSV) or CC BY 4.0 (XML); commercial use with attribution | Tests, ODIs, T20Is, IPL/BBL/PSL and more; Afghanistan matches withheld | Free | Historical/post-match only; not the official record; no live feed; no shot directions or pitch maps |
@@ -151,7 +151,7 @@ official league data, independently collected data, commercial aggregators, and 
   broad football/tennis coverage. Genius Sports is stronger for NFL/NCAA/Premier League
   but is betting-oriented and not a six-sport generalist. Both are enterprise contracts.
 - **Best quality/commercial balance for CoachXYZ:** **SportsDataIO** for basketball,
-  baseball, hockey, football/soccer and tennis, plus **Sportmonks Cricket** (live) or
+  baseball, hockey, football and tennis, plus **Sportmonks Cricket** (live) or
   **Cricsheet** (free historical) for cricket. SportsDataIO is not the official league
   feed, but it has SLA-backed operations, long history, and a commercial licence that can
   cover display/caching/derived analytics. This avoids a five-figure enterprise contract
@@ -487,7 +487,7 @@ won/lost”) is easy to verify.
 ### Phase 2 — cricket + football + other sports
 
 - [ ] Cricsheet importer for cricket scorecards (ODC-By attribution).
-- [ ] Chosen-provider adapters for baseball, hockey, football/soccer, tennis.
+- [ ] Chosen-provider adapters for baseball, hockey, football, tennis.
 - [ ] Sport comparison / form trends from external snapshots (clearly labelled).
 - [ ] Post-game report section and AI grounding with source isolation.
 

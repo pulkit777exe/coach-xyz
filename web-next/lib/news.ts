@@ -99,11 +99,11 @@ export const NEWS_SOURCES: NewsFeed[] = [
     canShowImages: false,
   },
   {
-    id: 'espn-soccer',
+    id: 'espn-football',
     name: 'ESPN',
     sport: 'football',
-    url: 'https://www.espn.com/espn/rss/soccer/news',
-    homepage: 'https://www.espn.com/soccer/',
+    url: 'https://www.espn.com/espn/rss/football/news',
+    homepage: 'https://www.espn.com/football/',
     licenseStatus: 'approved',
     licenseUrl: 'https://www.espn.com/espn/news/story/_/page/rssinfo',
     licenseNote:
@@ -646,18 +646,12 @@ export function prioritizeCoachNews(
       .toLowerCase()
       .trim()
       .replace(/[^a-z0-9]+/g, ' ')
-  const sports = new Set(
-    teamSports.map((sport) => (normalize(sport) === 'soccer' ? 'football' : normalize(sport))),
-  )
+  const sports = new Set(teamSports.map(normalize))
   const score = (article: NewsArticle) => {
     const headline = ` ${normalize(article.title)} `
     const fixtureMatch = nextOpponents.some(({ sport, opponent }) => {
       const name = normalize(opponent).trim()
-      return (
-        name.length >= 3 &&
-        (sport === article.sport || (sport === 'soccer' && article.sport === 'football')) &&
-        headline.includes(` ${name} `)
-      )
+      return name.length >= 3 && sport === article.sport && headline.includes(` ${name} `)
     })
     return Number(sports.has(article.sport)) + (fixtureMatch ? 2 : 0)
   }
