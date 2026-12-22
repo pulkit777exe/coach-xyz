@@ -49,7 +49,7 @@ export function AnalyzeUploadCard({ onFileSelected }: AnalyzeUploadCardProps) {
     <div className="mx-auto flex min-h-[min(640px,78dvh)] w-full max-w-[720px] flex-col justify-center px-5 py-12">
       <div className="mb-5 flex items-center gap-3">
         <BrandMark className="size-7 shrink-0" />
-        <div><h2 className="text-[24px] font-medium tracking-tight">Start an analysis</h2><p className="mt-1 text-meta text-muted-foreground">Review one athlete in a training clip.</p></div>
+        <div><h1 className="text-[24px] font-medium tracking-tight">Start an analysis</h1><p className="mt-1 text-meta text-muted-foreground">Review one athlete in a training clip.</p></div>
       </div>
       <div onDragEnter={handleDragOver} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
         className={`rounded-xl border p-4 transition-colors ${dragActive ? 'border-primary bg-muted' : 'border-border bg-card'}`}>

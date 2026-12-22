@@ -98,7 +98,7 @@ function AnalysisCompleteView({
       <div className="mx-auto max-w-5xl px-6 py-8">
         <div className="mb-8 flex items-center justify-between gap-4">
           <div>
-            <h2 className="text-lead font-semibold text-foreground">Analysis complete</h2>
+            <h1 className="text-lead font-semibold text-foreground">Analysis complete</h1>
             <p className="text-meta text-muted-foreground">
               Review the annotated video, scores and findings — then chat with the AI coach.
             </p>

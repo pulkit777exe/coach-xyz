@@ -14,6 +14,7 @@ import { orgSubscription } from '@/lib/org/subscription'
 import type { OrgOverview, Student } from '@/lib/org/types'
 import type { UserRecord } from '@/lib/user'
 import { preferredOrgCookie, resolveOrgContext } from '@/lib/orgContext'
+import { hasPermission } from '@/lib/permissions'
 import type { OrgMemberRole } from '@/lib/members'
 
 export type { SettingsIdentity } from '@/components/org/settings/buildSettingsSections'
@@ -99,16 +100,20 @@ export default function SettingsClient({
             if (!cancelled) setOverviewFailed(true)
           })
 
-        void orgSubscription(ctx.auth0Id)
-          .then((res) => {
-            if (!cancelled) setSubscription(res)
-          })
-          .catch(() => {
-            // 403 for non-owner/admin is the documented degrade-to-no-Plan case
-            // (server/src/routes/org/billing.ts), not a loading problem — a
-            // caller without plan access is not entitled to a failure message.
-            // `subscription` simply stays null and its section is omitted.
-          })
+        // Owner/billing roles only: the subscription route is 403 for everyone
+        // else by design (server/src/routes/org/billing.ts), and firing a
+        // request we know will be denied just paints a console/network error.
+        if (hasPermission(ctx.role, 'org.billing')) {
+          void orgSubscription(ctx.auth0Id)
+            .then((res) => {
+              if (!cancelled) setSubscription(res)
+            })
+            .catch(() => {
+              // A 403 here is the documented degrade-to-no-Plan case, not a
+              // loading problem; `subscription` stays null and its section is
+              // omitted. The catch also covers transient failures.
+            })
+        }
       })()
     }
 
