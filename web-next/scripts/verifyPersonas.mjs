@@ -14,35 +14,105 @@
 
 import { chromium } from 'playwright-core'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
 const SESSION_DIR = path.join(HERE, '..', '.personas')
 const BASE = process.env.APP_BASE_URL ?? 'http://localhost:3000'
-const EXECUTABLE =
-  process.env.CHROMIUM_PATH ??
-  '/home/pulkit/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome'
 
-// Mirrors the ROSTER in seedPersonas.mjs: the club org is keyed by the owner's
-// own sub, which is the org the app creates for them on first login.
+// playwright-core's bundled revision may not match the browsers installed on
+// this machine, and home directories differ. Use an explicit override, else the
+// newest installed Chromium build under the standard Playwright cache.
+const resolveChromium = () => {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH
+  const cache = path.join(os.homedir(), '.cache', 'ms-playwright')
+  const dirs = fs.existsSync(cache)
+    ? fs
+        .readdirSync(cache)
+        .filter((d) => /^chromium-\d+$/.test(d))
+        .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
+    : []
+  for (const dir of dirs) {
+    for (const rel of ['chrome-linux64/chrome', 'chrome-linux/chrome']) {
+      const candidate = path.join(cache, dir, rel)
+      if (fs.existsSync(candidate)) return candidate
+    }
+  }
+  throw new Error(
+    'No Chromium found. Set CHROMIUM_PATH or run: npx playwright-core install chromium',
+  )
+}
+const EXECUTABLE = resolveChromium()
+
+// Mirrors the PERSONAS and STUDENTS in seedPersonas.mjs: the club org is keyed
+// by the owner's own sub, which is the org the app creates for them on first
+// login.
 const CLUB = 'auth0|e2e-owner'
 
-/** Who may see which seeded students. Team staff are narrowed; org staff are not. */
+/**
+ * Who may see which seeded students, which individual student records, and
+ * which role-gated route families. Team-scoped staff are narrowed to their
+ * team's roster; players see no roster and are denied staff routes. Out-of-
+ * scope student detail is 404 by design (no membership oracle); a missing
+ * permission is 403.
+ */
 const EXPECTED = {
-  owner: { role: 'owner', students: ['Player A', 'Player B'] },
-  headcoach: { role: 'head_coach', students: ['Player A'] },
-  coach: { role: 'coach', students: ['Player A'] },
-  assistant: { role: 'assistant_coach', students: ['Player A'] },
-  othercoach: { role: 'coach', students: ['Player B'] },
-  analyst: { role: 'analyst', students: ['Player A', 'Player B'] },
-  medical: { role: 'medical', students: ['Player A', 'Player B'] },
-  player: { role: 'player', students: [] },
+  owner: {
+    role: 'owner',
+    students: ['Player A', 'Player B'],
+    detail: { 'Player A': 200, 'Player B': 200 },
+    invites: 200,
+    audit: 200,
+  },
+  headcoach: {
+    role: 'head_coach',
+    students: ['Player A'],
+    detail: { 'Player A': 200, 'Player B': 404 },
+    invites: 200,
+    audit: 403,
+  },
+  junior: {
+    role: 'junior_coach',
+    students: ['Player A'],
+    detail: { 'Player A': 200, 'Player B': 404 },
+    invites: 403,
+    audit: 403,
+  },
+  othercoach: {
+    role: 'junior_coach',
+    students: ['Player B'],
+    detail: { 'Player A': 404, 'Player B': 200 },
+    invites: 403,
+    audit: 403,
+  },
+  player: {
+    role: 'player',
+    students: [],
+    detail: { 'Player A': 403, 'Player B': 403 },
+    invites: 403,
+    audit: 403,
+  },
+  playerb: {
+    role: 'player',
+    students: [],
+    detail: { 'Player A': 403, 'Player B': 403 },
+    invites: 403,
+    audit: 403,
+  },
 }
 
 if (!fs.existsSync(SESSION_DIR)) {
   console.error('No personas found. Run: node scripts/seedPersonas.mjs')
   process.exit(1)
 }
+
+const FIXTURE_FILE = path.join(SESSION_DIR, 'fixture.json')
+if (!fs.existsSync(FIXTURE_FILE)) {
+  console.error('No fixture metadata found. Re-run: node scripts/seedPersonas.mjs')
+  process.exit(1)
+}
+const FIXTURE = JSON.parse(fs.readFileSync(FIXTURE_FILE, 'utf8'))
 
 // Fail with something actionable rather than a raw ERR_CONNECTION_RESET from the
 // first page.goto. The dev server picks the next free port when 3000 is taken,
@@ -82,21 +152,39 @@ for (const [persona, want] of Object.entries(EXPECTED)) {
   const res = await page.goto(`${BASE}/dashboard/students`, { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(3000)
 
-  const got = await page.evaluate(async (club) => {
-    const orgs = await (await fetch('/api/service/api/me/orgs')).json().catch(() => ({}))
-    const mine = (orgs.orgs ?? []).find((o) => o.org_auth0_id === club) ?? null
-    if (!mine) return { role: null, students: [], pinned: false }
-    const list = await (
-      await fetch(`/api/service/api/org/${club}/students`)
-    )
-      .json()
-      .catch(() => ({}))
-    return {
-      role: mine.role,
-      students: (list.students ?? []).map((s) => s.full_name).sort(),
-      pinned: true,
-    }
-  }, CLUB)
+  const got = await page.evaluate(
+    async ({ club, fixture }) => {
+      const orgs = await (await fetch('/api/service/api/me/orgs')).json().catch(() => ({}))
+      const mine = (orgs.orgs ?? []).find((o) => o.org_auth0_id === club) ?? null
+      if (!mine)
+        return { role: null, students: [], detail: {}, invites: 0, audit: 0, pinned: false }
+      const list = await (
+        await fetch(`/api/service/api/org/${club}/students`)
+      )
+        .json()
+        .catch(() => ({}))
+      // Record-level scope: each seeded student's detail route decides between
+      // visible (200), out-of-team (404, no membership oracle) and no
+      // permission (403).
+      const detail = {}
+      for (const s of fixture.students ?? []) {
+        const r = await fetch(`/api/service/api/org/${club}/students/${s.id}`)
+        detail[s.name] = r.status
+      }
+      // Route floors pinned from the server (orgRoleGuard / org.audit).
+      const invites = (await fetch(`/api/service/api/org/${club}/invites`)).status
+      const audit = (await fetch(`/api/service/api/org/${club}/audit`)).status
+      return {
+        role: mine.role,
+        students: (list.students ?? []).map((s) => s.full_name).sort(),
+        detail,
+        invites,
+        audit,
+        pinned: true,
+      }
+    },
+    { club: CLUB, fixture: FIXTURE },
+  )
 
   // The rendered page must agree with the API, or the UI is showing rows the
   // caller should not have.
@@ -108,7 +196,9 @@ for (const [persona, want] of Object.entries(EXPECTED)) {
   const roleOk = got.role === want.role
   const studentsOk = JSON.stringify(got.students) === JSON.stringify(want.students)
   const renderedOk = rendered === want.students.length
-  const ok = roleOk && studentsOk && renderedOk && res.status() === 200
+  const detailOk = JSON.stringify(got.detail) === JSON.stringify(want.detail)
+  const floorsOk = got.invites === want.invites && got.audit === want.audit
+  const ok = roleOk && studentsOk && renderedOk && detailOk && floorsOk && res.status() === 200
   if (!ok) failures += 1
 
   rows.push({
@@ -117,6 +207,9 @@ for (const [persona, want] of Object.entries(EXPECTED)) {
     role: got.role ?? '(none)',
     students: got.students.join(' + ') || '(none)',
     onPage: rendered,
+    detail: JSON.stringify(got.detail),
+    invites: got.invites,
+    audit: got.audit,
     verdict: ok ? 'ok' : 'FAIL',
   })
   await ctx.close()
@@ -126,7 +219,7 @@ await browser.close()
 console.table(rows)
 console.log(
   failures === 0
-    ? 'PASS: every persona authenticated with its role, saw exactly its scoped students, and the page matched the API.'
+    ? 'PASS: every persona authenticated with its role, saw exactly its scoped students, and hit the expected record and role floors.'
     : `FAIL: ${failures} persona check(s) did not match.`,
 )
 process.exit(failures === 0 ? 0 : 1)

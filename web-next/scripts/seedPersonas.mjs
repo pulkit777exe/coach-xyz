@@ -73,17 +73,23 @@ if (/\.(auth0\.com|com)$/.test(AUTH0_DOMAIN) === false && AUTH0_DOMAIN.includes(
 }
 
 // Two teams on purpose: cross-team isolation is the thing these personas exist to
-// verify, and it is untestable with one team. Org staff (analyst, medical) are
-// deliberately team-less, because the policy makes them org-wide readers.
+// verify, and it is untestable with one team. Each persona is an org member;
+// team-scoped staff are narrowed by their assignment, while owners see the whole
+// academy. Players are linked to the seeded student with the same email by the
+// app on first sync (server/src/lib/users.ts), which is why player syncs run
+// after the roster is created.
 const PERSONAS = [
   { key: 'owner', role: 'owner', team: null, name: 'Persona Owner' },
   { key: 'headcoach', role: 'head_coach', team: 'A', name: 'Persona Head Coach' },
-  { key: 'coach', role: 'coach', team: 'A', name: 'Persona Coach' },
-  { key: 'assistant', role: 'assistant_coach', team: 'A', name: 'Persona Assistant' },
-  { key: 'othercoach', role: 'coach', team: 'B', name: 'Persona Other Coach' },
-  { key: 'analyst', role: 'analyst', team: null, name: 'Persona Analyst' },
-  { key: 'medical', role: 'medical', team: null, name: 'Persona Medical' },
+  { key: 'junior', role: 'junior_coach', team: 'A', name: 'Persona Junior Coach' },
+  { key: 'othercoach', role: 'junior_coach', team: 'B', name: 'Persona Other Coach' },
   { key: 'player', role: 'player', team: null, name: 'Persona Player' },
+  { key: 'playerb', role: 'player', team: null, name: 'Persona Player B' },
+]
+
+const STUDENTS = [
+  { name: 'Player A', team: 'A', email: 'e2e-player@personas.example.com' },
+  { name: 'Player B', team: 'B', email: 'e2e-playerb@personas.example.com' },
 ]
 
 for (const p of PERSONAS) {
@@ -130,7 +136,11 @@ const check = (label, ok, detail) => {
 
 if (!SESSIONS_ONLY) {
   console.log('users')
-  for (const p of PERSONAS) {
+  const playerKeys = new Set(['player', 'playerb'])
+  // Staff accounts exist before the roster so the invite endpoint can resolve
+  // their auth0 ids by email. Players are synced later so the app links them to
+  // their student row on first sign-in.
+  for (const p of PERSONAS.filter((x) => !playerKeys.has(x.key))) {
     // The row that makes the persona invitable by email.
     const r = await call(
       'POST',
@@ -152,18 +162,6 @@ if (!SESSIONS_ONLY) {
   const bootstrap = await call('GET', `/api/org/${owner.sub}/students`, undefined, owner.sub)
   check('owner org bootstrapped', bootstrap.status === 200, bootstrap.json)
 
-  console.log('members')
-  for (const p of PERSONAS.filter((x) => x.role !== 'owner')) {
-    const r = await call(
-      'POST',
-      `/api/org/${orgId}/members`,
-      { email: p.email, role: p.role },
-      owner.sub,
-    )
-    // 201 on a fresh invite; 400 if it already exists, which is fine on a re-run.
-    check(`${p.key} invited as ${p.role}`, r.status === 201 || r.status === 400, r.json)
-  }
-
   console.log('teams')
   const teamIds = {}
   const listed = await call('GET', `/api/org/${orgId}/teams`, undefined, owner.sub)
@@ -180,23 +178,87 @@ if (!SESSIONS_ONLY) {
     check(`team ${letter} created`, r.status === 201, r.json)
   }
 
+  console.log('students')
+  const rosterBefore = await call('GET', `/api/org/${orgId}/students`, undefined, owner.sub)
+  const byName = new Map((rosterBefore.json?.students ?? []).map((s) => [s.full_name, s]))
+  for (const s of STUDENTS) {
+    if (byName.has(s.name)) {
+      check(`${s.name} exists`, true)
+      continue
+    }
+    const r = await call(
+      'POST',
+      `/api/org/${orgId}/students`,
+      { full_name: s.name, team_id: teamIds[s.team], email: s.email, sport: 'soccer' },
+      owner.sub,
+    )
+    check(`${s.name} created on team ${s.team}`, r.status === 201, r.json)
+    if (r.json?.student) byName.set(s.name, r.json.student)
+  }
+
+  console.log('players')
+  for (const p of PERSONAS.filter((x) => playerKeys.has(x.key))) {
+    const r = await call(
+      'POST',
+      '/api/auth/sync',
+      {
+        sub: p.sub,
+        name: p.name,
+        email: p.email,
+        email_verified: true,
+      },
+      p.sub,
+    )
+    check(`${p.key} user row`, r.status === 200, r.json)
+  }
+  const linked = await call('GET', `/api/org/${orgId}/students`, undefined, owner.sub)
+  for (const [name, key] of [
+    ['Player A', 'player'],
+    ['Player B', 'playerb'],
+  ]) {
+    const student = (linked.json?.students ?? []).find((s) => s.full_name === name)
+    check(
+      `${name} linked to ${key}`,
+      student?.account_auth0_id === `auth0|e2e-${key}`,
+      student?.account_auth0_id,
+    )
+  }
+
+  console.log('members')
+  for (const p of PERSONAS.filter((x) => x.role !== 'owner')) {
+    const r = await call(
+      'POST',
+      `/api/org/${orgId}/members`,
+      { email: p.email, role: p.role },
+      owner.sub,
+    )
+    // The invite endpoint upserts, so a re-run is also 201.
+    check(`${p.key} invited as ${p.role}`, r.status === 201, r.json)
+  }
+
   console.log('team membership')
   const roster = await call('GET', `/api/org/${orgId}/members`, undefined, owner.sub)
   const byEmail = new Map(
     (roster.json?.members ?? []).map((m) => [
       String(m.member_email ?? '').toLowerCase(),
-      m.auth0_id ?? m.member_auth0_id,
+      m.member_auth0_id ?? m.auth0_id,
     ]),
   )
   for (const p of PERSONAS.filter((x) => x.team)) {
-    const auth0Id = byEmail.get(p.email.toLowerCase()) ?? p.sub
+    const auth0Id = byEmail.get(p.email.toLowerCase())
+    check(
+      `${p.key} resolves to an org member`,
+      Boolean(auth0Id),
+      byEmail.get(p.email.toLowerCase()),
+    )
+    if (!auth0Id) continue
     const r = await call(
       'POST',
       `/api/org/${orgId}/teams/${teamIds[p.team]}/members`,
       { member_auth0_id: auth0Id, role: 'coach' },
       owner.sub,
     )
-    check(`${p.key} added to team ${p.team}`, r.status === 201 || r.status === 400, r.json)
+    check(`${p.key} added to team ${p.team}`, r.status === 201, r.json)
   }
 
   console.log('verify')
@@ -226,6 +288,27 @@ if (!SESSIONS_ONLY) {
 
   console.log(`\norg: ${orgId}`)
   console.log(`team A: ${teamIds.A ?? '(none)'}   team B: ${teamIds.B ?? '(none)'}`)
+
+  // Machine-readable fixture for verifyPersonas.mjs so it can probe records
+  // outside each persona's visible roster without guessing ids.
+  const fixtureRoster = await call('GET', `/api/org/${orgId}/students`, undefined, owner.sub)
+  fs.mkdirSync(SESSION_DIR, { recursive: true })
+  fs.writeFileSync(
+    path.join(SESSION_DIR, 'fixture.json'),
+    JSON.stringify(
+      {
+        org: orgId,
+        teams: teamIds,
+        students: (fixtureRoster.json?.students ?? []).map((s) => ({
+          id: s.id,
+          name: s.full_name,
+          team_id: s.team_id,
+        })),
+      },
+      null,
+      2,
+    ),
+  )
 }
 
 console.log('sessions')
