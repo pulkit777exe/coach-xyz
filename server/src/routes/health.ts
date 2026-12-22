@@ -8,14 +8,19 @@ import { buildError } from '../lib/errors'
 export const healthRoute = new Elysia({ prefix: '/health' })
   // Shallow — used by Render health check probe
   // Must always return 200 quickly
-  .get('/', () => ({
-    status: 'ok',
-    uptime: process.uptime(),
-    timestamp: new Date().toISOString(),
-  }))
+  .get('/', ({ set }) => {
+    // Liveness is dynamic (uptime/timestamp) and must never be cached.
+    set.headers['Cache-Control'] = 'no-store'
+    return {
+      status: 'ok',
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+    }
+  })
   // Deep — monitoring only. It reveals dependency state and queue depth, so
   // it requires the service secret whenever the identity boundary is enabled.
   .get('/deep', async ({ request, set }) => {
+    set.headers['Cache-Control'] = 'no-store'
     if (!serviceTokenMatches(request.headers.get(SERVICE_HEADERS.token))) {
       set.status = 403
       return buildError('FORBIDDEN', 'Invalid service credentials', false)
