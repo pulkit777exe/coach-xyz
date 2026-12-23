@@ -11,7 +11,7 @@ import { resolveAuth0Id } from './users'
 
 export type PlayerScope = {
   accountAuth0Id: string
-  student: { id: string } | null
+  student: { id: string; team_id?: string | null } | null
   coachAuth0Id: string | null
 }
 
@@ -46,6 +46,16 @@ export const resolvePlayerScope = async (
   }
 }
 
+/**
+ * Schedule scope for a self-scoped player: their own team only, or nothing
+ * when the roster row has no team. Never `all` — a player must not read the
+ * whole academy's schedule.
+ */
+export const playerScheduleScope = (
+  teamId: string | null | undefined,
+): { all: false; teamIds: string[] } | null =>
+  teamId ? { all: false, teamIds: [teamId] } : null
+
 export const withVerified = async (
   request: Request,
   set: { status?: number | string },
@@ -61,7 +71,7 @@ export const withVerified = async (
 
 export type LinkedScope = {
   accountAuth0Id: string
-  student: { id: string }
+  student: { id: string; team_id?: string | null }
   coachAuth0Id: string
 }
 

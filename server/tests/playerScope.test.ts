@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test'
 
-import { resolvePlayerScope, withPlayerScope, withVerified } from '../src/lib/playerScope'
+import { playerScheduleScope, resolvePlayerScope, withPlayerScope, withVerified } from '../src/lib/playerScope'
 
 const verified = (): Request =>
   new Request('http://localhost/api/me/analyses', {
@@ -32,13 +32,13 @@ describe('resolvePlayerScope', () => {
     const scope = await resolvePlayerScope('auth0|player-1', {
       resolveAuth0Id: async () => 'auth0|primary-1',
       getLinkedPlayer: async () => ({
-        student: { id: 'stu-1' } as never,
+        student: { id: 'stu-1', team_id: 'team-1' } as never,
         coachAuth0Id: 'auth0|coach-1',
       }),
     })
     expect(scope).toMatchObject({
       accountAuth0Id: 'auth0|primary-1',
-      student: { id: 'stu-1' },
+      student: { id: 'stu-1', team_id: 'team-1' },
       coachAuth0Id: 'auth0|coach-1',
     })
   })
@@ -50,6 +50,14 @@ describe('resolvePlayerScope', () => {
     })
     expect(scope.student).toBeNull()
     expect(scope.coachAuth0Id).toBeNull()
+  })
+})
+
+describe('playerScheduleScope', () => {
+  test('never falls back to the whole org', () => {
+    expect(playerScheduleScope(null)).toBeNull()
+    expect(playerScheduleScope(undefined)).toBeNull()
+    expect(playerScheduleScope('team-1')).toEqual({ all: false, teamIds: ['team-1'] })
   })
 })
 

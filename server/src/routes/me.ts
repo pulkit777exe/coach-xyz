@@ -6,6 +6,7 @@ import { getUserByAuth0Id, updateUserProfile, resolveAuth0Id } from '../lib/user
 import { admitAnalysis } from '../lib/admission'
 import {
   decidePlayerAnalysis,
+  playerScheduleScope,
   resolvePlayerScope,
   withPlayerScope,
   withVerified,
@@ -120,12 +121,16 @@ export default new Elysia()
       request,
       set,
       { events: [], linked: false },
-      async ({ coachAuth0Id }) => {
+      async ({ student, coachAuth0Id }) => {
         const url = new URL(request.url)
         const from = url.searchParams.get('from') ?? undefined
         const to = url.searchParams.get('to') ?? undefined
 
-        const events = await listSchedule(coachAuth0Id, { from, to })
+        // Players see only their own team's events (never the whole org).
+        // Team-less players get none; org-wide rows with a null team_id are
+        // intentionally not exposed to players.
+        const scope = playerScheduleScope(student.team_id)
+        const events = scope ? await listSchedule(coachAuth0Id, { from, to, scope }) : []
         set.status = 200
         return { events, linked: true }
       },
