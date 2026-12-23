@@ -15,6 +15,7 @@
 import { createHash } from 'node:crypto'
 import { SQL } from 'bun'
 import { logEvent } from './log'
+import { envInt } from './env'
 import { SCHEMA_LEVELS } from './dbSchema'
 
 const databaseUrl = (process.env.DATABASE_URL ?? '').trim()
@@ -188,7 +189,16 @@ export const withHistoryStoreOrThrow = async <T>(fn: (db: SQL) => Promise<T>): P
  * `fn` — use the provided `tx` for every query in the atomic unit.
  */
 export const withTransaction = async <T>(fn: (tx: SQL) => Promise<T>): Promise<T> => {
-  return withHistoryStoreOrThrow((db) => db.begin((tx) => fn(tx as unknown as SQL)))
+  return withHistoryStoreOrThrow((db) =>
+    db.begin(async (tx) => {
+      // Transaction-local statement timeout: one slow query can hold a pool
+      // slot (max 5) forever. Set the role/database default too for the
+      // non-transaction reads; this covers every write path.
+      const timeoutMs = envInt('DB_STATEMENT_TIMEOUT_MS', 30_000, 1_000, 300_000)
+      await tx`select set_config('statement_timeout', ${`${timeoutMs}ms`}, true);`
+      return fn(tx as unknown as SQL)
+    }),
+  )
 }
 
 const migrateShareTokensToHash = async (db: SQL): Promise<void> => {
