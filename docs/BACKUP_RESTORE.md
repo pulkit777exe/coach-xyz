@@ -17,6 +17,17 @@
 3. Spot-check: coach dashboard history, one analysis detail, findings trends.
 4. Record the result (date, backup id, branch, tester) in the ops log.
 
+## Drill log
+
+| Date | Source | Method | Result | Tester |
+|---|---|---|---|---|
+| 2026-12-23 | Local Postgres 17 test database (shipped schema + academy fixtures) | `pg_dump` → new database → `psql` restore → server `ensureInitialized()` + row checks | **Passed**: `schema_version=1`, `analysis_history=7`, `coach_users=8`, `server_jobs=6`; the app booted against the restored copy | Phase 2 audit |
+
+This proves the dump/restore procedure and that the app can boot on a restored
+schema. It does **not** prove the managed Supabase/Neon backup or PITR path:
+that still needs step 1 above against the real project (dashboard access) and a
+recorded result here.
+
 ## Retention
 
 - Analyses + findings + clips + player events + chat prune after `RETENTION_DAYS` (default 365, min
