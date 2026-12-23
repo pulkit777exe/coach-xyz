@@ -6,6 +6,7 @@ import { DEFAULT_MODEL } from '../types'
 import type { CoachAIError } from '../types'
 import { isCoachAIError, isQueueRetryable, wrapEngineError } from './errors'
 import { logEvent } from './log'
+import { envInt } from './env'
 import { getEngineJobStatus, markEngineJobFailed, analyzeVideo } from './engine'
 import { getJob } from './jobs'
 import { persistAnalysisStatus } from './analyses'
@@ -43,9 +44,9 @@ export const RETENTION_SWEEP_INITIAL_DELAY_MS = 60_000
 export const SHUTDOWN_TIMEOUT_MS = 10_000
 
 export const getAnalysisWorkerConcurrency = (): number =>
-  Number(process.env.WORKER_CONCURRENCY) || 1
+  envInt('WORKER_CONCURRENCY', 1, 1, 16)
 export const getReportWorkerConcurrency = (): number =>
-  Number(process.env.REPORT_WORKER_CONCURRENCY) || 1
+  envInt('REPORT_WORKER_CONCURRENCY', 1, 1, 16)
 
 // ── Caller-shaped payloads (preserved verbatim) ──────────────────────────────
 

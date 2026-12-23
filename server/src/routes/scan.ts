@@ -30,12 +30,13 @@ import {
   scanUploadMaxBytes,
 } from '../lib/limits'
 import { capStream } from '../lib/uploadStream'
+import { envInt } from '../lib/env'
 import type { ScanResult } from '../types'
 import { verifyJobAccess as defaultVerifyJobAccess } from '../lib/jobAccess'
 import { getJobBySessionToken as defaultGetJobBySessionToken } from '../lib/jobs'
 
 /** Bound on simultaneous /scan-video uploads (see acquireUploadSlot). */
-export const MAX_CONCURRENT_UPLOADS = parseInt(process.env.SCAN_MAX_CONCURRENT_UPLOADS ?? '2', 10)
+export const MAX_CONCURRENT_UPLOADS = envInt('SCAN_MAX_CONCURRENT_UPLOADS', 2, 1, 16)
 let activeUploads = 0
 
 /**

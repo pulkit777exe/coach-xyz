@@ -30,6 +30,7 @@ import { checkLimit } from '../lib/ratelimit'
 import { acceptInvite } from '../lib/invites'
 import { auditRoute } from '../lib/audit'
 import { logEvent } from '../lib/log'
+import { envInt } from '../lib/env'
 
 export default new Elysia()
   .use(serviceGuard)
@@ -431,7 +432,7 @@ export default new Elysia()
       // The web caches until expiry, so legitimate use mints rarely.
       const { allowed } = await checkLimit({
         key: `rl:attribution-mint:${verified}`,
-        limit: parseInt(process.env.ATTRIBUTION_MINT_RATE_LIMIT ?? '60', 10),
+        limit: envInt('ATTRIBUTION_MINT_RATE_LIMIT', 60, 1, 100000),
         windowSec: 3600,
       })
       if (!allowed) {

@@ -71,14 +71,15 @@ import {
   takePendingCancellations,
 } from './serverJobsStore'
 import { isDbBackingOff } from './historyStore'
+import { envInt } from './env'
 import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
 import type { AiReportPayload, AnalysisPayload } from './workerJobs'
 
 export * from './workerJobs'
 
-const ANALYSIS_POLL_MS = Math.max(200, Number(process.env.ANALYSIS_QUEUE_POLL_MS) || 1000)
-const ANALYSIS_DRAIN_BATCH = Math.max(1, Number(process.env.ANALYSIS_DRAIN_BATCH) || 4)
-const REPORT_DRAIN_BATCH = Math.max(1, Number(process.env.REPORT_DRAIN_BATCH) || 2)
+const ANALYSIS_POLL_MS = envInt('ANALYSIS_QUEUE_POLL_MS', 1000, 200, 60_000)
+const ANALYSIS_DRAIN_BATCH = envInt('ANALYSIS_DRAIN_BATCH', 4, 1, 100)
+const REPORT_DRAIN_BATCH = envInt('REPORT_DRAIN_BATCH', 2, 1, 100)
 const TERMINAL_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 let drainTimer: ReturnType<typeof setInterval> | null = null

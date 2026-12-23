@@ -1,4 +1,5 @@
 import { readRequestMeta } from './requestMeta'
+import { envInt } from './env'
 
 // Rate limiting with a bounded in-memory backend. The app previously used Redis
 // with an in-memory fallback when Redis was down; the fallback is now the
@@ -80,7 +81,10 @@ export const __setLimitBackendForTests = (client: RateLimitBackend | null): void
 }
 
 export async function checkLimit(config: RateLimitConfig): Promise<RateLimitResult> {
-  const { key, limit, windowSec } = config
+  const { key, windowSec } = config
+  // Defence in depth: a caller-supplied NaN/0 limit would make every
+  // comparison below false and silently disable the bucket.
+  const limit = Number.isFinite(config.limit) && config.limit > 0 ? Math.floor(config.limit) : 1
   try {
     const backend = backendOverride ?? inMemoryBackend
     const result = await backend.rateLimitIncrement(key, limit, windowSec)
@@ -95,31 +99,31 @@ export async function checkLimit(config: RateLimitConfig): Promise<RateLimitResu
 }
 
 export async function checkScanLimit(ip: string): Promise<RateLimitResult> {
-  const limit = parseInt(process.env.SCAN_RATE_LIMIT || '10')
+  const limit = envInt('SCAN_RATE_LIMIT', 10, 1, 100000)
   return checkLimit({ key: `rl:scan:${ip}`, limit, windowSec: 60 })
 }
 
 /** Per-IP cap on cheap scan intent creation. Separate from scan limit so
  *  presigned uploads are not double-counted, but intent spam is bounded. */
 export async function checkScanIntentLimit(ip: string): Promise<RateLimitResult> {
-  const limit = parseInt(process.env.SCAN_INTENT_RATE_LIMIT || '30')
+  const limit = envInt('SCAN_INTENT_RATE_LIMIT', 30, 1, 100000)
   return checkLimit({ key: `rl:scanintent:${ip}`, limit, windowSec: 60 })
 }
 
 export async function checkAnalysisLimit(ip: string): Promise<RateLimitResult> {
-  const limit = parseInt(process.env.ANALYSIS_RATE_LIMIT || '5')
+  const limit = envInt('ANALYSIS_RATE_LIMIT', 5, 1, 100000)
   return checkLimit({ key: `rl:analysis:${ip}`, limit, windowSec: 3600 })
 }
 
 /** Per-IP+identity hourly cap on AI chat (paid Gemini calls). */
 export async function checkChatLimit(key: string): Promise<RateLimitResult> {
-  const limit = parseInt(process.env.CHAT_RATE_LIMIT || '30')
+  const limit = envInt('CHAT_RATE_LIMIT', 30, 1, 100000)
   return checkLimit({ key: `rl:chat:${key}`, limit, windowSec: 3600 })
 }
 
 /** Per-IP+identity hourly cap on video downloads. */
 export async function checkDownloadLimit(key: string): Promise<RateLimitResult> {
-  const limit = parseInt(process.env.DOWNLOAD_RATE_LIMIT || '60')
+  const limit = envInt('DOWNLOAD_RATE_LIMIT', 60, 1, 100000)
   return checkLimit({ key: `rl:download:${key}`, limit, windowSec: 3600 })
 }
 
@@ -127,25 +131,25 @@ export async function checkDownloadLimit(key: string): Promise<RateLimitResult> 
  *  unguessable session token (not the IP): one session's progress stream
  *  cannot be used to amplify, and header-rotated clients gain nothing. */
 export async function checkScanProgressLimit(sessionToken: string): Promise<RateLimitResult> {
-  const limit = parseInt(process.env.SCAN_PROGRESS_RATE_LIMIT || '30')
+  const limit = envInt('SCAN_PROGRESS_RATE_LIMIT', 30, 1, 100000)
   return checkLimit({ key: `rl:scanprogress:${sessionToken}`, limit, windowSec: 60 })
 }
 
 /** Per-org daily cap on outbound email (invites + reports + attendance). */
 export async function checkEmailLimit(orgId: string): Promise<RateLimitResult> {
-  const limit = parseInt(process.env.EMAIL_RATE_LIMIT || '20')
+  const limit = envInt('EMAIL_RATE_LIMIT', 20, 1, 100000)
   return checkLimit({ key: `rl:email:${orgId}`, limit, windowSec: 86400 })
 }
 
 /** Per-org hourly cap on AI report generation (paid Gemini calls). */
 export async function checkAiReportLimit(orgId: string): Promise<RateLimitResult> {
-  const limit = parseInt(process.env.AI_REPORT_RATE_LIMIT || '10')
+  const limit = envInt('AI_REPORT_RATE_LIMIT', 10, 1, 100000)
   return checkLimit({ key: `rl:aireport:${orgId}`, limit, windowSec: 3600 })
 }
 
 /** Per-caller hourly cap on clip writes (cheap rows, but unbounded spam). */
 export async function checkClipLimit(key: string): Promise<RateLimitResult> {
-  const limit = parseInt(process.env.CLIP_RATE_LIMIT || '60')
+  const limit = envInt('CLIP_RATE_LIMIT', 60, 1, 100000)
   return checkLimit({ key: `rl:clip:${key}`, limit, windowSec: 3600 })
 }
 
