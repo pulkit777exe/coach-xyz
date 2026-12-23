@@ -119,7 +119,7 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `DATA_DIR` | engine | `./data` | no (persistent disk in production) |
 | `STORAGE_BACKEND` | engine | `local` (`s3` for S3-compatible buckets) | no |
 | `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT_URL` (+ AWS creds) | engine | — | yes (when `STORAGE_BACKEND=s3`) |
-| `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no |
+| `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no (the server caps browser uploads lower: 150 MB signed in, 20 MB guest) |
 | `ENVIRONMENT` | engine | `development` | no (`production` enforces the token + CORS checks) |
 | `SERVICE_TOKEN` | engine + server + web-next | — | yes in production (identity boundary; inert if unset in dev) |
 | `REQUIRE_SERVICE_TOKEN` | server | — | set to `1` in production |
@@ -137,6 +137,7 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `ORG_DAILY_ANALYSIS_LIMIT` | server | `50` (per org per UTC day) | no |
 | `DATABASE_URL` | server | — | recommended (durable queue/history/org data; graceful degradation) |
 | `MAX_NON_UPLOAD_BODY_BYTES` | server | `2097152` | no |
+| `SCAN_UPLOAD_MAX_MB` / `ANON_SCAN_UPLOAD_MAX_MB` | server | `150` / `20` | no (signed-in / anonymous scan upload caps) |
 | `RESEND_API_KEY` (+ `RESEND_FROM_DOMAIN/NAME`) | server | — | no (email routes return 501 `EMAIL_NOT_CONFIGURED` when unset). `RESEND_FROM_DOMAIN` is a full sender address on a verified domain (bare verified domains map to `noreply@<domain>`; empty uses `onboarding@resend.dev`). |
 | `SENTRY_DSN` | engine + server | — | no |
 | `NEXT_PUBLIC_SENTRY_DSN` | web-next | — | no (web client errors; build-time `SENTRY_AUTH_TOKEN` uploads source maps) |
@@ -158,7 +159,7 @@ Open the Command Palette (`Ctrl+Shift+P`) → "Tasks: Run Task" to use them.
 ## Usage
 
 1. Open http://localhost:3000
-2. Upload a video (MP4/MOV/AVI/MKV, ≤500 MB). The system detects players and either auto-analyses
+2. Upload a video (MP4/MOV/AVI/MKV, ≤150 MB signed in / ≤20 MB guest). The system detects players and either auto-analyses
    single-player clips or asks you to pick a player.
 3. Wait for analysis (30–120s), then view results and chat with the AI coach.
 4. Download the annotated video from the results or dashboard detail page.

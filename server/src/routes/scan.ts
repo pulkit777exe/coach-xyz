@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 
 import {
-  scanVideo as defaultScanVideo,
+  scanUploadStream as defaultScanUploadStream,
   getScanProgressStream as defaultGetScanProgressStream,
   requestUploadIntent as defaultRequestUploadIntent,
   scanFromKey as defaultScanFromKey,
@@ -23,7 +23,13 @@ import {
   updateVideoProbe as defaultUpdateVideoProbe,
 } from '../lib/registry'
 import { listMembershipsForUser as defaultListMembershipsForUser } from '../lib/orgMembers'
-import { MAX_FILE_SIZE_BYTES } from '../types'
+import { serviceGuardEnabled } from '../lib/serviceGuard'
+import {
+  MULTIPART_OVERHEAD_BYTES,
+  anonScanUploadMaxBytes,
+  scanUploadMaxBytes,
+} from '../lib/limits'
+import { capStream } from '../lib/uploadStream'
 import type { ScanResult } from '../types'
 import { verifyJobAccess as defaultVerifyJobAccess } from '../lib/jobAccess'
 import { getJobBySessionToken as defaultGetJobBySessionToken } from '../lib/jobs'
@@ -54,7 +60,7 @@ export const __resetUploadSlotsForTests = (): void => {
 }
 
 export type ScanRouteDeps = {
-  scanVideo?: typeof defaultScanVideo
+  scanUploadStream?: typeof defaultScanUploadStream
   getScanProgressStream?: typeof defaultGetScanProgressStream
   requestUploadIntent?: typeof defaultRequestUploadIntent
   scanFromKey?: typeof defaultScanFromKey
@@ -73,7 +79,7 @@ export type ScanRouteDeps = {
 }
 
 export const scanRoute = (deps: ScanRouteDeps = {}) => {
-  const scanVideo = deps.scanVideo ?? defaultScanVideo
+  const scanUploadStream = deps.scanUploadStream ?? defaultScanUploadStream
   const getScanProgressStream = deps.getScanProgressStream ?? defaultGetScanProgressStream
   const requestUploadIntent = deps.requestUploadIntent ?? defaultRequestUploadIntent
   const scanFromKey = deps.scanFromKey ?? defaultScanFromKey
@@ -90,6 +96,15 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
   const verifyJobAccess = deps.verifyJobAccess ?? defaultVerifyJobAccess
   const getJobBySessionToken = deps.getJobBySessionToken ?? defaultGetJobBySessionToken
 
+  /**
+   * Per-caller upload cap. Anonymous callers get the tight cap; attributed
+   * callers (or local dev without the identity boundary) get the full one.
+   */
+  const uploadCapFor = (request: Request): number => {
+    const caller = verifyAttributionToken(request.headers.get('x-attribution'))
+    return caller || !serviceGuardEnabled() ? scanUploadMaxBytes() : anonScanUploadMaxBytes()
+  }
+
   /** Best-effort org attribution for uploads (primary membership, else the sub). */
   const resolveUploadOrg = async (request: Request): Promise<string | null> => {
     const owner = verifyAttributionToken(request.headers.get('x-attribution'))
@@ -105,6 +120,7 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
     request: Request,
     result: ScanResult,
     file: { name: string; type: string; size: number },
+    probeKey: string = result.video_key,
   ) => {
     const auth0Id = verifyAttributionToken(request.headers.get('x-attribution'))
     await persistVideoConversation({
@@ -118,7 +134,7 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
       scanResponse: result as Record<string, unknown>,
       auth0Id,
     })
-    await updateVideoProbe(result.video_key, {
+    await updateVideoProbe(probeKey, {
       status: 'ready',
       duration_s: result.media?.duration ?? null,
       width: result.media?.width ?? null,
@@ -129,108 +145,107 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
 
   return (
     new Elysia()
-      .post('/api/scan-video', async ({ request, set, body: rawBody }) => {
-        // ── Rate Limiting ──────────────────────────────────────────────────────
-        // Key by verified sub when the caller sent a signed attribution token —
-        // unlike X-Forwarded-For, the sub cannot be spoofed, so logged-in callers
-        // get a per-account bucket and cannot rotate IPs to evade the limit.
-        const gate = await gateRateLimit(request, set, {
-          check: () => checkScanLimit(capabilityLimitKey(request)),
-          deniedMessage: 'Too many scan requests. Wait a minute before trying again.',
-        })
-        if (!gate.proceed) {
-          set.status = gate.status
-          return gate.body
-        }
-
-        // ── Reject oversized uploads before buffering into memory ─────────────
-        const contentLength = Number(request.headers.get('content-length') || 0)
-        if (contentLength > MAX_FILE_SIZE_BYTES) {
-          set.status = 413
-          return buildError('FILE_TOO_LARGE', 'File must be under 500MB.', false)
-        }
-
-        // ── Concurrency cap ────────────────────────────────────────────────────
-        // formData() below buffers the whole upload in RAM: cap simultaneous
-        // uploads so parallel 500MB posts cannot OOM the server. Fail fast
-        // (retryable) instead of piling up.
-        if (!acquireUploadSlot()) {
-          set.status = 503
-          return buildError(
-            'QUEUE_UNAVAILABLE',
-            'Server is busy processing uploads. Try again shortly.',
-            true,
-          )
-        }
-        try {
-          // ── Validate Request ─────────────────────────────────────────────────
-          let value: unknown = (rawBody as Record<string, unknown> | null)?.video
-          let appendSessionToken: string | null =
-            typeof (rawBody as Record<string, unknown> | null)?.session_token === 'string'
-              ? ((rawBody as Record<string, unknown>).session_token as string)
-              : null
-          let angleLabel: string | null =
-            typeof (rawBody as Record<string, unknown> | null)?.angle === 'string'
-              ? ((rawBody as Record<string, unknown>).angle as string)
-              : null
-
-          if (!value) {
-            try {
-              const form = await request.formData()
-              value = form.get('video')
-              appendSessionToken =
-                typeof form.get('session_token') === 'string'
-                  ? (form.get('session_token') as string)
-                  : null
-              angleLabel =
-                typeof form.get('angle') === 'string' ? (form.get('angle') as string) : null
-            } catch {
-              // Stream already consumed or non-multipart
-            }
+      .post(
+        '/api/scan-video',
+        async ({ request, set }) => {
+          // ── Rate Limiting ──────────────────────────────────────────────────
+          // Key by verified sub when the caller sent a signed attribution
+          // token — unlike X-Forwarded-For, the sub cannot be spoofed.
+          const gate = await gateRateLimit(request, set, {
+            check: () => checkScanLimit(capabilityLimitKey(request)),
+            deniedMessage: 'Too many scan requests. Wait a minute before trying again.',
+          })
+          if (!gate.proceed) {
+            set.status = gate.status
+            return gate.body
           }
 
-          if (!(value instanceof File)) {
-            return badRequest(set, 'No video file provided.')
+          const contentType = request.headers.get('content-type') ?? ''
+          if (!contentType.toLowerCase().startsWith('multipart/form-data')) {
+            return badRequest(set, 'Expected a multipart video upload.')
           }
 
-          if (!value.type.startsWith('video/')) {
-            return badRequest(set, 'Please upload a video file.')
-          }
-
-          if (value.size > MAX_FILE_SIZE_BYTES) {
+          const maxBytes = uploadCapFor(request)
+          const declared = Number(request.headers.get('content-length'))
+          if (Number.isFinite(declared) && declared > maxBytes + MULTIPART_OVERHEAD_BYTES) {
             set.status = 413
-            return buildError('FILE_TOO_LARGE', 'File must be under 500MB.', false)
-          }
-
-          // ── Call Engine ──────────────────────────────────────────────────────
-          try {
-            const result = await scanVideo(
-              value,
-              {
-                sessionToken: appendSessionToken,
-                angle: angleLabel,
-              },
-              requestIdFrom(request),
+            return buildError(
+              'FILE_TOO_LARGE',
+              `File must be under ${Math.floor(maxBytes / (1 << 20))}MB.`,
+              false,
             )
-
-            await persistScanResult(request, result, {
-              name: value.name || 'unknown',
-              type: value.type || 'application/octet-stream',
-              size: value.size,
-            })
-
-            set.status = 200
-            return result
-          } catch (error) {
-            return mapEngineError(set, error, {
-              logType: 'scan_unknown_error',
-              unknownMessage: 'Video scan failed. Please try again.',
-            })
           }
-        } finally {
-          releaseUploadSlot()
-        }
-      })
+
+          // ── Concurrency cap ────────────────────────────────────────────────
+          // The body is streamed, but each forward occupies an engine scan
+          // slot; fail fast (retryable) instead of piling up.
+          if (!acquireUploadSlot()) {
+            set.status = 503
+            return buildError(
+              'QUEUE_UNAVAILABLE',
+              'Server is busy processing uploads. Try again shortly.',
+              true,
+            )
+          }
+          try {
+            const source = request.body
+            if (!source) return badRequest(set, 'No video file provided.')
+
+            // Count real bytes: a chunked upload (no Content-Length) still
+            // cannot exceed the caller's cap.
+            const capped = capStream(source, maxBytes + MULTIPART_OVERHEAD_BYTES)
+            try {
+              const result = await scanUploadStream(
+                capped.stream,
+                contentType,
+                requestIdFrom(request),
+              )
+
+              // The intent registered the real file metadata under its key;
+              // the engine mints a different object key, so look it up here.
+              const intentKey = new URL(request.url).searchParams.get('video_key')
+              const registered =
+                intentKey && intentKey.length <= 512
+                  ? await getVideoByStorageKey(intentKey).catch(() => null)
+                  : null
+              const declaredSize = Number.isFinite(declared) ? declared : 0
+              await persistScanResult(
+                request,
+                result,
+                {
+                  name: registered?.file_name || 'upload',
+                  type: registered?.mime_type || contentType.split(';')[0] || 'video/mp4',
+                  size:
+                    typeof registered?.size_bytes === 'number'
+                      ? registered.size_bytes
+                      : declaredSize,
+                },
+                registered?.storage_key,
+              )
+
+              set.status = 200
+              return result
+            } catch (error) {
+              if (capped.exceeded()) {
+                set.status = 413
+                return buildError(
+                  'FILE_TOO_LARGE',
+                  `File must be under ${Math.floor(maxBytes / (1 << 20))}MB.`,
+                  false,
+                )
+              }
+              return mapEngineError(set, error, {
+                logType: 'scan_unknown_error',
+                unknownMessage: 'Video scan failed. Please try again.',
+              })
+            }
+          } finally {
+            releaseUploadSlot()
+          }
+        },
+        // Stream the multipart body to the engine instead of buffering it.
+        { parse: 'none' },
+      )
       // ── Direct-to-storage upload intents (§8) ──────────────────────────────
       // Validates metadata + rate limit up front, then mints a namespaced key.
       // The browser uploads straight to storage (presigned POST on S3, or the
@@ -266,9 +281,14 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
         if (typeof sizeBytes !== 'number' || !Number.isFinite(sizeBytes) || sizeBytes <= 0) {
           return badRequest(set, 'size_bytes must be a positive number.')
         }
-        if (sizeBytes > MAX_FILE_SIZE_BYTES) {
+        const intentMaxBytes = uploadCapFor(request)
+        if (sizeBytes > intentMaxBytes) {
           set.status = 413
-          return buildError('FILE_TOO_LARGE', 'File must be under 500MB.', false)
+          return buildError(
+            'FILE_TOO_LARGE',
+            `File must be under ${Math.floor(intentMaxBytes / (1 << 20))}MB.`,
+            false,
+          )
         }
 
         const sessionToken = typeof body.session_token === 'string' ? body.session_token : null

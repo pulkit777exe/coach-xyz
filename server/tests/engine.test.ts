@@ -132,6 +132,48 @@ describe('scanVideo', () => {
   })
 })
 
+describe('scanUploadStream', () => {
+  test('forwards the raw multipart stream and content type to /scan', async () => {
+    process.env.ENGINE_URL = 'http://engine.test'
+    const mod = await loadEngine()
+    globalThis.fetch = mock(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            session_token: 'tok',
+            video_key: 'k',
+            player_count: 0,
+            players: [],
+          }),
+          { status: 200 },
+        ),
+      ),
+    ) as typeof fetch
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('abc'))
+        controller.close()
+      },
+    })
+    const result = await mod.scanUploadStream(
+      stream,
+      'multipart/form-data; boundary=x',
+      'req-1',
+    )
+    expect(result.session_token).toBe('tok')
+
+    const fetchMock = globalThis.fetch as ReturnType<typeof mock>
+    const [input, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(input).toBe('http://engine.test/scan')
+    expect(init.method).toBe('POST')
+    expect((init.headers as Record<string, string>)['Content-Type']).toBe(
+      'multipart/form-data; boundary=x',
+    )
+    expect(init.body).toBe(stream)
+  })
+})
+
 describe('getEngineJobStatus', () => {
   test('returns not_found on 404', async () => {
     process.env.ENGINE_URL = 'http://engine.test'

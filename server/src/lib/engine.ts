@@ -55,8 +55,11 @@ const throwNonOk = async (res: Response): Promise<never> => {
 
 export type EngineRequestOpts<T> = {
   method?: string
-  /** Plain objects serialize as JSON (plus content-type); FormData passes through. */
-  body?: Record<string, unknown> | FormData | string | null
+  /** Plain objects serialize as JSON (plus content-type); FormData and byte
+   *  streams pass through (a stream needs `contentType`). */
+  body?: Record<string, unknown> | FormData | string | ReadableStream<Uint8Array> | null
+  /** Required for stream bodies (e.g. the inbound multipart content type). */
+  contentType?: string
   requestId?: string | null
   /** Omitted for held-open streams (scan-progress): plain fetch, no abort. */
   timeoutMs?: number
@@ -79,10 +82,13 @@ export type EngineRequestOpts<T> = {
  */
 export const engineRequest = async <T>(path: string, opts: EngineRequestOpts<T>): Promise<T> => {
   const headers: Record<string, string> = { ...engineServiceHeaders(opts.requestId) }
-  let body: FormData | string | undefined
+  let body: FormData | string | ReadableStream<Uint8Array> | undefined
   if (opts.body !== undefined && opts.body !== null) {
     if (opts.body instanceof FormData) {
       body = opts.body
+    } else if (opts.body instanceof ReadableStream) {
+      body = opts.body
+      if (opts.contentType) headers['Content-Type'] = opts.contentType
     } else if (typeof opts.body === 'object') {
       headers['Content-Type'] = 'application/json'
       body = JSON.stringify(opts.body)
@@ -94,11 +100,13 @@ export const engineRequest = async <T>(path: string, opts: EngineRequestOpts<T>)
   if (opts.range) headers.Range = opts.range
 
   try {
-    const init: RequestInit = {
+    const init: RequestInit & { duplex?: 'half' } = {
       method: opts.method ?? 'GET',
       headers,
       body,
       redirect: opts.redirect,
+      // Required by the fetch spec when streaming a request body.
+      ...(body instanceof ReadableStream ? { duplex: 'half' as const } : {}),
     }
     const res =
       opts.timeoutMs === undefined
@@ -153,6 +161,26 @@ export const scanVideo = async (
     timeoutMs: 180_000,
   })
 }
+
+/**
+ * Forward a raw multipart upload to the engine without buffering it in the
+ * server. The caller owns the byte cap (see capStream) and the content type
+ * (boundary included). Upload time counts against the timeout, so it is
+ * longer than the buffered path's post-upload scan budget.
+ */
+export const scanUploadStream = async (
+  body: ReadableStream<Uint8Array>,
+  contentType: string,
+  requestId?: string | null,
+  timeoutMs = 10 * 60 * 1000,
+): Promise<ScanResult> =>
+  engineRequest<ScanResult>('/scan', {
+    method: 'POST',
+    body,
+    contentType,
+    requestId,
+    timeoutMs,
+  })
 
 export type UploadIntent = {
   key: string

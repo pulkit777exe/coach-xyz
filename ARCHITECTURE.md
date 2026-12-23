@@ -430,7 +430,7 @@ Level 1 — pipeline + org core:
    → web-next/lib/scan.ts
    → server/src/routes/scan.ts
 
-2. Server validates (rate limit, ffprobe media inspection, file type, size < 500MB)
+2. Server validates (rate limit, ffprobe media inspection, file type, size < 150MB signed in / 20MB guest)
    → server/src/routes/scan.ts
 
 3. Server forwards to Engine POST /scan (or /scan-from-key for direct uploads)
