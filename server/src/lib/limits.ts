@@ -9,7 +9,8 @@ const MB = 1024 * 1024
 export const scanUploadMaxBytes = (): number => envInt('SCAN_UPLOAD_MAX_MB', 150, 1, 500) * MB
 
 /** Anonymous uploads are deliberately much smaller than signed-in ones. */
-export const anonScanUploadMaxBytes = (): number => envInt('ANON_SCAN_UPLOAD_MAX_MB', 20, 1, 150) * MB
+export const anonScanUploadMaxBytes = (): number =>
+  envInt('ANON_SCAN_UPLOAD_MAX_MB', 20, 1, 150) * MB
 
 /** Multipart envelope (boundaries, field headers) on top of the file bytes. */
 export const MULTIPART_OVERHEAD_BYTES = 1 * MB

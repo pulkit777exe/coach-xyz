@@ -13,10 +13,7 @@ export type CappedStream = {
   bytes: () => number
 }
 
-export const capStream = (
-  source: ReadableStream<Uint8Array>,
-  maxBytes: number,
-): CappedStream => {
+export const capStream = (source: ReadableStream<Uint8Array>, maxBytes: number): CappedStream => {
   let total = 0
   let exceeded = false
   const stream = source.pipeThrough(
