@@ -140,21 +140,11 @@ describe('no barrel imports — statically analyzable paths only', () => {
     expect(barrels.filter((b) => b !== 'types/index.ts')).toEqual([])
   })
 
-  test('the `@/types` exemption is bounded: value imports name ONLY the runtime constant', () => {
-    // The reason the exemption exists, asserted rather than assumed — and the assertion I
-    // wrote first was WRONG in a way that would have been a false claim of safety.
-    //
-    // It required every `@/types` import to be `import type`. Two are not:
-    // `components/LandingPage.tsx:5` and `lib/useScanFlow.ts:7` both import
-    // `MAX_FILE_SIZE_BYTES`, a runtime `const` the file genuinely exports alongside its
-    // types. So `types/index.ts` is NOT type-only, it is a small module with one runtime
-    // value — which is a different and more accurate justification than the one I wrote,
-    // and is the reason the exemption is safe: the runtime surface is one named constant,
-    // not a re-export surface that could grow.
-    //
-    // So the rule is: every VALUE import from `@/types` must name exactly that constant.
-    // A second runtime export fails here, which is the signal to split the module.
-    const RUNTIME_EXPORTS = new Set(['MAX_FILE_SIZE_BYTES'])
+  test('the `@/types` exemption is bounded: only type imports', () => {
+    // types/index.ts is exempt from the barrel rule because it is type-only:
+    // every import is `import type` and is erased at compile time. Runtime
+    // values (upload caps) live in lib/uploadLimits.ts. A value import here is
+    // the signal to move that value out, not to widen this guard.
     const offenders: string[] = []
     for (const f of SOURCE_DIRS.flatMap(sourceFiles)) {
       const src = readFileSync(join(ROOT, f), 'utf8')
@@ -167,7 +157,7 @@ describe('no barrel imports — statically analyzable paths only', () => {
             .replace(/^type\s+/, '')
             .split(/\s+as\s+/)[0]
             .trim()
-          if (name && !RUNTIME_EXPORTS.has(name)) offenders.push(`${rel(f)}: ${name}`)
+          if (name) offenders.push(`${rel(f)}: ${name}`)
         }
       }
     }

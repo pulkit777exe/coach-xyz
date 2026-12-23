@@ -691,7 +691,7 @@ function AnalyzeVideoCard({
         <p className="mt-3 text-body font-medium text-foreground">
           {shownFileName || 'Drop video or click to browse'}
         </p>
-        <p className="mt-1 text-meta text-muted-foreground">MP4, MOV, AVI · 500 MB max</p>
+        <p className="mt-1 text-meta text-muted-foreground">MP4, MOV, AVI · 150 MB max</p>
         <span
           aria-hidden="true"
           className="pointer-events-none mt-3 inline-flex h-8 items-center justify-center rounded-[6px] bg-primary px-3 text-meta font-medium text-primary-foreground"

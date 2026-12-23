@@ -5,7 +5,7 @@ import Link from 'next/link'
 import BrandMark from '@/components/BrandMark'
 import Image from 'next/image'
 import { ArrowDownRight, ArrowRight, CalendarDays, Check, ChevronDown, CirclePlay, ClipboardList, Focus, Upload, Users, Video } from 'lucide-react'
-import { MAX_FILE_SIZE_BYTES } from '@/types'
+import { ANON_MAX_FILE_SIZE_BYTES } from '@/lib/uploadLimits'
 import { Button } from '@/components/9ui/ui/button'
 
 interface LandingPageProps {
@@ -138,8 +138,8 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
       setFileError('Please select a video file (MP4, MOV, AVI, MKV).')
       return
     }
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      setFileError('File exceeds 500 MB limit.')
+    if (file.size > ANON_MAX_FILE_SIZE_BYTES) {
+      setFileError('Guest uploads are limited to 20 MB. Sign in for up to 150 MB.')
       return
     }
     setFileError(null)
@@ -263,7 +263,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
         >
           <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
           <p className="mt-4 text-lead font-medium">Drop your training video here</p>
-          <p className="mt-2 text-meta text-muted-foreground">MP4, MOV, AVI, MKV · Up to 500 MB</p>
+          <p className="mt-2 text-meta text-muted-foreground">MP4, MOV, AVI, MKV · Up to 20 MB guest / 150 MB signed in</p>
           <input ref={input} type="file" accept="video/*" id="analyze-file" aria-label="Upload a video to analyse" className="sr-only" onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
           <Button variant="neutral" className="mt-5" onClick={() => input.current?.click()}>Choose video</Button>
           {fileError ? <p role="alert" className="mt-3 text-meta text-destructive">{fileError}</p> : null}

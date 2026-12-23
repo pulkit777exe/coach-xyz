@@ -19,7 +19,7 @@ const BACKEND = process.env.NEXT_PUBLIC_API_URL
 export const maxDuration = 60
 
 // Identity-bearing payloads are JSON documents (org rows, reports, invites).
-// The backend's own upload cap is 500 MB, but nothing proxied through this
+// The backend upload cap is 150 MB, but nothing proxied through this
 // handler is an upload — cap the body here so an authenticated caller cannot
 // make Vercel buffer an arbitrary payload. Override only if a real proxied
 // endpoint needs more.

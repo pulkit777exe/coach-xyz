@@ -3,7 +3,7 @@ re-derive: node scripts/colourCensus.mjs   (freshness pinned by lib/__tests__/co
 
 scope
   roots: app/, components/, lib/ — *.ts/*.tsx; *.test.* and __tests__/ excluded
-  first-party files: 230 (app 60, components 101, lib 69)
+  first-party files: 231 (app 60, components 101, lib 70)
   vendored path exemption: components/9ui/, components/interior/ — 31 files
   colour utilities resolvable from @theme (--color-*): 52
 
@@ -27,7 +27,7 @@ rule 3 — Tailwind stock palette classes
   vendored sites: 0 (path exemption present; unexercised for this rule unless shown above)
 
 boundary — recorded, NOT guarded (outside the three rules)
-  hex outside className/inline-style (first-party): 
+  hex outside className/inline-style (first-party):
     components/VideoPlayer.tsx ×8
     components/matches/ReceptionComparison.tsx ×1
     (VideoPlayer paints to canvas, which cannot take var(): theme-invariant overlay scrims + getComputedStyle-resolved token fallbacks — components/VideoPlayer.colors.test.ts pins them)
@@ -37,4 +37,3 @@ boundary — recorded, NOT guarded (outside the three rules)
     components/VideoPlayer.tsx:500 text-white/70
     components/VideoPlayer.tsx:505 text-white/85
   literal white/black colour classes, non-dark, vendored: 8 (registry scrim/chrome patterns)
-

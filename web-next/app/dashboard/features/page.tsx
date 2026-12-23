@@ -39,12 +39,12 @@ type Feature = {
 }
 
 // Verified against sports/*.json + engine/core/sport_config.py, ORG_MEMBER_ROLES
-// (8 entries) and types/index.ts MAX_FILE_SIZE_BYTES (500 * 1024 * 1024).
+// (8 entries) and types/index.ts MAX_FILE_SIZE_BYTES (150 * 1024 * 1024).
 const STATS = [
   { label: 'Sports', value: '6' },
   { label: 'Typical analysis', value: '60s' },
   { label: 'Staff roles', value: '8' },
-  { label: 'Max clip size', value: '500 MB' },
+  { label: 'Max clip size', value: '150 MB' },
 ] as const
 
 const ANALYZE: Feature[] = [

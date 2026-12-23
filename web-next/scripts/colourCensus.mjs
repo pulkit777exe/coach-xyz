@@ -627,7 +627,7 @@ export const formatCensus = (r) => {
   for (const s of r.boundary.hexOutsideContext) {
     outside.set(s.file, (outside.get(s.file) ?? 0) + 1)
   }
-  L.push(`  hex outside className/inline-style (first-party): ${outside.size === 0 ? 'none' : ''}`)
+  L.push(`  hex outside className/inline-style (first-party):${outside.size === 0 ? ' none' : ''}`)
   for (const [file, n] of [...outside].sort()) {
     L.push(`    ${file} ×${n}`)
   }
@@ -651,7 +651,8 @@ export const formatCensus = (r) => {
     `  literal white/black colour classes, non-dark, vendored: ${r.boundary.vendoredHues.length} (registry scrim/chrome patterns)`,
   )
   L.push('')
-  return `${L.join('\n')}\n`
+  // Keep the artifact hook-clean: no trailing spaces, exactly one final newline.
+  return `${L.join('\n').replace(/[ \t]+$/gm, '').trimEnd()}\n`
 }
 
 // ── CLI ─────────────────────────────────────────────────────────────────────────

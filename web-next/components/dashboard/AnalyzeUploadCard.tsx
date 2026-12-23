@@ -3,7 +3,7 @@
 import { useState, useCallback } from 'react'
 import BrandMark from '@/components/BrandMark'
 import { Upload, FileVideo, Play } from 'lucide-react'
-import { MAX_FILE_SIZE_BYTES } from '@/types'
+import { MAX_FILE_SIZE_BYTES } from '@/lib/uploadLimits'
 
 interface AnalyzeUploadCardProps {
   onFileSelected: (file: File) => void

@@ -34,7 +34,7 @@ const GET_STARTED = [
   {
     n: '1',
     title: 'Upload a clip',
-    body: 'Drop in an MP4, MOV or AVI up to 500 MB — the pipeline detects every athlete automatically.',
+    body: 'Drop in an MP4, MOV or AVI up to 150 MB — the pipeline detects every athlete automatically.',
   },
   {
     n: '2',
