@@ -469,7 +469,16 @@ export type BootRuntimeSteps = {
  * stuck sweep requeues them.
  */
 export async function bootWorkerRuntime(steps: BootRuntimeSteps): Promise<void> {
-  await steps.recoverStuck()
+  // Recovery is best-effort at boot: it must never prevent the drain timer,
+  // sweeps or signal handlers from starting. The 30s stuck sweep re-runs the
+  // same recovery once the instance is up, so a failed attempt only defers it.
+  try {
+    await steps.recoverStuck()
+  } catch (error) {
+    logEvent('error', 'worker_boot_recovery_failed', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
   steps.startDrain()
   sweeps = steps.startSweeps()
   steps.registerSignals()

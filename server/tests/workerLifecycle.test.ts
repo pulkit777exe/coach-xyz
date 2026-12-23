@@ -434,6 +434,29 @@ describe('bootWorkerRuntime', () => {
     })
     expect(order).toEqual(['recover', 'start-drain', 'start-sweeps', 'signals', 'drain'])
   })
+
+  test('still starts drain, sweeps and signals when boot recovery fails', async () => {
+    const order: string[] = []
+    await bootWorkerRuntime({
+      recoverStuck: async () => {
+        throw new Error('db unavailable')
+      },
+      startDrain: () => {
+        order.push('start-drain')
+      },
+      startSweeps: () => {
+        order.push('start-sweeps')
+        return { stop: () => {} }
+      },
+      registerSignals: () => {
+        order.push('signals')
+      },
+      drain: async () => {
+        order.push('drain')
+      },
+    })
+    expect(order).toEqual(['start-drain', 'start-sweeps', 'signals', 'drain'])
+  })
 })
 
 // ── Sweep scheduling ─────────────────────────────────────────────────────────
