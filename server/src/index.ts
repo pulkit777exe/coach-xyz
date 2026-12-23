@@ -23,7 +23,7 @@ import aiReportsRoute from './routes/aiReports'
 import shareRoute from './routes/share'
 import { healthRoute } from './routes/health'
 import { sportPositionsRoute } from './routes/sports'
-import { historyStoreEnabled, initializeHistoryStore } from './lib/historyStore'
+import { historyStoreEnabled, initializeHistoryStore, SchemaTooNewError } from './lib/historyStore'
 import { globalErrorHandler } from './lib/httpErrors'
 import { buildError } from './lib/errors'
 import { assertServiceGuardConfigured, orgRoleGuard } from './lib/serviceGuard'
@@ -75,6 +75,9 @@ try {
     error: err instanceof Error ? err.message : 'unknown',
     timestamp: new Date().toISOString(),
   })
+  // A newer database means this build is older than the schema (a rollback).
+  // Running would corrupt data, so fail the deploy instead of serving errors.
+  if (err instanceof SchemaTooNewError) process.exit(1)
   // Continue — history is non-critical
 }
 
