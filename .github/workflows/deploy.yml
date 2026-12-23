@@ -1,8 +1,8 @@
-# Deploy — fires Vercel and Render deploy hooks on every push to main/master.
+# Deploy — fires Vercel and Render deploy hooks only after CI passed on main.
 #
-# NOTE: Both Vercel and Render already auto-deploy from git on push. These
-# hooks are the belt-and-suspenders trigger so a deploy happens even if the
-# platform's git webhook is delayed or misconfigured.
+# NOTE: Both Vercel and Render also auto-deploy from git on push. Keep one path
+# enabled, or accept the hook as a belt-and-suspenders trigger: it deploys the
+# latest commit on the branch, not a pinned SHA.
 #
 # Secrets (set in GitHub → Settings → Secrets and variables → Actions):
 #   VERCEL_DEPLOY_HOOK_URL — full deploy-hook URL from Vercel project settings
@@ -13,7 +13,9 @@
 name: Deploy
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main, master]
 
 # The job only POSTs to external deploy hooks; it needs no repository access.
@@ -24,6 +26,10 @@ jobs:
     name: Trigger Vercel + Render deploys
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Only a successful CI run for a push (not a pull request) may deploy.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
     # The `secrets` context is not available in step-level `if:` expressions;
     # map them to job env first, then test env (a documented Actions pattern).
     env:
