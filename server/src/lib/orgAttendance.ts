@@ -255,6 +255,7 @@ const scheduleInsertCols = {
   location: true,
   description: true,
   status: true,
+  team_id: true,
 } as const
 
 export type ScheduleInput = Record<string, unknown>
