@@ -15,6 +15,7 @@ import authRoute from '../src/routes/auth'
 import orgRoute from '../src/routes/org'
 import meRoute from '../src/routes/me'
 import emailRoute from '../src/routes/email'
+import teamsRoute from '../src/routes/teams'
 import { ensureInitialized, withHistoryStore } from '../src/lib/historyStore'
 import { globalErrorHandler } from '../src/lib/httpErrors'
 import type { CoachAIError } from '../src/lib/errors'
@@ -30,6 +31,7 @@ const app = new Elysia()
   .use(orgRoute)
   .use(meRoute)
   .use(emailRoute)
+  .use(teamsRoute)
 
 const base = 'http://smoke.test'
 const token = process.env.SERVICE_TOKEN
