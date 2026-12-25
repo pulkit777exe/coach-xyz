@@ -1,6 +1,7 @@
 import type { SQL } from 'bun'
 
 import { withHistoryStore } from './historyStore'
+import { envInt } from './env'
 
 // ── Organization + video + event registries ────────────────────────────────
 // The org identity stays the Auth0 sub (org_auth0_id); the organizations
@@ -118,6 +119,27 @@ export const getVideoByStorageKey = async (storageKey: string): Promise<VideoRec
   })
 }
 
+/** Retention for upload registry rows (no FK dependents). */
+export const videoRegistryRetentionDays = (): number =>
+  envInt('VIDEO_REGISTRY_RETENTION_DAYS', 90, 7, 3650)
+
+export const pruneVideos = async (days = videoRegistryRetentionDays()): Promise<number> => {
+  const retention = Math.max(1, Math.floor(days))
+  return (
+    (await withHistoryStore(async (db: SQL) => {
+      const rows = await db<{ count: string | number }[]>`
+      select count(*) as count
+      from (
+        delete from videos
+        where created_at < now() - (${retention} * interval '1 day')
+        returning 1
+      ) t;
+    `
+      return Number(rows?.[0]?.count ?? 0)
+    })) ?? 0
+  )
+}
+
 /**
  * A motion peak is a candidate, not a confirmed sports action. Older results
  * predate `event_state`; keep those for back-compat rather than dropping data.
@@ -145,8 +167,7 @@ const persistPlayerEventsWithDb = async (
   ).slice(0, 200)
   await db`delete from player_events where server_job_id = ${serverJobId};`
   for (const e of rows) {
-    const ts =
-      typeof e.timestamp === 'number' && Number.isFinite(e.timestamp) ? e.timestamp : null
+    const ts = typeof e.timestamp === 'number' && Number.isFinite(e.timestamp) ? e.timestamp : null
     const score =
       typeof e.form_score === 'number' && Number.isFinite(e.form_score) ? e.form_score : null
     await db`

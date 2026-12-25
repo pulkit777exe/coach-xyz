@@ -52,6 +52,8 @@ import {
   handleReportFailure,
   pruneOldAnalyses,
   pruneOldVideoConversations,
+  pruneOldVideos,
+  pruneOldAiReportJobs,
   runAiReportProcessor,
   runAnalysisProcessor,
   startSweeps,
@@ -75,6 +77,7 @@ import { isDbBackingOff } from './historyStore'
 import { envInt } from './env'
 import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
 import { pruneExpiredShareTokens } from './shareTokens'
+import { pruneNotifications } from './notificationsStore'
 import { reconcileExhaustedClaim, requeueExhaustedClaim } from './stuckRecovery'
 import type { AiReportPayload, AnalysisPayload } from './workerJobs'
 
@@ -556,12 +559,23 @@ const doBootReal = async () => {
           if (isDbBackingOff()) return
           void pruneOldAnalyses()
           void pruneOldVideoConversations()
+          void pruneOldVideos()
+          void pruneOldAiReportJobs()
           void pruneExpiredShareTokens()
             .then((pruned) => {
               if (pruned > 0) logEvent('info', 'share_tokens_pruned', { rows: pruned })
             })
             .catch((err) => {
               logEvent('error', 'share_tokens_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          void pruneNotifications()
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'notifications_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'notifications_prune_error', {
                 error: err instanceof Error ? err.message : String(err),
               })
             })

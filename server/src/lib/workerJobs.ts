@@ -11,6 +11,8 @@ import { getEngineJobStatus, markEngineJobFailed, analyzeVideo } from './engine'
 import { getJob } from './jobs'
 import { persistAnalysisStatus, pruneVideoConversations } from './analyses'
 import { pruneRetention } from './analysisPolicy'
+import { pruneVideos } from './registry'
+import { pruneAiReportJobs } from './aiReportData'
 import { generateAiReport, persistAiReportRecord, updateAiReportJob } from './aiReportData'
 
 /**
@@ -435,6 +437,36 @@ export async function pruneOldVideoConversations(
     return pruned
   } catch (err) {
     logEvent('error', 'video_conversations_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: prune old upload-registry rows. */
+export async function pruneOldVideos(prune: () => Promise<number> = pruneVideos): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'videos_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'videos_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: prune terminal AI report job rows. */
+export async function pruneOldAiReportJobs(
+  prune: () => Promise<number> = pruneAiReportJobs,
+): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'ai_report_jobs_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'ai_report_jobs_prune_error', { error: String(err) })
     return 0
   }
 }

@@ -81,3 +81,23 @@ describe('pruneOldVideoConversations wrapper', () => {
     ).toBe(0)
   })
 })
+
+describe('other retention defaults', () => {
+  test('video registry defaults to 90 days', async () => {
+    delete (process.env as Record<string, string | undefined>).VIDEO_REGISTRY_RETENTION_DAYS
+    const { videoRegistryRetentionDays } = await import('../src/lib/registry')
+    expect(videoRegistryRetentionDays()).toBe(90)
+  })
+
+  test('ai report jobs default to 30 days', async () => {
+    delete (process.env as Record<string, string | undefined>).AI_REPORT_JOB_RETENTION_DAYS
+    const { aiReportJobRetentionDays } = await import('../src/lib/aiReportData')
+    expect(aiReportJobRetentionDays()).toBe(30)
+  })
+
+  test('notifications default to 180 days', async () => {
+    delete (process.env as Record<string, string | undefined>).NOTIFICATION_RETENTION_DAYS
+    const { notificationRetentionDays } = await import('../src/lib/notificationsStore')
+    expect(notificationRetentionDays()).toBe(180)
+  })
+})

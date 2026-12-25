@@ -4,6 +4,7 @@
 // in ./notificationsEvents, which calls createNotificationRow and publishes.
 
 import { withHistoryStore } from './historyStore'
+import { envInt } from './env'
 
 export type NotificationRow = {
   id: string
@@ -115,4 +116,24 @@ export const getAnalysisOwnerRow = async (serverJobId: string): Promise<Analysis
     return row?.auth0_id ? { auth0Id: row.auth0_id, displayName: row.display_name } : null
   })
   return owner ?? null
+}
+
+export const notificationRetentionDays = (): number =>
+  envInt('NOTIFICATION_RETENTION_DAYS', 180, 7, 3650)
+
+export const pruneNotifications = async (days = notificationRetentionDays()): Promise<number> => {
+  const retention = Math.max(1, Math.floor(days))
+  return (
+    (await withHistoryStore(async (db) => {
+      const rows = await db<{ count: string | number }[]>`
+        select count(*) as count
+        from (
+          delete from coach_notifications
+          where created_at < now() - (${retention} * interval '1 day')
+          returning 1
+        ) t;
+      `
+      return Number(rows?.[0]?.count ?? 0)
+    })) ?? 0
+  )
 }
