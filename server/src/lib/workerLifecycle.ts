@@ -659,7 +659,7 @@ export async function shutdownWorkers(signal: string): Promise<void> {
         cancellations: cancellationInFlight,
         draining: isDraining,
       }),
-      SHUTDOWN_TIMEOUT_MS,
+      Math.max(0, SHUTDOWN_TIMEOUT_MS - 1000),
     )
     if (!drained) {
       logEvent('warn', 'shutdown_drain_incomplete', {

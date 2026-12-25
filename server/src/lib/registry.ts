@@ -130,8 +130,11 @@ export const pruneVideos = async (days = videoRegistryRetentionDays()): Promise<
       const rows = await db<{ count: string | number }[]>`
       select count(*) as count
       from (
-        delete from videos
-        where created_at < now() - (${retention} * interval '1 day')
+        delete from videos v
+        where v.created_at < now() - (${retention} * interval '1 day')
+          and not exists (
+            select 1 from analysis_history a where a.video_key = v.storage_key
+          )
         returning 1
       ) t;
     `

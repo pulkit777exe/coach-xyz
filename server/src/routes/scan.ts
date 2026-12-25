@@ -24,11 +24,7 @@ import {
 } from '../lib/registry'
 import { listMembershipsForUser as defaultListMembershipsForUser } from '../lib/orgMembers'
 import { serviceGuardEnabled } from '../lib/serviceGuard'
-import {
-  MULTIPART_OVERHEAD_BYTES,
-  anonScanUploadMaxBytes,
-  scanUploadMaxBytes,
-} from '../lib/limits'
+import { MULTIPART_OVERHEAD_BYTES, anonScanUploadMaxBytes, scanUploadMaxBytes } from '../lib/limits'
 import { capStream } from '../lib/uploadStream'
 import { envInt } from '../lib/env'
 import type { ScanResult } from '../types'
@@ -215,11 +211,9 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
                 result,
                 {
                   name: registered?.file_name || 'upload',
-                  type: registered?.mime_type || contentType.split(';')[0] || 'video/mp4',
-                  size:
-                    typeof registered?.size_bytes === 'number'
-                      ? registered.size_bytes
-                      : declaredSize,
+                  // The multipart envelope type is not the video MIME.
+                  type: registered?.mime_type || 'video/mp4',
+                  size: typeof registered?.size_bytes === 'number' ? registered.size_bytes : 0,
                 },
                 registered?.storage_key,
               )

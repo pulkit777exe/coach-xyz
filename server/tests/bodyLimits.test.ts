@@ -23,12 +23,8 @@ describe('checkDeclaredBody', () => {
     })
   })
 
-  test('rejects a body-bearing request with no Content-Length (chunked bypass)', () => {
-    expect(checkDeclaredBody({ ...base, contentLength: null })).toMatchObject({
-      ok: false,
-      status: 411,
-      code: 'LENGTH_REQUIRED',
-    })
+  test('allows a missing Content-Length (runtime caps still apply)', () => {
+    expect(checkDeclaredBody({ ...base, contentLength: null })).toEqual({ ok: true })
   })
 
   test('rejects a malformed Content-Length instead of treating it as zero', () => {

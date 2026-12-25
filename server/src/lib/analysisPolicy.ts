@@ -9,7 +9,7 @@ import { removeAnalysisDerivedRows } from './analysisAggregate'
 
 import type { SQL } from 'bun'
 
-import { withHistoryStore } from './historyStore'
+import { withHistoryStore, withTransaction } from './historyStore'
 import { envInt } from './env'
 
 /** Daily per-org analysis cap (§17 precursor). */
@@ -187,22 +187,20 @@ export const getRecentReanalysisJobId = async (
 export const pruneRetention = async (): Promise<number> => {
   const days = retentionDays()
   return (
-    (await withHistoryStore(async (db) =>
-      db.begin(async (tx) => {
-        const stale = await tx<{ server_job_id: string; engine_job_id: string }[]>`
+    (await withTransaction(async (tx) => {
+      const stale = await tx<{ server_job_id: string; engine_job_id: string }[]>`
       select server_job_id, engine_job_id from analysis_history
       where requested_at < now() - (${days} || ' days')::interval
       for update skip locked;
     `
-        if (!stale?.length) return 0
-        const ids = stale.map((r) => r.server_job_id)
-        for (const row of stale) {
-          await stopAnalysisJob(tx as unknown as SQL, row.server_job_id, row.engine_job_id, true)
-        }
-        await removeAnalysisDerivedRows(tx as unknown as SQL, ids)
-        await tx`delete from analysis_history where server_job_id = any(${ids});`
-        return ids.length
-      }),
-    )) ?? 0
+      if (!stale?.length) return 0
+      const ids = stale.map((r) => r.server_job_id)
+      for (const row of stale) {
+        await stopAnalysisJob(tx as unknown as SQL, row.server_job_id, row.engine_job_id, true)
+      }
+      await removeAnalysisDerivedRows(tx as unknown as SQL, ids)
+      await tx`delete from analysis_history where server_job_id = any(${ids});`
+      return ids.length
+    })) ?? 0
   )
 }
