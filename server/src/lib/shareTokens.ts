@@ -270,4 +270,13 @@ export function createShareTokenStore(client: KeyValueLike = pgShareClient): Sha
   }
 }
 
+/** Delete expired share tokens. Returns number pruned (0 when store disabled). */
+export const pruneExpiredShareTokens = async (): Promise<number> =>
+  (await withHistoryStore(async (db) => {
+    const rows = await db<{ token: string }[]>`
+      delete from share_tokens where expires_at <= now() returning token;
+    `
+    return rows?.length ?? 0
+  })) ?? 0
+
 export default createShareTokenStore()

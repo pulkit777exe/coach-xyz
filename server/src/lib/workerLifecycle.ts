@@ -73,6 +73,7 @@ import {
 import { isDbBackingOff } from './historyStore'
 import { envInt } from './env'
 import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
+import { pruneExpiredShareTokens } from './shareTokens'
 import { reconcileExhaustedClaim, requeueExhaustedClaim } from './stuckRecovery'
 import type { AiReportPayload, AnalysisPayload } from './workerJobs'
 
@@ -553,6 +554,15 @@ const doBootReal = async () => {
         () => {
           if (isDbBackingOff()) return
           void pruneOldAnalyses()
+          void pruneExpiredShareTokens()
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'share_tokens_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'share_tokens_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
           if (process.env.AUDIT_PRUNE_ENABLED === 'true') {
             void pruneAuditLogs(AUDIT_RETENTION_DAYS)
               .then((pruned) => {
