@@ -37,6 +37,12 @@ services:
         sync: false
       - key: ENVIRONMENT
         value: production
+      # Free default: local disk on the attached volume. S3/R2 is optional (needs boto3).
+      - key: STORAGE_BACKEND
+        value: local
+      # Keep rendered results available for downloads (tune to disk size).
+      - key: RESULT_TTL_S
+        value: "2592000"
 
   # ── Server (Bun/Elysia — middleware + Postgres durable queue) ─────────────
   # Free plan is fine: tiny footprint, fits 512 MB. The queue worker lives in

@@ -89,6 +89,7 @@ class S3(Local):
 
     def put(self, key: str, src: str) -> None:
         self.client.upload_file(src, self.bucket, key)
+        Path(src).unlink(missing_ok=True)
 
     def exists(self, key: str) -> bool:
         try:
