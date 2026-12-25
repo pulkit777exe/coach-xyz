@@ -413,6 +413,22 @@ function startDrainTimer(): void {
 
 let sweeps: { stop: () => void } | null = null
 
+type InFlightSnapshot = { analysis: number; report: number; draining: boolean }
+
+export const waitUntilIdle = async (
+  getCounts: () => InFlightSnapshot,
+  timeoutMs: number,
+  pollMs = 50,
+): Promise<boolean> => {
+  const deadline = Date.now() + Math.max(0, timeoutMs)
+  while (true) {
+    const { analysis, report, draining } = getCounts()
+    if (analysis === 0 && report === 0 && !draining) return true
+    if (Date.now() >= deadline) return false
+    await new Promise((resolve) => setTimeout(resolve, pollMs))
+  }
+}
+
 const runStuckRecovery = async () => {
   if (isDbBackingOff()) return
   let reclaimed = 0
@@ -562,10 +578,19 @@ export const bootWorkers = createIdempotentBoot(async () => {
 export async function shutdownWorkers(signal: string): Promise<void> {
   if (shuttingDown) return
   shuttingDown = true
-  logEvent('info', 'shutdown_start', { signal, timestamp: new Date().toISOString() })
+  logEvent('info', 'shutdown_start', {
+    signal,
+    analysis_in_flight: analysisInFlight,
+    report_in_flight: reportInFlight,
+    timestamp: new Date().toISOString(),
+  })
 
   const forceExit = setTimeout(() => {
-    logEvent('error', 'shutdown_timeout', { signal })
+    logEvent('error', 'shutdown_timeout', {
+      signal,
+      analysis_in_flight: analysisInFlight,
+      report_in_flight: reportInFlight,
+    })
     process.exit(1)
   }, SHUTDOWN_TIMEOUT_MS)
   forceExit.unref()
@@ -576,6 +601,17 @@ export async function shutdownWorkers(signal: string): Promise<void> {
       drainTimer = null
     }
     sweeps?.stop()
+    const drained = await waitUntilIdle(
+      () => ({ analysis: analysisInFlight, report: reportInFlight, draining: isDraining }),
+      SHUTDOWN_TIMEOUT_MS,
+    )
+    if (!drained) {
+      logEvent('warn', 'shutdown_drain_incomplete', {
+        signal,
+        analysis_in_flight: analysisInFlight,
+        report_in_flight: reportInFlight,
+      })
+    }
     await shutdownHistoryStore()
     logEvent('info', 'shutdown_complete', { signal, timestamp: new Date().toISOString() })
   } catch (err) {
