@@ -537,7 +537,11 @@ describe('startSweeps', () => {
 
 describe('waitUntilIdle', () => {
   test('returns true immediately when nothing is in flight', async () => {
-    const idle = await waitUntilIdle(() => ({ analysis: 0, report: 0, draining: false }), 50, 5)
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 0, report: 0, cancellations: 0, draining: false }),
+      50,
+      5,
+    )
     expect(idle).toBe(true)
   })
 
@@ -546,12 +550,20 @@ describe('waitUntilIdle', () => {
     setTimeout(() => {
       analysis = 0
     }, 20)
-    const idle = await waitUntilIdle(() => ({ analysis, report: 0, draining: false }), 200, 5)
+    const idle = await waitUntilIdle(
+      () => ({ analysis, report: 0, cancellations: 0, draining: false }),
+      200,
+      5,
+    )
     expect(idle).toBe(true)
   })
 
   test('returns false when work is still in flight at timeout', async () => {
-    const idle = await waitUntilIdle(() => ({ analysis: 1, report: 0, draining: false }), 30, 5)
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 1, report: 0, cancellations: 0, draining: false }),
+      30,
+      5,
+    )
     expect(idle).toBe(false)
   })
 
@@ -560,7 +572,24 @@ describe('waitUntilIdle', () => {
     setTimeout(() => {
       draining = false
     }, 20)
-    const idle = await waitUntilIdle(() => ({ analysis: 0, report: 0, draining }), 200, 5)
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 0, report: 0, cancellations: 0, draining }),
+      200,
+      5,
+    )
+    expect(idle).toBe(true)
+  })
+
+  test('waits for in-flight cancellation delivery', async () => {
+    let cancellations = 1
+    setTimeout(() => {
+      cancellations = 0
+    }, 20)
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 0, report: 0, cancellations, draining: false }),
+      200,
+      5,
+    )
     expect(idle).toBe(true)
   })
 })

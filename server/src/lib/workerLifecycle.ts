@@ -87,6 +87,7 @@ let drainTimer: ReturnType<typeof setInterval> | null = null
 let shuttingDown = false
 let analysisInFlight = 0
 let reportInFlight = 0
+let cancellationInFlight = 0
 let isDraining = false
 let nextCancellationSweepAt = 0
 let lastQueuePollAt = 0
@@ -322,15 +323,20 @@ export async function deliverAnalysisCancellation(
   engineJobId: string,
   removeArtifacts = false,
 ): Promise<void> {
+  cancellationInFlight += 1
   try {
-    await cancelEngineAnalysis(engineJobId, key)
-    if (removeArtifacts) await deleteEngineAnalysis(engineJobId, key)
-    await confirmEngineCancellation(key, removeArtifacts)
-  } catch (error) {
-    logEvent('warn', 'analysis_cancellation_pending', {
-      server_job_id: key,
-      error: error instanceof Error ? error.message : 'Engine cancellation failed',
-    })
+    try {
+      await cancelEngineAnalysis(engineJobId, key)
+      if (removeArtifacts) await deleteEngineAnalysis(engineJobId, key)
+      await confirmEngineCancellation(key, removeArtifacts)
+    } catch (error) {
+      logEvent('warn', 'analysis_cancellation_pending', {
+        server_job_id: key,
+        error: error instanceof Error ? error.message : 'Engine cancellation failed',
+      })
+    }
+  } finally {
+    cancellationInFlight = Math.max(0, cancellationInFlight - 1)
   }
 }
 
@@ -413,7 +419,12 @@ function startDrainTimer(): void {
 
 let sweeps: { stop: () => void } | null = null
 
-type InFlightSnapshot = { analysis: number; report: number; draining: boolean }
+type InFlightSnapshot = {
+  analysis: number
+  report: number
+  cancellations: number
+  draining: boolean
+}
 
 export const waitUntilIdle = async (
   getCounts: () => InFlightSnapshot,
@@ -422,8 +433,8 @@ export const waitUntilIdle = async (
 ): Promise<boolean> => {
   const deadline = Date.now() + Math.max(0, timeoutMs)
   while (true) {
-    const { analysis, report, draining } = getCounts()
-    if (analysis === 0 && report === 0 && !draining) return true
+    const { analysis, report, cancellations, draining } = getCounts()
+    if (analysis === 0 && report === 0 && cancellations === 0 && !draining) return true
     if (Date.now() >= deadline) return false
     await new Promise((resolve) => setTimeout(resolve, pollMs))
   }
@@ -582,6 +593,7 @@ export async function shutdownWorkers(signal: string): Promise<void> {
     signal,
     analysis_in_flight: analysisInFlight,
     report_in_flight: reportInFlight,
+    cancellations_in_flight: cancellationInFlight,
     timestamp: new Date().toISOString(),
   })
 
@@ -590,6 +602,7 @@ export async function shutdownWorkers(signal: string): Promise<void> {
       signal,
       analysis_in_flight: analysisInFlight,
       report_in_flight: reportInFlight,
+      cancellations_in_flight: cancellationInFlight,
     })
     process.exit(1)
   }, SHUTDOWN_TIMEOUT_MS)
@@ -602,7 +615,12 @@ export async function shutdownWorkers(signal: string): Promise<void> {
     }
     sweeps?.stop()
     const drained = await waitUntilIdle(
-      () => ({ analysis: analysisInFlight, report: reportInFlight, draining: isDraining }),
+      () => ({
+        analysis: analysisInFlight,
+        report: reportInFlight,
+        cancellations: cancellationInFlight,
+        draining: isDraining,
+      }),
       SHUTDOWN_TIMEOUT_MS,
     )
     if (!drained) {
@@ -610,6 +628,7 @@ export async function shutdownWorkers(signal: string): Promise<void> {
         signal,
         analysis_in_flight: analysisInFlight,
         report_in_flight: reportInFlight,
+        cancellations_in_flight: cancellationInFlight,
       })
     }
     await shutdownHistoryStore()
