@@ -30,6 +30,7 @@ import { assertServiceGuardConfigured, orgRoleGuard } from './lib/serviceGuard'
 import { ORG_MEMBER_ROLES } from './lib/orgMembers'
 import { checkDeclaredBody } from './lib/bodyLimits'
 import { maxNonUploadBodyBytes, maxRequestBodyBytes } from './lib/limits'
+import { envInt } from './lib/env'
 
 // Refuse to boot a production-configured instance without the identity
 // boundary (S6) — before wiring any routes.
@@ -179,7 +180,7 @@ const app = new Elysia({
   // ── Global Error Handler ─────────────────────────────────────────────────
   .use(globalErrorHandler)
   .listen({
-    port: Number(process.env.PORT) || 8000,
+    port: envInt('PORT', 8000, 1, 65535),
     maxRequestBodySize,
   })
 
