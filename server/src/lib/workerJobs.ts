@@ -9,7 +9,11 @@ import { logEvent } from './log'
 import { envInt } from './env'
 import { getEngineJobStatus, markEngineJobFailed, analyzeVideo } from './engine'
 import { getJob } from './jobs'
-import { persistAnalysisStatus, pruneVideoConversations } from './analyses'
+import {
+  persistAnalysisStatus,
+  pruneAnalysisRequestMeta,
+  pruneVideoConversations,
+} from './analyses'
 import { pruneRetention } from './analysisPolicy'
 import { pruneVideos } from './registry'
 import { pruneAiReportJobs } from './aiReportData'
@@ -437,6 +441,22 @@ export async function pruneOldVideoConversations(
     return pruned
   } catch (err) {
     logEvent('error', 'video_conversations_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: scrub old request metadata from analysis rows. */
+export async function pruneOldAnalysisRequestMeta(
+  prune: () => Promise<number> = pruneAnalysisRequestMeta,
+): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'analysis_request_meta_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'analysis_request_meta_prune_error', { error: String(err) })
     return 0
   }
 }

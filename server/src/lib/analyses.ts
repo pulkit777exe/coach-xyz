@@ -192,6 +192,37 @@ export const pruneVideoConversations = async (
   })
 }
 
+/** Retention for request metadata (IP/UA) on analysis rows. */
+export const analysisRequestMetaRetentionDays = (): number =>
+  envInt('ANALYSIS_REQUEST_META_RETENTION_DAYS', videoConversationRetentionDays(), 7, 3650)
+
+/**
+ * Scrub IP/UA (and stale idempotency keys) from old analysis rows.
+ * Idempotency is only needed at creation; nulling the key also avoids a
+ * partial unique-index conflict when client_ip is cleared.
+ */
+export const pruneAnalysisRequestMeta = async (
+  days = analysisRequestMetaRetentionDays(),
+): Promise<number> => {
+  const retention = Math.max(1, Math.floor(days))
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ count: string | number }[]>`
+      select count(*) as count
+      from (
+        update analysis_history
+        set client_ip = null,
+            user_agent = null,
+            idempotency_key = null,
+            updated_at = now()
+        where requested_at < now() - (${retention} * interval '1 day')
+          and (client_ip is not null or user_agent is not null or idempotency_key is not null)
+        returning 1
+      ) t;
+    `
+    return Number(rows?.[0]?.count ?? 0)
+  })
+}
+
 /**
  * Persist the analysis registry row. Returns the ACTUAL server job id: when a
  * caller retries with an idempotency key that already belongs to this scope,

@@ -52,6 +52,7 @@ import {
   handleReportFailure,
   pruneOldAnalyses,
   pruneOldVideoConversations,
+  pruneOldAnalysisRequestMeta,
   pruneOldVideos,
   pruneOldAiReportJobs,
   runAiReportProcessor,
@@ -559,6 +560,7 @@ const doBootReal = async () => {
           if (isDbBackingOff()) return
           void pruneOldAnalyses()
           void pruneOldVideoConversations()
+          void pruneOldAnalysisRequestMeta()
           void pruneOldVideos()
           void pruneOldAiReportJobs()
           void pruneExpiredShareTokens()

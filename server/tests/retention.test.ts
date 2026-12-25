@@ -101,3 +101,37 @@ describe('other retention defaults', () => {
     expect(notificationRetentionDays()).toBe(180)
   })
 })
+
+describe('analysisRequestMetaRetentionDays', () => {
+  test('defaults to video conversation retention (90 days)', async () => {
+    delete (process.env as Record<string, string | undefined>).ANALYSIS_REQUEST_META_RETENTION_DAYS
+    delete (process.env as Record<string, string | undefined>).VIDEO_CONVERSATION_RETENTION_DAYS
+    const { analysisRequestMetaRetentionDays } = await import('../src/lib/analyses')
+    expect(analysisRequestMetaRetentionDays()).toBe(90)
+  })
+
+  test('honors explicit values and clamps', async () => {
+    const { analysisRequestMetaRetentionDays } = await import('../src/lib/analyses')
+    process.env.ANALYSIS_REQUEST_META_RETENTION_DAYS = '45'
+    expect(analysisRequestMetaRetentionDays()).toBe(45)
+    process.env.ANALYSIS_REQUEST_META_RETENTION_DAYS = '1'
+    expect(analysisRequestMetaRetentionDays()).toBe(7)
+    process.env.ANALYSIS_REQUEST_META_RETENTION_DAYS = '99999'
+    expect(analysisRequestMetaRetentionDays()).toBe(3650)
+    process.env.ANALYSIS_REQUEST_META_RETENTION_DAYS = 'abc'
+    expect(analysisRequestMetaRetentionDays()).toBe(90)
+    delete (process.env as Record<string, string | undefined>).ANALYSIS_REQUEST_META_RETENTION_DAYS
+  })
+})
+
+describe('pruneOldAnalysisRequestMeta wrapper', () => {
+  test('returns count and swallows errors', async () => {
+    const { pruneOldAnalysisRequestMeta } = await import('../src/lib/workerJobs')
+    expect(await pruneOldAnalysisRequestMeta(async () => 2)).toBe(2)
+    expect(
+      await pruneOldAnalysisRequestMeta(async () => {
+        throw new Error('boom')
+      }),
+    ).toBe(0)
+  })
+})
