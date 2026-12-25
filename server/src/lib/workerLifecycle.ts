@@ -79,6 +79,7 @@ import { envInt } from './env'
 import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
 import { pruneExpiredShareTokens } from './shareTokens'
 import { pruneNotifications } from './notificationsStore'
+import { pruneOrgInvites } from './invites'
 import { reconcileExhaustedClaim, requeueExhaustedClaim } from './stuckRecovery'
 import type { AiReportPayload, AnalysisPayload } from './workerJobs'
 
@@ -578,6 +579,15 @@ const doBootReal = async () => {
             })
             .catch((err) => {
               logEvent('error', 'notifications_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          void pruneOrgInvites()
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'org_invites_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'org_invites_prune_error', {
                 error: err instanceof Error ? err.message : String(err),
               })
             })

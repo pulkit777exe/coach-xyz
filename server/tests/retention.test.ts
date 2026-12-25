@@ -135,3 +135,11 @@ describe('pruneOldAnalysisRequestMeta wrapper', () => {
     ).toBe(0)
   })
 })
+
+describe('orgInviteRetentionDays', () => {
+  test('defaults to 30 days', async () => {
+    delete (process.env as Record<string, string | undefined>).ORG_INVITE_RETENTION_DAYS
+    const { orgInviteRetentionDays } = await import('../src/lib/invites')
+    expect(orgInviteRetentionDays()).toBe(30)
+  })
+})
