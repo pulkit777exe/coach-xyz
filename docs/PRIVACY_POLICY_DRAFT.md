@@ -1,7 +1,7 @@
 # Privacy policy draft (for review)
 
 > **Status: draft, not published, not legal advice.** Written to match the
-> behaviour implemented in this repository as of 2026-12-23. Bracketed text is
+> behaviour implemented in this repository as of 2026-12-25. Bracketed text is
 > an open decision. The current page (`web-next/app/privacy/page.tsx`) should
 > not be changed until this draft is approved and reviewed.
 
@@ -66,13 +66,19 @@ to anyone with the link until it expires or is revoked.
 - Analysis history, findings, clips, player events and chat: **365 days** by
   default (configurable per deployment, minimum 30), then deleted by a daily
   sweep.
-- Upload sessions: **6 hours** after the last use. Rendered videos and engine
-  job records: **7 days**. A written analysis summary can outlive its video.
+- Upload scan sessions on the engine: **6 hours** after the last use. Rendered
+  videos and engine job records: **30 days** by default (configurable; stored on
+  local disk by default, optional S3/R2-compatible storage). A written analysis
+  summary can outlive its video.
 - Share links: **72 hours**, or until revoked. Invitations: **7 days**.
-- Finished queue rows: **30 days**.
-- Upload metadata (file name, size, IP, user agent) and audit records: kept
-  until deleted on request or by an operator; audit pruning is not enabled by
-  default.
+- Finished queue rows: **30 days**. Terminal AI report job rows: **30 days**.
+- Scan/upload metadata rows (file name, IP, user agent, scan payload): **90
+  days** by default, then deleted by a daily sweep. IP/user-agent/idempotency
+  metadata on analysis rows is scrubbed after the same window by default.
+- Video upload registry rows and notification feed rows: **90 / 180 days** by
+  default (configurable).
+- Audit records: kept until deleted on request or by an operator; audit-log
+  pruning is off by default (configurable).
 - Backups: retained according to the database provider's plan. We do not
   promise a fixed backup-purge window today.
 
@@ -120,13 +126,13 @@ will also be emailed to the primary address on file.
 ## Open questions before this can be published
 
 1. Legal entity name, address and governing law; is a DPO required?
-2. Do we fix the unbounded retention of `video_conversations` (upload IP/UA)
-   first, or state it honestly as above?
-3. Should self-service export and account deletion be built, or is manual
+2. Should self-service export and account deletion be built, or is manual
    handling acceptable for the first 6 months?
-4. Parental consent for minors: who collects it (academy or us)?
-5. Confirm Gemini API data-use terms and whether review footage leaves the
+3. Parental consent for minors: who collects it (academy or us)?
+4. Confirm Gemini API data-use terms and whether review footage leaves the
    region.
-6. Confirm Vercel Analytics cookie behaviour and the database provider's
+5. Confirm Vercel Analytics cookie behaviour and the database provider's
    backup retention.
-7. Do we publish a subprocessor list with regions?
+6. Do we publish a subprocessor list with regions?
+7. Confirm the default retention windows (90/180/365 days) are acceptable and
+   documented for operators.
