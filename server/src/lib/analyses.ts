@@ -4,6 +4,7 @@ import type { SQL } from 'bun'
 import type { Player } from '../types'
 import type { RequestMeta } from './requestMeta'
 import { withHistoryStore, withHistoryStoreOrThrow, withTransaction } from './historyStore'
+import { envInt } from './env'
 import { persistFindings, type FindingRecord } from './findings'
 import { persistPlayerEvents } from './registry'
 import { stopAnalysisJob } from './serverJobsStore'
@@ -163,6 +164,31 @@ export const persistVideoConversation = async (record: VideoConversationRecord):
         auth0_id = coalesce(excluded.auth0_id, video_conversations.auth0_id),
         updated_at = now();
     `
+  })
+}
+
+/** Retention for scan/upload metadata (IP/UA/file name/scan payload). */
+export const videoConversationRetentionDays = (): number =>
+  envInt('VIDEO_CONVERSATION_RETENTION_DAYS', 90, 7, 3650)
+
+/**
+ * Delete old scan/upload metadata rows. Safe: consumers LEFT JOIN this table and
+ * only read cosmetic file metadata; analysis_history keeps the analysis record.
+ */
+export const pruneVideoConversations = async (
+  days = videoConversationRetentionDays(),
+): Promise<number> => {
+  const retention = Math.max(1, Math.floor(days))
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ count: string | number }[]>`
+      select count(*) as count
+      from (
+        delete from video_conversations
+        where created_at < now() - (${retention} * interval '1 day')
+        returning 1
+      ) t;
+    `
+    return Number(rows?.[0]?.count ?? 0)
   })
 }
 

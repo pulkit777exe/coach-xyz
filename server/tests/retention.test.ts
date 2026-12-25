@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
 import { retentionDays } from '../src/lib/analysisPolicy'
+import { videoConversationRetentionDays } from '../src/lib/analyses'
 
 function setEnv(value: string | undefined) {
   if (value === undefined) {
@@ -10,8 +11,17 @@ function setEnv(value: string | undefined) {
   }
 }
 
+function setVideoEnv(value: string | undefined) {
+  if (value === undefined) {
+    delete (process.env as Record<string, string | undefined>).VIDEO_CONVERSATION_RETENTION_DAYS
+  } else {
+    process.env.VIDEO_CONVERSATION_RETENTION_DAYS = value
+  }
+}
+
 afterEach(() => {
   setEnv(undefined)
+  setVideoEnv(undefined)
 })
 
 describe('retentionDays', () => {
@@ -32,5 +42,42 @@ describe('retentionDays', () => {
     expect(retentionDays()).toBe(3650)
     setEnv('abc')
     expect(retentionDays()).toBe(365)
+  })
+})
+
+describe('videoConversationRetentionDays', () => {
+  test('defaults to 90 days', () => {
+    setVideoEnv(undefined)
+    expect(videoConversationRetentionDays()).toBe(90)
+  })
+
+  test('honors explicit values', () => {
+    setVideoEnv('45')
+    expect(videoConversationRetentionDays()).toBe(45)
+  })
+
+  test('clamps to 7..3650 and falls back on garbage', () => {
+    setVideoEnv('1')
+    expect(videoConversationRetentionDays()).toBe(7)
+    setVideoEnv('99999')
+    expect(videoConversationRetentionDays()).toBe(3650)
+    setVideoEnv('abc')
+    expect(videoConversationRetentionDays()).toBe(90)
+  })
+})
+
+describe('pruneOldVideoConversations wrapper', () => {
+  test('returns count from prune function', async () => {
+    const { pruneOldVideoConversations } = await import('../src/lib/workerJobs')
+    expect(await pruneOldVideoConversations(async () => 3)).toBe(3)
+  })
+
+  test('swallows errors and returns 0', async () => {
+    const { pruneOldVideoConversations } = await import('../src/lib/workerJobs')
+    expect(
+      await pruneOldVideoConversations(async () => {
+        throw new Error('boom')
+      }),
+    ).toBe(0)
   })
 })

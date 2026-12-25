@@ -51,6 +51,7 @@ import {
   handleAnalysisFailure,
   handleReportFailure,
   pruneOldAnalyses,
+  pruneOldVideoConversations,
   runAiReportProcessor,
   runAnalysisProcessor,
   startSweeps,
@@ -554,6 +555,7 @@ const doBootReal = async () => {
         () => {
           if (isDbBackingOff()) return
           void pruneOldAnalyses()
+          void pruneOldVideoConversations()
           void pruneExpiredShareTokens()
             .then((pruned) => {
               if (pruned > 0) logEvent('info', 'share_tokens_pruned', { rows: pruned })

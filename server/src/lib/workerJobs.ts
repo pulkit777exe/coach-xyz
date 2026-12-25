@@ -9,7 +9,7 @@ import { logEvent } from './log'
 import { envInt } from './env'
 import { getEngineJobStatus, markEngineJobFailed, analyzeVideo } from './engine'
 import { getJob } from './jobs'
-import { persistAnalysisStatus } from './analyses'
+import { persistAnalysisStatus, pruneVideoConversations } from './analyses'
 import { pruneRetention } from './analysisPolicy'
 import { generateAiReport, persistAiReportRecord, updateAiReportJob } from './aiReportData'
 
@@ -43,8 +43,7 @@ export const RETENTION_SWEEP_INITIAL_DELAY_MS = 60_000
 
 export const SHUTDOWN_TIMEOUT_MS = 10_000
 
-export const getAnalysisWorkerConcurrency = (): number =>
-  envInt('WORKER_CONCURRENCY', 1, 1, 16)
+export const getAnalysisWorkerConcurrency = (): number => envInt('WORKER_CONCURRENCY', 1, 1, 16)
 export const getReportWorkerConcurrency = (): number =>
   envInt('REPORT_WORKER_CONCURRENCY', 1, 1, 16)
 
@@ -420,6 +419,22 @@ export async function pruneOldAnalyses(
     return pruned
   } catch (err) {
     logEvent('error', 'retention_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: prune old scan/upload metadata rows. */
+export async function pruneOldVideoConversations(
+  prune: () => Promise<number> = pruneVideoConversations,
+): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'video_conversations_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'video_conversations_prune_error', { error: String(err) })
     return 0
   }
 }
