@@ -113,6 +113,50 @@ describe('POST /api/scan-video (streamed)', () => {
     expect(res.status).toBe(413)
   })
 
+  test('saves real filename, mime type and byte count when no video is registered', async () => {
+    process.env.SERVICE_TOKEN = 'test-token'
+    const persisted: Array<{ fileName: string; fileMimeType: string; fileSizeBytes: number }> = []
+    const app = new Elysia().use(
+      scanRoute({
+        checkScanLimit: async () => ({ allowed: true, remaining: 9, reset: Date.now() + 60_000 }),
+        verifyAttributionToken: () => null,
+        scanUploadStream: async (stream) => {
+          await readAll(stream)
+          return RESULT
+        },
+        persistVideoConversation: async (record) => {
+          persisted.push({
+            fileName: record.fileName,
+            fileMimeType: record.fileMimeType,
+            fileSizeBytes: record.fileSizeBytes,
+          })
+        },
+        updateVideoProbe: async () => undefined,
+        getVideoByStorageKey: async () => null as never,
+      }),
+    )
+
+    const boundary = 'BOUNDARY'
+    const file = new Uint8Array([1, 2, 3, 4, 5, 6, 7])
+    const head = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="swing.mp4"\r\nContent-Type: video/mp4\r\n\r\n`
+    const tail = `\r\n--${boundary}--\r\n`
+    const enc = new TextEncoder()
+    const body = new Uint8Array([...enc.encode(head), ...file, ...enc.encode(tail)])
+
+    const res = await app.handle(
+      new Request('http://localhost/api/scan-video', {
+        method: 'POST',
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        body,
+      }),
+    )
+
+    expect(res.status).toBe(200)
+    expect(persisted).toEqual([
+      { fileName: 'swing.mp4', fileMimeType: 'video/mp4', fileSizeBytes: 7 },
+    ])
+  })
+
   test('an attributed caller gets the larger cap', async () => {
     process.env.SERVICE_TOKEN = 'test-token'
     process.env.SCAN_UPLOAD_MAX_MB = '2' // 2MB + 1MB overhead

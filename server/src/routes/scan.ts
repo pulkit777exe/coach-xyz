@@ -26,6 +26,7 @@ import { listMembershipsForUser as defaultListMembershipsForUser } from '../lib/
 import { serviceGuardEnabled } from '../lib/serviceGuard'
 import { MULTIPART_OVERHEAD_BYTES, anonScanUploadMaxBytes, scanUploadMaxBytes } from '../lib/limits'
 import { capStream } from '../lib/uploadStream'
+import { probeMultipartFile } from '../lib/multipartProbe'
 import { envInt } from '../lib/env'
 import type { ScanResult } from '../types'
 import { verifyJobAccess as defaultVerifyJobAccess } from '../lib/jobAccess'
@@ -191,12 +192,18 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
             // Count real bytes: a chunked upload (no Content-Length) still
             // cannot exceed the caller's cap.
             const capped = capStream(source, maxBytes + MULTIPART_OVERHEAD_BYTES)
+            const probed = probeMultipartFile(capped.stream, contentType)
             try {
               const result = await scanUploadStream(
-                capped.stream,
+                probed.stream,
                 contentType,
                 requestIdFrom(request),
               )
+              const fileMeta = await probed.metadata.catch(() => ({
+                fileName: null,
+                mimeType: null,
+                sizeBytes: 0,
+              }))
 
               // The intent registered the real file metadata under its key;
               // the engine mints a different object key, so look it up here.
@@ -205,15 +212,16 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
                 intentKey && intentKey.length <= 512
                   ? await getVideoByStorageKey(intentKey).catch(() => null)
                   : null
-              const declaredSize = Number.isFinite(declared) ? declared : 0
               await persistScanResult(
                 request,
                 result,
                 {
-                  name: registered?.file_name || 'upload',
-                  // The multipart envelope type is not the video MIME.
-                  type: registered?.mime_type || 'video/mp4',
-                  size: typeof registered?.size_bytes === 'number' ? registered.size_bytes : 0,
+                  name: registered?.file_name || fileMeta.fileName || 'upload',
+                  type: registered?.mime_type || fileMeta.mimeType || 'video/mp4',
+                  size:
+                    typeof registered?.size_bytes === 'number'
+                      ? registered.size_bytes
+                      : fileMeta.sizeBytes,
                 },
                 registered?.storage_key,
               )
