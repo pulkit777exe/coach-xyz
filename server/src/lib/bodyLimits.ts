@@ -1,16 +1,18 @@
 // ── Declared body limits ────────────────────────────────────────────────────
 // Pure check used by the HTTP edge before parsing. Declared sizes are rejected
-// early (413); missing/invalid lengths are allowed through because the server
-// enforces maxRequestBodySize and the scan route counts streamed bytes.
+// early (413). Non-multipart body-bearing requests must declare a length so a
+// chunked body cannot bypass the JSON/body cap (scan counts streamed bytes).
 
 export type BodyLimitVerdict =
   | { ok: true }
   | {
       ok: false
-      status: 400 | 413
-      code: 'INVALID_REQUEST' | 'FILE_TOO_LARGE'
+      status: 400 | 411 | 413
+      code: 'INVALID_REQUEST' | 'LENGTH_REQUIRED' | 'FILE_TOO_LARGE'
       message: string
     }
+
+const METHODS_WITH_BODY = new Set(['POST', 'PUT', 'PATCH'])
 
 export const checkDeclaredBody = (input: {
   method: string
@@ -42,6 +44,15 @@ export const checkDeclaredBody = (input: {
 
   if (declared !== null && (declared as number) > input.maxBytes) {
     return { ok: false, status: 413, code: 'FILE_TOO_LARGE', message: 'Request body is too large.' }
+  }
+
+  if (METHODS_WITH_BODY.has(input.method.toUpperCase()) && declared === null) {
+    return {
+      ok: false,
+      status: 411,
+      code: 'LENGTH_REQUIRED',
+      message: 'Content-Length is required for this request.',
+    }
   }
 
   return { ok: true }

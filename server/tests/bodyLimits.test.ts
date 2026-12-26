@@ -23,8 +23,12 @@ describe('checkDeclaredBody', () => {
     })
   })
 
-  test('allows a missing Content-Length (runtime caps still apply)', () => {
-    expect(checkDeclaredBody({ ...base, contentLength: null })).toEqual({ ok: true })
+  test('rejects a non-multipart body-bearing request with no Content-Length', () => {
+    expect(checkDeclaredBody({ ...base, contentLength: null })).toMatchObject({
+      ok: false,
+      status: 411,
+      code: 'LENGTH_REQUIRED',
+    })
   })
 
   test('rejects a malformed Content-Length instead of treating it as zero', () => {
