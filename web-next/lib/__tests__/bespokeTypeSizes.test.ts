@@ -117,7 +117,8 @@ describe('the doc states ONE bespoke rule, and the tree agrees with it', () => {
     for (const s of sites) counts.set(s.px, (counts.get(s.px) ?? 0) + 1)
     expect(counts.get(18) ?? 0).toBeGreaterThan(0)
     expect(counts.get(26) ?? 0).toBeGreaterThan(0)
-    expect(counts.get(44) ?? 0).toBeGreaterThan(0)
+    // The public page redesign removed the last 44px literal; the fixture below
+    // still proves that the matcher recognizes that size.
     // Above the floor, OR one of the named below-floor exceptions — my first version
     // asserted `px > FLOOR` for every site and failed on the 9px badge and the 10px `<kbd>`,
     // which is the sub-floor rule working exactly as documented and my assertion forgetting

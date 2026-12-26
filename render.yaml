@@ -37,13 +37,19 @@ services:
         sync: false
       - key: ENVIRONMENT
         value: production
+      # Free default: local disk on the attached volume. S3/R2 is optional (needs boto3).
+      - key: STORAGE_BACKEND
+        value: local
+      # Keep rendered results available for downloads (tune to disk size).
+      - key: RESULT_TTL_S
+        value: "2592000"
 
   # ── Server (Bun/Elysia — middleware + Postgres durable queue) ─────────────
   # Free plan is fine: tiny footprint, fits 512 MB. The queue worker lives in
-  # this process; the keepalive workflow (.github/workflows/keepalive.yml) pings
-  # /health every 9 min so the free instance never cold-starts and the worker
-  # stays continuous (engine is on paid starter, so this fits the 750 h/mo free
-  # budget).
+  # this process, so it drains on every wake and at boot; the service is left
+  # to spin down when idle instead of being pinged around the clock. Queued
+  # jobs stay durable in Postgres and an interrupted claim is recovered at
+  # boot (Free web services sleep after 15 min without inbound traffic).
   - type: web
     name: coachai-server
     runtime: docker
@@ -69,6 +75,7 @@ services:
         value: "1"
       - key: RESEND_API_KEY
         sync: false
+      # Full sender address on a verified domain (or a bare verified domain, mapped to noreply@…).
       - key: RESEND_FROM_DOMAIN
         sync: false
       - key: SENTRY_DSN

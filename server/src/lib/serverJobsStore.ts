@@ -196,6 +196,38 @@ export const reclaimStuckJobs = async (
   return rows ?? []
 }
 
+/**
+ * Atomically claim exhausted processing jobs for reconciliation. Keeps them in
+ * `processing` but renews the lease so another sweeper will not pick them up.
+ */
+export const claimExhaustedJobs = async (
+  kind: DurableJobKind,
+  olderThanMs: number,
+  limit = 50,
+): Promise<DurableJob<Record<string, unknown>>[]> => {
+  const rows = await withHistoryStore(
+    (db) =>
+      db<DurableJob<Record<string, unknown>>[]>`
+        update server_jobs set
+          started_at = now(),
+          last_error = coalesce(last_error, '') || '; claimed by stuck-job sweep',
+          updated_at = now()
+        where (kind, key) in (
+          select kind, key from server_jobs
+          where kind = ${kind} and status = 'processing'
+            and started_at is not null
+            and started_at < now() - (${Math.max(1, olderThanMs)} || ' milliseconds')::interval
+            and attempts >= max_attempts
+          limit ${Math.max(1, Math.floor(limit))}
+          for update skip locked
+        )
+        returning kind, key, payload, priority, status, attempts, max_attempts,
+                  next_attempt_at, last_error, started_at, finished_at;
+      `,
+  )
+  return rows ?? []
+}
+
 /** Fail jobs that exhausted attempts in `processing` (sweep target). */
 export const failStuckJobs = async (
   kind: DurableJobKind,

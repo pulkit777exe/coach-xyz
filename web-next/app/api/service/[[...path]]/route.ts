@@ -14,8 +14,12 @@ import { NextRequest, NextResponse } from 'next/server'
 
 const BACKEND = process.env.NEXT_PUBLIC_API_URL
 
+// A sleeping Free backend takes about a minute to wake; let the proxy wait for
+// it instead of being killed at the platform's short default duration.
+export const maxDuration = 60
+
 // Identity-bearing payloads are JSON documents (org rows, reports, invites).
-// The backend's own upload cap is 500 MB, but nothing proxied through this
+// The backend upload cap is 150 MB, but nothing proxied through this
 // handler is an upload — cap the body here so an authenticated caller cannot
 // make Vercel buffer an arbitrary payload. Override only if a real proxied
 // endpoint needs more.
@@ -91,6 +95,9 @@ async function proxy(request: NextRequest, ctx: RouteContext) {
   // backend forwards it to the engine — don't drop it at the proxy hop.
   const requestId = request.headers.get('x-request-id')
   if (requestId) headers.set('x-request-id', requestId)
+  // Retry key for the job POSTs: the backend dedupes it per caller.
+  const idempotencyKey = request.headers.get('idempotency-key')
+  if (idempotencyKey) headers.set('idempotency-key', idempotencyKey)
   if (process.env.SERVICE_TOKEN) headers.set('x-service-token', process.env.SERVICE_TOKEN)
   headers.set('x-verified-auth0-id', verifiedSub)
 

@@ -54,7 +54,13 @@ export async function scanVideoWithProgress(
   if (opts.sessionToken) formFields.session_token = opts.sessionToken
   if (opts.angle) formFields.angle = opts.angle
   return uploadXhr<ScanResult>({
-    url: capabilityUrl('/api/scan-video'),
+    url: (() => {
+      const base = capabilityUrl('/api/scan-video')
+      // Carry the intent key so the server can keep the real file name/size
+      // for history while streaming the multipart body without parsing it.
+      const query = new URLSearchParams({ video_key: intent.key }).toString()
+      return `${base}${base.includes('?') ? '&' : '?'}${query}`
+    })(),
     file,
     fieldName: 'video',
     formFields,

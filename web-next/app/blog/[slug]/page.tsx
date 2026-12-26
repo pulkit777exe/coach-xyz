@@ -11,9 +11,8 @@ export default async function Post({ params }: { params: Promise<{ slug: string 
   const p = postsBySlug.get(slug)
   if (!p) notFound()
   return (
-    <main id="main" tabIndex={-1} className="bg-background text-foreground-strong antialiased">
-      {/* themed banner */}
-      <div className="border-b border-border bg-muted px-6 py-12 text-center lg:px-8">
+    <main id="main" tabIndex={-1} className="landing-site bg-background text-foreground-strong antialiased">
+      <header className="landing-frame landing-section">
         <Link
           href="/blog"
           className="inline-block rounded-[6px] text-body leading-5 text-muted-foreground transition-colors duration-[var(--dur-fast)] hover:text-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
@@ -23,11 +22,11 @@ export default async function Post({ params }: { params: Promise<{ slug: string 
         <p className="mt-4 text-label font-medium tracking-[0.06em] text-muted-foreground uppercase">
           {p.tag}
         </p>
-        <h1 className="mx-auto mt-2 max-w-[720px] text-balance text-[30px] font-bold leading-[1.15] tracking-[-0.02em] sm:text-[40px]">
+        <h1 className="landing-heading mt-2 max-w-[720px]">
           {p.title}
         </h1>
-        <p className="mt-3 text-body leading-5 text-muted-foreground tabular-nums">{p.date}</p>
-      </div>
+        <p className="mt-3 font-mono text-meta leading-5 text-muted-foreground tabular-nums">{p.date}</p>
+      </header>
       <article className="mx-auto max-w-[720px] px-6 py-10 lg:px-8">
         <div className="space-y-5 text-lead leading-[1.6] text-foreground-strong/85">
           {p.body.map((para, i) => (

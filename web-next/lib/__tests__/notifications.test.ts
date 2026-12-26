@@ -64,7 +64,92 @@ describe('notification snapshots', () => {
   })
 })
 
+const lifecycle = () => {
+  const windowHandlers = new Map<string, () => void>()
+  const documentHandlers = new Map<string, () => void>()
+  const windowStub = {
+    addEventListener: vi.fn((type: string, fn: () => void) => windowHandlers.set(type, fn)),
+    removeEventListener: vi.fn((type: string) => windowHandlers.delete(type)),
+  }
+  const documentStub = {
+    visibilityState: 'visible',
+    addEventListener: vi.fn((type: string, fn: () => void) => documentHandlers.set(type, fn)),
+    removeEventListener: vi.fn((type: string) => documentHandlers.delete(type)),
+  }
+  vi.stubGlobal('window', windowStub)
+  vi.stubGlobal('document', documentStub)
+  return { windowHandlers, documentHandlers, documentStub }
+}
+
 describe('subscribeNotifications reconnect policy', () => {
+  it('does not open a stream while the tab is hidden', () => {
+    const { documentStub } = lifecycle()
+    documentStub.visibilityState = 'hidden'
+    const fetchMock = vi.fn(pendingFetch)
+    vi.stubGlobal('fetch', fetchMock)
+
+    const stop = subscribeNotifications(vi.fn(), new AbortController().signal)
+    expect(fetchMock).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('aborts the stream on hide and does not schedule a reconnect', async () => {
+    vi.useFakeTimers()
+    const { documentHandlers, documentStub } = lifecycle()
+    const fetchMock = vi.fn(pendingFetch)
+    vi.stubGlobal('fetch', fetchMock)
+
+    const stop = subscribeNotifications(vi.fn(), new AbortController().signal)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    documentStub.visibilityState = 'hidden'
+    documentHandlers.get('visibilitychange')?.()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('drops an inactive stream and reconnects on the next user input', async () => {
+    vi.useFakeTimers()
+    const { windowHandlers } = lifecycle()
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => {
+      let heartbeat: ReturnType<typeof setInterval> | undefined
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            // The real server sends a heartbeat every 30s; without it the
+            // 90s stream-idle watchdog would reconnect before the activity
+            // timer is the thing under test.
+            heartbeat = setInterval(
+              () => controller.enqueue(new TextEncoder().encode(': heartbeat\n\n')),
+              30_000,
+            )
+          },
+          cancel() {
+            if (heartbeat) clearInterval(heartbeat)
+          },
+        }),
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const stop = subscribeNotifications(vi.fn(), new AbortController().signal)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Ten minutes without input drops the stream; the reconnect budget stays quiet.
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(
+      (fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.signal?.aborted,
+    ).toBe(true)
+
+    windowHandlers.get('pointerdown')?.()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
   it('starts a new attempt after a stalled connection times out', async () => {
     vi.useFakeTimers()
     vi.stubGlobal('window', {

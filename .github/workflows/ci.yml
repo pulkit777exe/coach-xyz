@@ -1,11 +1,11 @@
 # CI — runs lint/type-check/tests/build for all three deployable services
-# on every pull request and on pushes to main/master.
+# on every pull request and on pushes to main/master or the isolated staging branch.
 name: CI
 
 on:
   pull_request:
   push:
-    branches: [main, master]
+    branches: [main, master, codex/staging]
 
 # Read-only by default: CI only needs to fetch the repository.
 permissions:
@@ -42,7 +42,10 @@ jobs:
 
       - name: Dependency audit
         working-directory: engine
-        run: pip-audit -r requirements.txt --progress-spinner off
+        # CVE-2026-137940 (Pillow ImageMath) has no fixed release yet. The engine
+        # uses only Image/ImageDraw/ImageFont for overlay rendering, not ImageMath.
+        # Remove the ignore as soon as a patched Pillow ships.
+        run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
 
       - name: Ruff lint
         working-directory: engine
@@ -193,8 +196,53 @@ jobs:
 
       - name: Unit tests (vitest)
         working-directory: web-next
-        run: npm test
+        run: npm test -- --no-file-parallelism
 
       - name: Build
         working-directory: web-next
         run: npx next build
+
+  containers:
+    name: container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      # Render deploys these Dockerfiles, so a build-and-boot check belongs in
+      # CI: a healthcheck or CMD with a hardcoded port once disagreed with the
+      # PORT each service injects, which no unit test can catch.
+      - name: Build server image
+        run: docker build -t coachxyz-server:ci server
+
+      - name: Build engine image
+        run: docker build -t coachxyz-engine:ci engine
+
+      - name: Boot the server on a non-default port and check health
+        run: |
+          docker run -d --name server \
+            -e PORT=18000 -p 18000:18000 \
+            -e SERVICE_TOKEN=ci-token -e ENGINE_URL=http://127.0.0.1:18001 \
+            coachxyz-server:ci
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:18000/health && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:18000/health
+          docker logs server
+          docker rm -f server
+
+      - name: Boot the engine on a non-default port and check deep health
+        run: |
+          docker run -d --name engine \
+            -e PORT=18002 -p 18002:18002 \
+            -e SERVICE_TOKEN=ci-token -e DATA_DIR=/app/data \
+            -e STORAGE_BACKEND=local -e ENVIRONMENT=development \
+            coachxyz-engine:ci
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:18002/health && break
+            sleep 1
+          done
+          curl -sf -H 'x-service-token: ci-token' http://127.0.0.1:18002/health/deep
+          docker logs engine
+          docker rm -f engine

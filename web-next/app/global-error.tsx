@@ -1,6 +1,8 @@
 'use client'
 
 import * as Sentry from '@sentry/nextjs'
+import BrandMark from '@/components/BrandMark'
+import './globals.css'
 import { useEffect } from 'react'
 
 export default function GlobalError({
@@ -15,11 +17,11 @@ export default function GlobalError({
   }, [error])
 
   return (
-    <html>
+    <html lang="en">
       <body style={{ margin: 0 }}>
         <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
           <div className="w-full max-w-sm rounded-[8px] border border-border bg-card p-6 text-center">
-            <p className="text-[40px] leading-none font-bold text-muted-foreground">C</p>
+            <BrandMark className="mx-auto size-10 text-muted-foreground" />
             <h1 className="mt-4 text-lead leading-6 font-medium text-foreground">
               Something went wrong
             </h1>

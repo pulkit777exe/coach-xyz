@@ -23,8 +23,8 @@ export default function PreferencesSection() {
 
   return (
     <Section title="Preferences">
-      <p className="mb-1 text-meta font-medium leading-[1.4] text-foreground">Appearance</p>
-      <div>
+      <p className="mb-3 text-meta font-medium leading-[1.4] text-foreground">Appearance</p>
+      <div className="rounded-lg border border-border bg-card px-4">
         <SettingRow title="Theme" description="Choose a theme for CoachXYZ on this device.">
           <Select
             items={THEME_ITEMS}
@@ -55,8 +55,8 @@ export default function PreferencesSection() {
           />
         </SettingRow>
       </div>
-      <p className="mb-1 mt-6 text-meta font-medium leading-[1.4] text-foreground">Calendar</p>
-      <div>
+      <p className="mb-3 mt-7 text-meta font-medium leading-[1.4] text-foreground">Calendar</p>
+      <div className="rounded-lg border border-border bg-card px-4">
         <SettingRow
           title="Start week on Monday"
           description="Affects the way the schedule calendar lays out weeks."

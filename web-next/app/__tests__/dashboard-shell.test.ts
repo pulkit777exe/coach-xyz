@@ -35,6 +35,14 @@ describe('loadPage (dashboard/_shell)', () => {
     expect(ctx).toEqual({ session, auth0Id: 'org-1', role: 'owner' })
   })
 
+  test('org gate: redirects players before any staff data fetch', async () => {
+    getSession.mockResolvedValue({ user: { sub: 'auth0|p1' } })
+    getOrgContext.mockResolvedValue({ auth0Id: 'academy', role: 'player' })
+    const students = vi.fn(async () => [])
+    await expect(loadPage('org', { students })).rejects.toThrow('REDIRECT:/dashboard')
+    expect(students).not.toHaveBeenCalled()
+  })
+
   test('org gate: redirects when no session', async () => {
     getSession.mockResolvedValue(null)
 

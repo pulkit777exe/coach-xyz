@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 
 import { getSession } from '@/lib/session'
+import { getOrgContext } from '@/lib/serverData'
 import { changePasswordUrl } from '@/lib/authUrls'
 import { unstable_noStore as noStore } from 'next/cache'
 import SettingsClient, { type SettingsIdentity } from '@/components/org/SettingsClient'
@@ -12,14 +13,12 @@ export const metadata: Metadata = {
 }
 
 /**
- * Deliberately light: session decode + env only — no DB/API awaits. The panel
- * paints the instant the route resolves; profile and org data load client-side
- * inside SettingsClient (fresh values reconcile in, spinners are inline, and
- * there is never a skeleton between click and panel).
+ * Use the selected membership to choose the appropriate settings variant.
+ * The dashboard layout already resolves this same cached org context.
  */
 export default async function SettingsPage() {
   noStore()
-  const session = await getSession()
+  const [session, org] = await Promise.all([getSession(), getOrgContext()])
   if (!session) redirect('/auth/login')
 
   const identity: SettingsIdentity = {
@@ -32,6 +31,10 @@ export default async function SettingsPage() {
   }
 
   return (
-    <SettingsClient variant="dashboard" identity={identity} passwordUrl={changePasswordUrl()} />
+    <SettingsClient
+      variant={org.role === 'player' ? 'player' : 'dashboard'}
+      identity={identity}
+      passwordUrl={changePasswordUrl()}
+    />
   )
 }

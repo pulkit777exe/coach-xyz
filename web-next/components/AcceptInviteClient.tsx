@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Button } from '@/components/9ui/ui/button'
@@ -16,29 +16,29 @@ export default function AcceptInviteClient() {
   const [role, setRole] = useState<string | null>(null)
   const [needsAuth, setNeedsAuth] = useState(false)
 
-  useEffect(() => {
-    if (!token || state !== 'working') return
-    let cancelled = false
-    acceptInvite(token)
-      .then((res) => {
-        if (cancelled) return
-        // The club just joined becomes the active org everywhere.
-        setOrgCookie(res.org_auth0_id)
-        setRole(res.role)
-        setState('done')
-      })
-      .catch((e) => {
-        if (cancelled) return
-        const status = (e as { status?: number } | null)?.status
-        const msg = e instanceof Error ? e.message : 'This invitation is invalid or expired.'
-        setNeedsAuth(status === 401 || /unauthorized|sign in|log in/i.test(msg))
-        setMessage(msg)
-        setState('error')
-      })
-    return () => {
-      cancelled = true
+  const accepting = useRef(false)
+
+  async function redeem() {
+    if (!token || accepting.current) return
+    accepting.current = true
+    setMessage(null)
+    setNeedsAuth(false)
+    setState('working')
+    try {
+      const res = await acceptInvite(token)
+      setOrgCookie(res.org_auth0_id)
+      setRole(res.role)
+      setState('done')
+    } catch (e) {
+      const status = (e as { status?: number } | null)?.status
+      const msg = e instanceof Error ? e.message : 'This invitation is invalid or expired.'
+      setNeedsAuth(status === 401 || /unauthorized|sign in|log in/i.test(msg))
+      setMessage(msg)
+      setState('error')
+    } finally {
+      accepting.current = false
     }
-  }, [token, state])
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center p-6">
@@ -47,7 +47,7 @@ export default function AcceptInviteClient() {
           <CardTitle className="text-lead">Organization invitation</CardTitle>
           <CardDescription>
             {state === 'done'
-              ? `Accepted — you joined as ${role}.`
+              ? `Accepted — you joined as ${role?.replace(/_/g, ' ')}.`
               : 'Redeem your single-use invite link.'}
           </CardDescription>
         </CardHeader>
@@ -62,24 +62,20 @@ export default function AcceptInviteClient() {
               <p className="text-body text-muted-foreground">
                 You&apos;ve been invited to join an organization. This invite link can be used once.
               </p>
-              <Button
-                onClick={() => {
-                  setMessage(null)
-                  setNeedsAuth(false)
-                  setState('working')
-                }}
-              >
-                Accept invitation
-              </Button>
+              <Button onClick={redeem}>Accept invitation</Button>
             </div>
           )}
           {state === 'working' && (
             <p className="text-body text-muted-foreground">Accepting invitation…</p>
           )}
-          {state === 'error' && <p className="text-meta text-destructive">{message}</p>}
+          {state === 'error' && (
+            <p role="alert" className="text-meta text-destructive">
+              {message}
+            </p>
+          )}
           {state === 'done' && (
             <Button nativeButton={false} render={<Link href="/dashboard" />}>
-              Open dashboard
+              {role === 'player' ? 'Open Player Hub' : 'Open coaching workspace'}
             </Button>
           )}
           {state === 'error' && token && (
@@ -96,15 +92,7 @@ export default function AcceptInviteClient() {
                   Log in to accept
                 </Button>
               ) : (
-                <Button
-                  onClick={() => {
-                    setMessage(null)
-                    setNeedsAuth(false)
-                    setState('working')
-                  }}
-                >
-                  Try again
-                </Button>
+                <Button onClick={redeem}>Try again</Button>
               )}
               <Button variant="outline" nativeButton={false} render={<Link href="/" />}>
                 Go home

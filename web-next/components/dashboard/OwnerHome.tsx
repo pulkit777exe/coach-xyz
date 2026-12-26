@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
+import type { ReactNode as WeeklyPanel } from 'react'
 import {
   CalendarDays,
   CalendarIcon,
@@ -23,17 +24,17 @@ import { formatDayWeekday } from '@/lib/date'
 import { analysisScore } from '@/lib/analysis'
 import { formatFormScore } from '@/lib/analysisDisplay'
 
-export const shellClass = 'bg-grid relative mx-auto max-w-[1080px] px-6 py-6 lg:px-8'
+export const shellClass = 'relative mx-auto max-w-[1180px] px-6 py-9 lg:px-10 lg:py-12'
 
 const rowLinkClass =
   'flex h-9 items-center gap-2.5 rounded-[4px] px-2 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
 
-const cardClass = 'rounded-[6px] border border-border bg-card glass-panel p-5'
+const cardClass = 'rounded-lg border border-border bg-card p-5'
 
 const metricLabelClass =
-  'text-label font-medium uppercase leading-[1.3] tracking-[0.08em] text-muted-foreground'
+  'text-meta font-medium leading-[1.3] text-muted-foreground'
 
-const headingClass = 'text-meta font-semibold leading-[1.4] text-foreground'
+const headingClass = 'text-lead font-medium leading-[1.4] text-foreground'
 
 const linkFocusClass =
   'transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
@@ -55,8 +56,8 @@ export function GreetingHeader({ firstName }: { firstName: string }) {
     day: 'numeric',
   })
   return (
-    <header className="mb-7">
-      <h1 className="text-[30px] font-bold leading-[1.2] tracking-[-0.015em] text-foreground">
+    <header className="mb-8 border-b border-border pb-6">
+      <h1 className="text-[32px] font-medium leading-[1.2] tracking-[-0.035em] text-foreground">
         {greeting(now)}, {firstName}.
       </h1>
       <p className="mt-1.5 text-body leading-[1.5] tabular-nums text-muted-foreground">
@@ -140,11 +141,11 @@ export function StatTiles({
   tiles: { label: string; value: number | string; meta?: string }[]
 }) {
   return (
-    <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="mt-7 grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card lg:grid-cols-4">
       {tiles.map((stat) => (
-        <div key={stat.label} className="rounded-[6px] border border-border bg-card px-5 py-4">
+        <div key={stat.label} className="border-b border-r border-border px-5 py-4 [&:nth-child(2n)]:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 lg:border-b-0 lg:[&:nth-child(2n)]:border-r lg:last:border-r-0">
           <p className={metricLabelClass}>{stat.label}</p>
-          <p className="mt-1.5 text-[28px] font-semibold leading-[1.1] tracking-[-0.01em] tabular-nums text-foreground">
+          <p className="mt-1.5 text-[28px] font-mono font-medium leading-[1.1] tracking-[-0.01em] tabular-nums text-foreground">
             {stat.value}
           </p>
           {stat.meta ? (
@@ -233,15 +234,17 @@ function ActionTile({
   icon: React.ElementType
   label: string
 }) {
+  const primary = href === '/dashboard/new-analysis'
   return (
     <Link
       href={href}
-      className="flex items-center gap-3 rounded-[6px] border border-border bg-card p-4 transition-colors duration-150 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+      className={cn(
+        'inline-flex min-h-9 items-center gap-2 rounded-md px-3 py-2 text-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+        primary ? 'bg-foreground text-background hover:bg-foreground/85' : 'border border-border bg-card text-foreground hover:bg-accent',
+      )}
     >
-      <span className="grid size-8 shrink-0 place-items-center rounded-[6px] bg-primary/10 text-primary">
-        <Icon className="size-4" />
-      </span>
-      <span className="text-body leading-5 font-medium text-foreground">{label}</span>
+      <Icon className="size-4 shrink-0" aria-hidden="true" />
+      {label}
     </Link>
   )
 }
@@ -256,16 +259,8 @@ export function QuickActions({ analyze, manageStudents, schedule, invite }: Dash
     ...(invite ? [{ href: '/dashboard/members', icon: UserPlus, label: 'Invite member' }] : []),
   ]
   if (tiles.length === 0) return null
-  const grid =
-    tiles.length >= 4
-      ? 'sm:grid-cols-2 lg:grid-cols-4'
-      : tiles.length === 3
-        ? 'sm:grid-cols-2 lg:grid-cols-3'
-        : tiles.length === 2
-          ? 'sm:grid-cols-2'
-          : ''
   return (
-    <div className={cn('mt-4 grid gap-2', grid)}>
+    <div className="mt-4 flex flex-wrap items-center gap-2">
       {tiles.map((tile) => (
         <ActionTile key={tile.href} {...tile} />
       ))}
@@ -425,7 +420,7 @@ function HealthCard({
           {metrics.map((metric) => (
             <div key={metric.label}>
               <p className={metricLabelClass}>{metric.label}</p>
-              <p className="mt-1 text-[20px] font-semibold leading-[1.2] tabular-nums text-foreground">
+              <p className="mt-1 text-[20px] font-mono font-medium leading-[1.2] tabular-nums text-foreground">
                 {metric.value}
               </p>
             </div>
@@ -480,7 +475,7 @@ function PlanCard({
       {subscription !== null ? (
         <>
           <p className={`mt-4 ${metricLabelClass}`}>Analyses today</p>
-          <p className="mt-1 text-[20px] font-semibold leading-[1.2] tabular-nums text-foreground">
+          <p className="mt-1 text-[20px] font-mono font-medium leading-[1.2] tabular-nums text-foreground">
             {/* An unreadable half reads `—`, never `0`: "0 / 0" would assert a plan that
                 permits no analyses at all, and "0 / 20" would assert no usage was made —
                 both numbers the response does not carry. */}
@@ -556,6 +551,7 @@ function StaffPreview({ members }: { members: OrgMembersResponse | null }) {
 
 export default function OwnerHome({
   firstName,
+  weekly,
   error,
   stats,
   analyses,
@@ -569,6 +565,7 @@ export default function OwnerHome({
   quickActions,
 }: {
   firstName: string
+  weekly?: WeeklyPanel
   error: string | null
   stats: DashboardStats | null
   analyses: DashboardAnalysis[] | null
@@ -599,21 +596,26 @@ export default function OwnerHome({
       <GreetingHeader firstName={firstName} />
       <ErrorBanner show={error !== null} />
 
+      <QuickActions {...quickActions} />
+      {weekly}
       {statCards.length > 0 ? <StatTiles tiles={statCards} /> : null}
 
-      {/* Row 2 — the owner's focal read: org health + plan usage. */}
+      {/* Organization health and plan usage. */}
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
         <HealthCard overview={overview} staffCount={staffCount} />
         <PlanCard subscription={subscription} subscriptionFailed={subscriptionFailed} />
       </div>
 
-      <QuickActions {...quickActions} />
-
-      <StaffPreview members={members} />
-
-      <RecentList analyses={analyses} limit={6} showHistoryLink={showHistoryLink} />
-      <UpcomingList events={events} />
-      <ReportsList reports={reports} limit={4} />
+      <div className="grid gap-x-8 xl:grid-cols-[1.3fr_1fr]">
+        <div>
+          <RecentList analyses={analyses} limit={6} showHistoryLink={showHistoryLink} />
+          <ReportsList reports={reports} limit={4} />
+        </div>
+        <div>
+          <UpcomingList events={events} />
+          <StaffPreview members={members} />
+        </div>
+      </div>
     </div>
   )
 }

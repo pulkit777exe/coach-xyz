@@ -6,6 +6,7 @@ import { getUserByAuth0Id, updateUserProfile, resolveAuth0Id } from '../lib/user
 import { admitAnalysis } from '../lib/admission'
 import {
   decidePlayerAnalysis,
+  playerScheduleScope,
   resolvePlayerScope,
   withPlayerScope,
   withVerified,
@@ -18,7 +19,9 @@ import {
   getStudentPerformanceSeries,
   listReports,
 } from '../lib/orgReports'
-import { listObjectives } from '../lib/orgObjectives'
+import { applyCoachFindingReviews } from '../lib/coachFindingReviews'
+import { getUserAnalysisById } from '../lib/analyses'
+import { listObjectives, submitObjectiveFollowup } from '../lib/orgObjectives'
 import { serviceGuard } from '../lib/serviceGuard'
 import { redactWellness } from '../lib/permissions'
 import { listMembershipsForUser } from '../lib/orgMembers'
@@ -27,6 +30,7 @@ import { checkLimit } from '../lib/ratelimit'
 import { acceptInvite } from '../lib/invites'
 import { auditRoute } from '../lib/audit'
 import { logEvent } from '../lib/log'
+import { envInt } from '../lib/env'
 
 export default new Elysia()
   .use(serviceGuard)
@@ -118,12 +122,16 @@ export default new Elysia()
       request,
       set,
       { events: [], linked: false },
-      async ({ coachAuth0Id }) => {
+      async ({ student, coachAuth0Id }) => {
         const url = new URL(request.url)
         const from = url.searchParams.get('from') ?? undefined
         const to = url.searchParams.get('to') ?? undefined
 
-        const events = await listSchedule(coachAuth0Id, { from, to })
+        // Players see only their own team's events (never the whole org).
+        // Team-less players get none; org-wide rows with a null team_id are
+        // intentionally not exposed to players.
+        const scope = playerScheduleScope(student.team_id)
+        const events = scope ? await listSchedule(coachAuth0Id, { from, to, scope }) : []
         set.status = 200
         return { events, linked: true }
       },
@@ -165,6 +173,27 @@ export default new Elysia()
     )
   })
 
+  .post('/api/me/objectives/:id/followup', async ({ params, body, request, set }) => {
+    const { id } = params
+    const jobId = (body as { job_id?: unknown } | null)?.job_id
+    if (!SESSION_TOKEN_RE.test(id) || typeof jobId !== 'string' || !jobId || jobId.length > 200) {
+      return badRequest(set, 'A valid objective and follow-up analysis are required.')
+    }
+    return withPlayerScope(
+      request,
+      set,
+      { objective: null, linked: false },
+      async ({ student, coachAuth0Id }) => {
+        const objective = await submitObjectiveFollowup(coachAuth0Id, student.id, id, jobId)
+        if (!objective) {
+          set.status = 404
+          return buildError('NOT_FOUND', 'Assignment or eligible follow-up not available.', false)
+        }
+        return { objective, linked: true }
+      },
+    )
+  })
+
   // Own analyses (analysis_history rows linked to the player's student row)
   .get('/api/me/analyses', async ({ request, set }) => {
     return withPlayerScope(
@@ -184,6 +213,46 @@ export default new Elysia()
             summary_json: redactWellness(a.summary_json),
           })),
           linked: true,
+        }
+      },
+    )
+  })
+
+  .get('/api/me/analyses/:jobId', async ({ params, request, set }) => {
+    return withPlayerScope(
+      request,
+      set,
+      { analysis: null, linked: false },
+      async ({ student, coachAuth0Id }) => {
+        const analysis = await getUserAnalysisById(coachAuth0Id, params.jobId)
+        if (!analysis || analysis.student_id !== student.id) {
+          set.status = 404
+          return buildError('NOT_FOUND', 'Analysis not found', false)
+        }
+        const {
+          server_job_id,
+          display_name,
+          requested_at,
+          completed_at,
+          complete,
+          video_ready,
+          error_code,
+          summary_json,
+        } = analysis
+        return {
+          linked: true,
+          analysis: {
+            server_job_id,
+            display_name,
+            requested_at,
+            completed_at,
+            complete,
+            video_ready,
+            error_code,
+            summary_json: redactWellness(
+              await applyCoachFindingReviews(params.jobId, summary_json),
+            ),
+          },
         }
       },
     )
@@ -363,7 +432,7 @@ export default new Elysia()
       // The web caches until expiry, so legitimate use mints rarely.
       const { allowed } = await checkLimit({
         key: `rl:attribution-mint:${verified}`,
-        limit: parseInt(process.env.ATTRIBUTION_MINT_RATE_LIMIT ?? '60', 10),
+        limit: envInt('ATTRIBUTION_MINT_RATE_LIMIT', 60, 1, 100000),
         windowSec: 3600,
       })
       if (!allowed) {

@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/9ui/ui/button'
@@ -291,6 +292,14 @@ export default function ObjectivesSection({
                 <p className="text-body font-medium leading-[1.4] text-foreground">
                   {objective.title}
                 </p>
+                {objective.followup_analysis_job_id && objective.analysis_job_id ? (
+                  <Link
+                    className="text-link text-meta underline"
+                    href={`/dashboard/compare?a=${encodeURIComponent(objective.analysis_job_id)}&b=${encodeURIComponent(objective.followup_analysis_job_id)}`}
+                  >
+                    Review submitted follow-up
+                  </Link>
+                ) : null}
                 {objective.description && (
                   <p className="mt-0.5 line-clamp-2 text-meta text-muted-foreground">
                     {objective.description}
@@ -617,6 +626,14 @@ function ObjectiveBoard({
               {cards.map((o) => (
                 <div key={o.id} className="rounded-[6px] border border-border bg-card p-3">
                   <p className="text-body font-medium leading-snug text-foreground">{o.title}</p>
+                  {o.followup_analysis_job_id && o.analysis_job_id ? (
+                    <Link
+                      className="text-link text-meta underline"
+                      href={`/dashboard/compare?a=${encodeURIComponent(o.analysis_job_id)}&b=${encodeURIComponent(o.followup_analysis_job_id)}`}
+                    >
+                      Review submitted follow-up
+                    </Link>
+                  ) : null}
                   {o.description && (
                     <p className="mt-1 text-meta leading-relaxed text-muted-foreground line-clamp-2">
                       {o.description}

@@ -11,6 +11,7 @@ import { buildReportContent, createReportRecord } from './orgReports'
 import type { ReportType } from './orgEnums'
 import type { CoachAIError } from '../types'
 import { withHistoryStore } from './historyStore'
+import { envInt } from './env'
 
 function engineError(code: string, message: string, retryable = true): CoachAIError {
   return { code, message, layer: 'engine', retryable }
@@ -101,6 +102,28 @@ export async function getAiReportJob(reportJobId: string): Promise<AiReportJob |
       `,
   )
   return rows?.[0] ? asJob(rows[0]) : null
+}
+
+export const aiReportJobRetentionDays = (): number =>
+  envInt('AI_REPORT_JOB_RETENTION_DAYS', 30, 1, 3650)
+
+/** Prune terminal AI report job rows (the report itself lives in coach_reports). */
+export const pruneAiReportJobs = async (days = aiReportJobRetentionDays()): Promise<number> => {
+  const retention = Math.max(1, Math.floor(days))
+  return (
+    (await withHistoryStore(async (db) => {
+      const rows = await db<{ count: string | number }[]>`
+      select count(*) as count
+      from (
+        delete from ai_report_jobs
+        where status in ('done', 'failed')
+          and created_at < now() - (${retention} * interval '1 day')
+        returning 1
+      ) t;
+    `
+      return Number(rows?.[0]?.count ?? 0)
+    })) ?? 0
+  )
 }
 
 // ── Engine adapter ───────────────────────────────────────────────────────────

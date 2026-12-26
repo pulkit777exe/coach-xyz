@@ -104,7 +104,8 @@ def load() -> Settings:
         proxy_max_s=_num("PROXY_MAX_SECONDS", 150),
         proxy_fps=_num("PROXY_FPS", 5),
         session_ttl_s=_num("SESSION_TTL_S", 6 * 3600),
-        result_ttl_s=_num("RESULT_TTL_S", 7 * 86400),
+        # Keep rendered results long enough for downloads; still bounded for local disk.
+        result_ttl_s=_num("RESULT_TTL_S", 30 * 86400),
         cache_ttl_s=max(0, _num("CACHE_TTL_S", 7 * 86400)),
         cache_max_bytes=max(0, int(_num("CACHE_MAX_MB", 1024))) * 1024 * 1024,
     )

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import PlayerObjectiveFollowup from './PlayerObjectiveFollowup'
 import { Spinner } from '@/components/org/Spinner'
 import { Skeleton } from '@/components/9ui/ui/skeleton'
 import { ProgressBar } from '@/components/interior/progress-bar'
@@ -87,7 +88,7 @@ export default function PlayerHub() {
       getMyPerformance(),
       getMyAnalyses(),
       getMyReports(),
-      getMyObjectives().catch(() => ({ objectives: [], linked: false })),
+      getMyObjectives(),
     ])
       .then(([profile, attendance, schedule, performance, analyses, reports, objectives]) => {
         if (cancelled) return
@@ -108,6 +109,14 @@ export default function PlayerHub() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (state.status !== 'ready') return
+    const hash = window.location.hash.slice(1)
+    if (!hash) return
+    const frame = requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView({ block: 'start' }))
+    return () => cancelAnimationFrame(frame)
+  }, [state.status])
 
   if (state.status === 'loading') {
     return (
@@ -235,20 +244,20 @@ export default function PlayerHub() {
   const hubDescription = hubMeta.length > 0 ? hubMeta.join(' · ') : undefined
 
   return (
-    <div className="mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
+    <div className="mx-auto max-w-[1180px] px-6 py-9 lg:px-10">
       <PageHeader
         trail={['My Hub', student.full_name || 'Details']}
         title={student.full_name || 'My Hub'}
         description={hubDescription}
       />
       {/* KPI stat tiles */}
-      <div className="mt-8 mb-8 grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div className="my-8 grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card lg:grid-cols-5">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="rounded-[6px] border border-border bg-card p-5">
-            <p className="mb-3 text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
+          <div key={kpi.label} className="border-b border-r border-border p-5 last:border-b-0 lg:border-b-0 lg:last:border-r-0">
+            <p className="mb-3 text-meta font-medium text-muted-foreground">
               {kpi.label}
             </p>
-            <p className="mb-1.5 truncate text-[28px] font-semibold leading-none tabular-nums text-foreground">
+            <p className="mb-1.5 truncate text-[28px] font-mono font-medium leading-none tabular-nums text-foreground">
               {kpi.value}
             </p>
             <p className="truncate text-caption text-muted-foreground">{kpi.detail}</p>
@@ -257,12 +266,12 @@ export default function PlayerHub() {
       </div>
 
       {/* Analyze my video */}
-      <Section icon={<VideoIcon className="size-4" />} title="Analyze My Video">
+      <Section icon={<VideoIcon className="size-4" />} title="Analyze My Video" id="analyze">
         <AnalyzeVideoCard auth0Id={profile.user?.auth0_id} onCompleted={refreshAnalyses} />
       </Section>
 
       {/* Schedule */}
-      <Section icon={<CalendarIcon className="size-4" />} title="Schedule">
+      <Section icon={<CalendarIcon className="size-4" />} title="Schedule" id="schedule">
         {schedule.events.length === 0 ? (
           <Empty>No upcoming events.</Empty>
         ) : (
@@ -286,7 +295,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Attendance */}
-      <Section icon={<ClipboardListIcon className="size-4" />} title="Attendance">
+      <Section icon={<ClipboardListIcon className="size-4" />} title="Attendance" id="attendance">
         {attendance.records.length === 0 ? (
           <Empty>No attendance recorded yet.</Empty>
         ) : (
@@ -311,7 +320,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Performance */}
-      <Section icon={<TrendingUpIcon className="size-4" />} title="Performance Trend">
+      <Section icon={<TrendingUpIcon className="size-4" />} title="Performance Trend" id="performance">
         {performance.points.length === 0 ? (
           <Empty>No performance data yet.</Empty>
         ) : (
@@ -333,7 +342,7 @@ export default function PlayerHub() {
                       {point.source === 'analysis' ? 'from analysis' : 'manual'}
                     </p>
                   </div>
-                  <span className="text-[17px] font-semibold tabular-nums text-foreground">
+                  <span className="text-[17px] font-mono font-medium tabular-nums text-foreground">
                     {point.metric_value}
                     {point.unit ? (
                       <span className="text-meta font-normal text-muted-foreground">
@@ -351,7 +360,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Analyses */}
-      <Section icon={<SparklesIcon className="size-4" />} title="Analyses">
+      <Section icon={<SparklesIcon className="size-4" />} title="Analyses" id="analyses">
         {analyses.analyses.length === 0 ? (
           <Empty>No analyses yet.</Empty>
         ) : (
@@ -362,21 +371,26 @@ export default function PlayerHub() {
                 className="flex items-center justify-between gap-4 py-4"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-body font-medium text-foreground">
+                  <Link
+                    className="truncate text-body font-medium text-link hover:underline"
+                    href={`/player/analyses/${encodeURIComponent(analysis.server_job_id)}`}
+                  >
                     {analysis.display_name || 'Untitled video'}
-                  </p>
+                  </Link>
                   <p className="mt-0.5 text-meta text-muted-foreground tabular-nums">
                     {formatDateShort(analysis.requested_at)}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   {analysisScore(analysis) !== null && (
-                    <span className="text-[17px] font-semibold tabular-nums text-foreground">
+                    <span className="text-[17px] font-mono font-medium tabular-nums text-foreground">
                       {formatFormScore(analysisScore(analysis))}
                     </span>
                   )}
-                  <StatusPill tone={analysis.complete ? 'green' : 'gray'}>
-                    {analysis.complete ? 'Done' : 'Processing'}
+                  <StatusPill
+                    tone={analysis.error_code ? 'gray' : analysis.complete ? 'green' : 'gray'}
+                  >
+                    {analysis.error_code ? 'Failed' : analysis.complete ? 'Done' : 'Processing'}
                   </StatusPill>
                 </div>
               </li>
@@ -386,7 +400,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Training objectives (set by your coach) */}
-      <Section icon={<ActivityIcon className="size-4" />} title="Training Objectives">
+      <Section icon={<ActivityIcon className="size-4" />} title="Training Objectives" id="objectives">
         {objectives.objectives.length === 0 ? (
           <Empty>No objectives yet.</Empty>
         ) : (
@@ -400,6 +414,10 @@ export default function PlayerHub() {
                   <p className="mt-0.5 text-meta text-muted-foreground tabular-nums">
                     {objective.due_on ? `Due ${objective.due_on}` : 'No due date'}
                   </p>
+                  {objective.description ? (
+                    <p className="text-body whitespace-pre-line">{objective.description}</p>
+                  ) : null}
+                  <PlayerObjectiveFollowup objective={objective} analyses={analyses.analyses} />
                 </div>
                 <StatusPill tone={objective.status === 'done' ? 'green' : 'gray'}>
                   <span className="capitalize">{objective.status}</span>
@@ -411,7 +429,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Reports */}
-      <Section icon={<ActivityIcon className="size-4" />} title="Reports">
+      <Section icon={<ActivityIcon className="size-4" />} title="Reports" id="reports">
         {reports.reports.length === 0 ? (
           <Empty>No reports yet.</Empty>
         ) : (
@@ -445,17 +463,19 @@ export default function PlayerHub() {
 function Section({
   icon,
   title,
+  id,
   children,
 }: {
   icon: React.ReactNode
   title: string
+  id: string
   children: React.ReactNode
 }) {
   return (
-    <section className="mb-8">
+    <section id={id} className="mb-8 scroll-mt-28">
       <div className="mb-2 flex items-center gap-2 border-b border-border pb-3">
         <span className="text-muted-foreground">{icon}</span>
-        <h2 className="text-lead font-semibold text-foreground">{title}</h2>
+        <h2 className="text-lead font-medium text-foreground">{title}</h2>
       </div>
       {children}
     </section>
@@ -671,7 +691,7 @@ function AnalyzeVideoCard({
         <p className="mt-3 text-body font-medium text-foreground">
           {shownFileName || 'Drop video or click to browse'}
         </p>
-        <p className="mt-1 text-meta text-muted-foreground">MP4, MOV, AVI · 500 MB max</p>
+        <p className="mt-1 text-meta text-muted-foreground">MP4, MOV, AVI · 150 MB max</p>
         <span
           aria-hidden="true"
           className="pointer-events-none mt-3 inline-flex h-8 items-center justify-center rounded-[6px] bg-primary px-3 text-meta font-medium text-primary-foreground"

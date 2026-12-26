@@ -55,7 +55,7 @@ describe('PIPELINE_POLL (single poll config)', () => {
   it('pins interval/timeout/maxFailures in one place', () => {
     expect(PIPELINE_POLL.intervalMs).toBe(2000)
     expect(PIPELINE_POLL.timeoutMs).toBe(12 * 60 * 1000)
-    expect(PIPELINE_POLL.maxFailures).toBe(5)
+    expect(PIPELINE_POLL.maxFailures).toBe(8)
   })
 })
 

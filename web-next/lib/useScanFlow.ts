@@ -5,7 +5,7 @@ import { scanVideoWithProgress, streamScanProgress } from '@/lib/scan'
 import type { CoachAIError } from '@/types'
 import { clientError, engineError, toCoachAIError } from '@/lib/errors'
 import type { ScanResult, UploadProgress } from '@/types'
-import { MAX_FILE_SIZE_BYTES } from '@/types'
+import { ANON_MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES } from '@/lib/uploadLimits'
 
 // ── Shared scan flow ─────────────────────────────────────────────────────────
 // The scan phase (validate → upload → SSE progress → player select → angle
@@ -45,8 +45,11 @@ export interface ScanFlow {
 const invalidTypeError = (): CoachAIError =>
   clientError('INVALID_TYPE', 'Please select a valid video file.')
 
-const tooLargeError = (): CoachAIError =>
-  clientError('FILE_TOO_LARGE', 'File size must be less than 500MB.')
+const tooLargeError = (maxBytes: number): CoachAIError =>
+  clientError(
+    'FILE_TOO_LARGE',
+    `File size must be less than ${Math.round(maxBytes / (1024 * 1024))}MB.`,
+  )
 
 export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
   const [phase, setPhase] = useState<ScanPhase>('idle')
@@ -217,8 +220,10 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         fail(invalidTypeError())
         return
       }
-      if (file.size > MAX_FILE_SIZE_BYTES) {
-        fail(tooLargeError())
+      // Guests get the tight anonymous cap; signed-in callers the full one.
+      const maxBytes = auth0Id ? MAX_FILE_SIZE_BYTES : ANON_MAX_FILE_SIZE_BYTES
+      if (file.size > maxBytes) {
+        fail(tooLargeError(maxBytes))
         return
       }
 
@@ -241,14 +246,15 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         fail(e)
       }
     },
-    [runScan, beginAnalyze, fail],
+    [auth0Id, runScan, beginAnalyze, fail],
   )
 
   const handleAddAngle = useCallback(
     async (file: File, angle: string) => {
       if (!scanResult) return
-      if (!file.type.startsWith('video/') || file.size > MAX_FILE_SIZE_BYTES) {
-        fail(file.type.startsWith('video/') ? tooLargeError() : invalidTypeError())
+      const maxBytes = auth0Id ? MAX_FILE_SIZE_BYTES : ANON_MAX_FILE_SIZE_BYTES
+      if (!file.type.startsWith('video/') || file.size > maxBytes) {
+        fail(file.type.startsWith('video/') ? tooLargeError(maxBytes) : invalidTypeError())
         return
       }
 
@@ -271,7 +277,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         fail(e)
       }
     },
-    [scanResult, runScan, fail],
+    [auth0Id, scanResult, runScan, fail],
   )
 
   const handleAngleChange = useCallback((angle: string) => {

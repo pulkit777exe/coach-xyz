@@ -304,8 +304,6 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       created_at timestamptz not null default now()
     );`,
 
-    `create index if not exists idx_clips_server_job_id on clips (server_job_id);`,
-
     `create table if not exists coach_users (
       id uuid primary key default gen_random_uuid(),
       auth0_id text unique not null,
@@ -380,8 +378,6 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       expires_at timestamptz not null
     );`,
 
-    `create index if not exists share_tokens_expires_idx on share_tokens (expires_at);`,
-
     `create table if not exists ai_report_jobs (
       report_job_id text primary key,
       auth0_id text not null,
@@ -409,14 +405,21 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       updated_at timestamptz not null default now(),
       primary key (kind, key)
     );`,
-
-    `create index if not exists server_jobs_due_idx
-      on server_jobs (kind, status, priority, next_attempt_at)
-      where status = 'queued';`,
   ],
 
-  // ── Level 2: tables referencing students ─────────────────────────────────
+  // ── Level 2: tables with foreign-key dependencies ─────────────────────────────────
   [
+    `create table if not exists coach_finding_reviews (
+      server_job_id text not null,
+      finding_id text not null,
+      review_state text not null check (review_state in ('approved', 'flagged')),
+      correction text,
+      reviewed_by text not null,
+      reviewed_at timestamptz not null default now(),
+      primary key (server_job_id, finding_id),
+      foreign key (server_job_id) references analysis_history(server_job_id) on delete cascade
+    );`,
+
     `create table if not exists attendance (
       id uuid primary key default gen_random_uuid(),
       auth0_id text not null,
@@ -490,6 +493,8 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `alter table analysis_history add column if not exists video_key text;`,
     `alter table analysis_history add column if not exists reanalyzed_from_job_id text;`,
     `alter table analysis_history add column if not exists analysis_kind text not null default 'standard';`,
+    // Optional client-supplied retry key. Nullable so every existing row stays valid.
+    `alter table analysis_history add column if not exists idempotency_key text;`,
 
     `alter table students add column if not exists account_auth0_id text;`,
     // Team assignment must exist before any student query runs — the teams
@@ -497,11 +502,20 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     // student routes are hit first (smoke caught it).
     `alter table students add column if not exists team_id uuid;`,
     `alter table schedule_events add column if not exists team_id uuid;`,
+    `alter table matches add column if not exists demo_fixture_id text;`,
     `alter table share_tokens add column if not exists token_hash text;`,
+    `alter table training_objectives add column if not exists followup_analysis_job_id text;`,
+    `alter table training_objectives add column if not exists followup_submitted_at timestamptz;`,
   ],
 
   // ── Level 4: constraints and indexes ─────────────────────────────────────
   [
+    `create index if not exists idx_clips_server_job_id on clips (server_job_id);`,
+    `create index if not exists share_tokens_expires_idx on share_tokens (expires_at);`,
+    `create index if not exists server_jobs_due_idx
+      on server_jobs (kind, status, priority, next_attempt_at)
+      where status = 'queued';`,
+
     `create index if not exists idx_video_conversations_created_at
       on video_conversations (created_at desc);`,
     `create index if not exists idx_analysis_history_requested_at
@@ -688,6 +702,12 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     `create index if not exists analysis_history_reanalysis_source_idx
       on analysis_history (reanalyzed_from_job_id, requested_at desc)
       where reanalyzed_from_job_id is not null;`,
+    // One job per (caller, retry key). The scope falls back to the client IP
+    // for anonymous callers so a retried anonymous submit also dedupes; the
+    // key is an unguessable client UUID, never an authorization signal.
+    `create unique index if not exists analysis_history_idempotency_idx
+      on analysis_history ((coalesce(auth0_id, client_ip, 'anonymous')), idempotency_key)
+      where idempotency_key is not null;`,
     `create table if not exists coachxyz_schema_migrations (
       name text primary key,
       applied_at timestamptz not null default now()
@@ -753,3 +773,20 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     end $migration$;`,
   ],
 ]
+
+// ── Schema version ──────────────────────────────────────────────────────────
+// Bump when SCHEMA_LEVELS gains a change. The stored version is a downgrade
+// guard: an older build refuses to run against a newer database.
+export const SCHEMA_VERSION = 1
+
+export type SchemaVersionVerdict = 'fresh' | 'upgrade' | 'current' | 'too-new'
+
+export const schemaVersionVerdict = (
+  dbVersion: number | null | undefined,
+  codeVersion: number = SCHEMA_VERSION,
+): SchemaVersionVerdict => {
+  if (dbVersion === null || dbVersion === undefined) return 'fresh'
+  if (dbVersion > codeVersion) return 'too-new'
+  if (dbVersion < codeVersion) return 'upgrade'
+  return 'current'
+}

@@ -5,7 +5,11 @@ import { useRouter, usePathname } from 'next/navigation'
 import { startAnalysis, getJobStatus } from '@/lib/scan'
 import type { CoachAIError } from '@/types'
 import { toCoachAIError } from '@/lib/errors'
-import { startJobPolling, type JobPollingController } from '@/lib/jobPolling'
+import {
+  COLD_START_MAX_FAILURES,
+  startJobPolling,
+  type JobPollingController,
+} from '@/lib/jobPolling'
 import { mapEngineStateToPipeline } from '@/lib/pipelineState'
 import { useScanFlow } from '@/lib/useScanFlow'
 import type { ScanPhase } from '@/lib/useScanFlow'
@@ -58,7 +62,7 @@ export interface Pipeline extends PipelineActions {
 export const PIPELINE_POLL = {
   intervalMs: 2000,
   timeoutMs: 12 * 60 * 1000,
-  maxFailures: 5,
+  maxFailures: COLD_START_MAX_FAILURES,
 } as const
 
 /** Single displayed-progress cap: the bar never hits 100% before completion. */
@@ -152,8 +156,6 @@ export interface PipelineServices {
   onCompleted?: () => void
 }
 
-const BASE = process.env.NEXT_PUBLIC_API_URL
-
 export function usePipeline(
   auth0Id: string | null = null,
   initialJobId: string | null = null,
@@ -190,16 +192,6 @@ export function usePipeline(
     if (lastNotifyKeyRef.current === key) return
     lastNotifyKeyRef.current = key
     notifyRef.current?.error?.(code, message)
-  }, [])
-
-  // ── Keep-alive ping ────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!BASE) return
-    const ping = () =>
-      fetch(`${BASE}/health`, { signal: AbortSignal.timeout(5000) }).catch(() => {})
-    ping()
-    const t = setInterval(ping, 8 * 60 * 1000)
-    return () => clearInterval(t)
   }, [])
 
   // ── Polling ────────────────────────────────────────────────────────────

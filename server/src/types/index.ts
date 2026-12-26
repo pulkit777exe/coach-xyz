@@ -3,7 +3,6 @@
 // Server is the source of truth. Frontend mirrors them.
 
 export const DEFAULT_MODEL = 'gemini-3.8-flash'
-export const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
 
 export type Player = {
   player_index: number

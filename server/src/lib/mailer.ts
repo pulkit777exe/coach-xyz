@@ -3,9 +3,29 @@
 // gracefully: if RESEND_API_KEY is missing, the caller gets a 501-style error
 // and no external request is made.
 
+import { envInt } from './env'
+
 const RESEND_API_URL = 'https://api.resend.com/emails'
-const FROM_DOMAIN = process.env.RESEND_FROM_DOMAIN ?? 'onboarding@resend.dev'
-const FROM_NAME = process.env.RESEND_FROM_NAME ?? 'CoachXYZ'
+const DEFAULT_FROM_ADDRESS = 'onboarding@resend.dev'
+const DEFAULT_FROM_NAME = 'CoachXYZ'
+
+
+/**
+ * Resolves the Resend `from` address from the environment at send time (not
+ * module load, so config changes apply after a restart without stale values).
+ * Accepts a full address (`alerts@yourdomain.com`) or a bare domain verified in
+ * Resend (`yourdomain.com` → `noreply@yourdomain.com`). Empty/whitespace values
+ * fall back to the Resend sandbox sender instead of producing `< >`.
+ */
+export const resolveFromAddress = (env: NodeJS.ProcessEnv = process.env): string => {
+  const raw = (env.RESEND_FROM_DOMAIN ?? '').trim()
+  if (!raw) return DEFAULT_FROM_ADDRESS
+  if (raw.includes('@')) return raw
+  return `noreply@${raw}`
+}
+
+export const resolveFromName = (env: NodeJS.ProcessEnv = process.env): string =>
+  (env.RESEND_FROM_NAME ?? '').trim() || DEFAULT_FROM_NAME
 
 export const emailConfigured = (): boolean => !!process.env.RESEND_API_KEY
 
@@ -36,8 +56,10 @@ export async function sendEmail(args: SendEmailArgs): Promise<MailResult> {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
+    // A hung provider must not pin the request (or the worker) forever.
+    signal: AbortSignal.timeout(envInt('RESEND_TIMEOUT_MS', 10_000, 1_000, 60_000)),
     body: JSON.stringify({
-      from: `${FROM_NAME} <${FROM_DOMAIN}>`,
+      from: `${resolveFromName()} <${resolveFromAddress()}>`,
       to: [args.to],
       subject: args.subject,
       html: args.html,

@@ -6,10 +6,17 @@ import { DEFAULT_MODEL } from '../types'
 import type { CoachAIError } from '../types'
 import { isCoachAIError, isQueueRetryable, wrapEngineError } from './errors'
 import { logEvent } from './log'
+import { envInt } from './env'
 import { getEngineJobStatus, markEngineJobFailed, analyzeVideo } from './engine'
 import { getJob } from './jobs'
-import { persistAnalysisStatus } from './analyses'
+import {
+  persistAnalysisStatus,
+  pruneAnalysisRequestMeta,
+  pruneVideoConversations,
+} from './analyses'
 import { pruneRetention } from './analysisPolicy'
+import { pruneVideos } from './registry'
+import { pruneAiReportJobs } from './aiReportData'
 import { generateAiReport, persistAiReportRecord, updateAiReportJob } from './aiReportData'
 
 /**
@@ -42,10 +49,9 @@ export const RETENTION_SWEEP_INITIAL_DELAY_MS = 60_000
 
 export const SHUTDOWN_TIMEOUT_MS = 10_000
 
-export const getAnalysisWorkerConcurrency = (): number =>
-  Number(process.env.WORKER_CONCURRENCY) || 1
+export const getAnalysisWorkerConcurrency = (): number => envInt('WORKER_CONCURRENCY', 1, 1, 16)
 export const getReportWorkerConcurrency = (): number =>
-  Number(process.env.REPORT_WORKER_CONCURRENCY) || 1
+  envInt('REPORT_WORKER_CONCURRENCY', 1, 1, 16)
 
 // ── Caller-shaped payloads (preserved verbatim) ──────────────────────────────
 
@@ -419,6 +425,68 @@ export async function pruneOldAnalyses(
     return pruned
   } catch (err) {
     logEvent('error', 'retention_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: prune old scan/upload metadata rows. */
+export async function pruneOldVideoConversations(
+  prune: () => Promise<number> = pruneVideoConversations,
+): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'video_conversations_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'video_conversations_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: scrub old request metadata from analysis rows. */
+export async function pruneOldAnalysisRequestMeta(
+  prune: () => Promise<number> = pruneAnalysisRequestMeta,
+): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'analysis_request_meta_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'analysis_request_meta_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: prune old upload-registry rows. */
+export async function pruneOldVideos(prune: () => Promise<number> = pruneVideos): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'videos_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'videos_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: prune terminal AI report job rows. */
+export async function pruneOldAiReportJobs(
+  prune: () => Promise<number> = pruneAiReportJobs,
+): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'ai_report_jobs_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'ai_report_jobs_prune_error', { error: String(err) })
     return 0
   }
 }

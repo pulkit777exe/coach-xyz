@@ -2,6 +2,7 @@ import { withHistoryStoreOrThrow, ensureInitialized } from './historyStore'
 import { SERVICE_HEADERS } from './serviceGuard'
 import { readRequestMeta } from './requestMeta'
 import { logEvent } from './log'
+import { envInt } from './env'
 
 // ── Audit logs (§29) ─────────────────────────────────────────────────────────
 // Append-only record of sensitive organizational actions. Writes are
@@ -187,11 +188,7 @@ export const listAuditLogs = async (orgAuth0Id: string, limit = 50): Promise<Aud
   })
 }
 
-const configuredRetentionDays = Number(process.env.AUDIT_RETENTION_DAYS) || 365
-export const AUDIT_RETENTION_DAYS = Math.min(
-  3650,
-  Math.max(30, Math.floor(configuredRetentionDays)),
-)
+export const AUDIT_RETENTION_DAYS = envInt('AUDIT_RETENTION_DAYS', 365, 30, 3650)
 
 export const pruneAuditLogs = async (retentionDays = AUDIT_RETENTION_DAYS): Promise<number> => {
   const days = Math.max(1, Math.floor(retentionDays))

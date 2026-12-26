@@ -1,11 +1,10 @@
 import Link from 'next/link'
+import BrandMark from '@/components/BrandMark'
 import { redirect } from 'next/navigation'
 import { getSession } from '@/lib/session'
 import { Button } from '@/components/9ui/ui/button'
 
 export const metadata = { title: 'Sign up | CoachXYZ' }
-
-const perks = ['Team rosters', 'Video review', 'Reports']
 
 export default async function SignupPage() {
   const session = await getSession()
@@ -17,21 +16,26 @@ export default async function SignupPage() {
     <main
       id="main"
       tabIndex={-1}
-      className="grid min-h-[calc(100vh-56px)] place-items-center bg-background px-6 py-10"
+      className="grid min-h-[calc(100dvh-56px)] place-items-center bg-background px-6 py-10"
     >
-      <div className="w-full max-w-[400px] rounded-[8px] border border-border bg-background p-6 text-body leading-5 text-foreground-strong">
-        <h1 className="text-[24px] font-bold leading-tight tracking-[-0.01em]">
+      <div className="w-full max-w-[360px] py-8 text-body leading-5 text-foreground-strong">
+        <div className="mb-6 flex items-center justify-center gap-2">
+          <BrandMark className="size-7 shrink-0" />
+          <span className="text-[22px] font-medium tracking-tight">Coach<span className="font-pixel-circle">XYZ</span></span>
+        </div>
+        <h1 className="text-center text-lead font-medium leading-tight tracking-[-0.025em]">
           Create your coaching workspace
         </h1>
-        <p className="mt-1.5 text-body leading-5 text-muted-foreground">
+        <p className="mt-1.5 text-center text-body leading-5 text-muted-foreground">
           Set up a workspace for your coaching team. If your academy invited you, open that
           invitation to join its workspace.
         </p>
         <div className="mt-6">
           <Button
+            variant="neutral"
             nativeButton={false}
             render={<a href="/auth/login?screen_hint=signup&returnTo=/dashboard" />}
-            className="h-10 w-full rounded-[6px] bg-primary text-body leading-5 font-medium text-primary-foreground hover:bg-primary-hover"
+            className="h-10 w-full rounded-[6px] text-body leading-5 font-medium"
           >
             Create account
           </Button>
@@ -45,19 +49,12 @@ export default async function SignupPage() {
             </Link>
           </p>
         </div>
-        {/* hairline divider + perks */}
-        <div className="mt-6 border-t border-border pt-4">
-          <ul className="grid grid-cols-3 gap-3 text-center">
-            {perks.map((perk) => (
-              <li
-                key={perk}
-                className="flex flex-col items-center gap-1 text-caption leading-4 text-muted-foreground"
-              >
-                <span className="font-medium text-foreground-strong">{perk}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <p className="mt-6 text-center text-caption leading-5 text-muted-foreground">
+          By continuing you agree to our{' '}
+          <Link href="/terms" className="text-link hover:underline">Terms</Link>
+          {' '}and{' '}
+          <Link href="/privacy" className="text-link hover:underline">Privacy</Link>.
+        </p>
       </div>
     </main>
   )

@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
 import { beforeAll, describe, expect, test } from 'bun:test'
+import { Elysia } from 'elysia'
+import authRoute from '../src/routes/auth'
+import meRoute from '../src/routes/me'
+import orgRoute from '../src/routes/org'
+import membersRoute from '../src/routes/members'
+import teamsRoute from '../src/routes/teams'
 
 import {
   cancelAnalysis,
@@ -24,11 +30,270 @@ import { deleteReport, getReport } from '../src/lib/orgReports'
 import downloadRoute from '../src/routes/download'
 import { enqueueAnalysis } from '../src/lib/workerLifecycle'
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
+import { createObjective, submitObjectiveFollowup } from '../src/lib/orgObjectives'
+import { applyCoachFindingReviews, saveCoachFindingReview } from '../src/lib/coachFindingReviews'
 import { setAttendanceBatch } from '../src/lib/orgAttendance'
 import { inviteOrgMember, listMembershipsForUser, listOrgMembers } from '../src/lib/orgMembers'
 
+test('fresh schema DDL orders each dependency before its indexes, foreign keys and alterations', () => {
+  const levelOf = (sqlFragment: string) =>
+    SCHEMA_LEVELS.findIndex((level) => level.some((statement) => statement.includes(sqlFragment)))
+  for (const [table, dependent] of [
+    ['clips', 'create index if not exists idx_clips_server_job_id'],
+    ['share_tokens', 'create index if not exists share_tokens_expires_idx'],
+    ['server_jobs', 'create index if not exists server_jobs_due_idx'],
+    ['analysis_history', 'create table if not exists coach_finding_reviews'],
+    [
+      'training_objectives',
+      'alter table training_objectives add column if not exists followup_analysis_job_id',
+    ],
+    [
+      'training_objectives',
+      'alter table training_objectives add column if not exists followup_submitted_at',
+    ],
+  ]) {
+    const tableLevel = levelOf(`create table if not exists ${table} (`)
+    expect(tableLevel).toBeGreaterThanOrEqual(0)
+    expect(levelOf(dependent)).toBeGreaterThan(tableLevel)
+  }
+})
+
 describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on Postgres', () => {
   beforeAll(ensureInitialized, 30_000)
+
+  test('four academy roles complete their scoped HTTP workflows using verified identities', async () => {
+    const suffix = randomUUID()
+    const ids = {
+      owner: `fixture|owner-${suffix}`,
+      head: `fixture|head-${suffix}`,
+      junior: `fixture|junior-${suffix}`,
+      player: `fixture|player-${suffix}`,
+      foreign: `fixture|foreign-${suffix}`,
+    }
+    const email = (role: keyof typeof ids) => `${role}-${suffix}@example.com`
+    const org = `/api/org/${encodeURIComponent(ids.owner)}`
+    const previousToken = process.env.SERVICE_TOKEN
+    const token = 'academy-fixture-http-token'
+    process.env.SERVICE_TOKEN = token
+    const app = new Elysia()
+      .use(authRoute)
+      .use(orgRoute)
+      .use(meRoute)
+      .use(membersRoute)
+      .use(teamsRoute)
+    async function call(role: keyof typeof ids, method: string, path: string, body?: unknown) {
+      const res = await app.handle(
+        new Request(`http://staging.test${path}`, {
+          method,
+          headers: {
+            'content-type': 'application/json',
+            'x-service-token': token,
+            'x-verified-auth0-id': ids[role],
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      )
+      type FixtureResponse = {
+        team: { id: string }
+        student: { id: string }
+        token: string
+        role: string
+        students: Array<{ id: string }>
+        objective: { id: string }
+        report: { id: string }
+        objectives: Array<{ id: string }>
+        records: unknown[]
+        analysis: {
+          student_id?: string
+          summary_json: { findings: Array<Record<string, unknown>> }
+        }
+        analyses: Array<{ server_job_id: string }>
+      }
+      return { status: res.status, body: (await res.json()) as FixtureResponse }
+    }
+    const expectStatus = async (
+      role: keyof typeof ids,
+      method: string,
+      path: string,
+      status: number,
+      body?: unknown,
+    ) => {
+      const response = await call(role, method, path, body)
+      expect(response.status, `${role} ${method} ${path}`).toBe(status)
+      return response.body
+    }
+    try {
+      await expectStatus('owner', 'POST', '/api/auth/sync', 200, {
+        sub: ids.owner,
+        name: 'Owner',
+        email: email('owner'),
+        email_verified: true,
+      })
+      const a = (
+        await expectStatus('owner', 'POST', `${org}/teams`, 201, {
+          name: 'Team A',
+          sport: 'football',
+        })
+      ).team.id
+      const b = (
+        await expectStatus('owner', 'POST', `${org}/teams`, 201, {
+          name: 'Team B',
+          sport: 'football',
+        })
+      ).team.id
+      const athlete = (
+        await expectStatus('owner', 'POST', `${org}/students`, 201, {
+          full_name: 'Player A',
+          email: email('player'),
+          sport: 'football',
+          team_id: a,
+        })
+      ).student.id
+      const foreign = (
+        await expectStatus('owner', 'POST', `${org}/students`, 201, {
+          full_name: 'Player B',
+          email: email('foreign'),
+          sport: 'football',
+          team_id: b,
+        })
+      ).student.id
+      for (const role of ['head', 'junior', 'player', 'foreign'] as const) {
+        await expectStatus(role, 'POST', '/api/auth/sync', 200, {
+          sub: ids[role],
+          name: role,
+          email: email(role),
+          email_verified: true,
+        })
+        const membership =
+          role === 'head' ? 'head_coach' : role === 'junior' ? 'junior_coach' : 'player'
+        const invite = await expectStatus('owner', 'POST', `${org}/invites`, 201, {
+          email: email(role),
+          role: membership,
+        })
+        const accepted = await expectStatus(role, 'POST', '/api/me/invites/accept', 200, {
+          token: invite.token,
+        })
+        expect(accepted.role).toBe(membership)
+      }
+      for (const role of ['head', 'junior'] as const) {
+        await expectStatus('owner', 'POST', `${org}/teams/${a}/members`, 201, {
+          member_auth0_id: ids[role],
+          role: 'coach',
+        })
+      }
+      expect((await expectStatus('owner', 'GET', `${org}/students`, 200)).students).toHaveLength(2)
+      for (const role of ['head', 'junior'] as const) {
+        expect(
+          (await expectStatus(role, 'GET', `${org}/students`, 200)).students.map(
+            (row: { id: string }) => row.id,
+          ),
+        ).toEqual([athlete])
+        await expectStatus(role, 'GET', `${org}/students/${foreign}`, 404)
+      }
+      const firstJob = `base-${suffix}`
+      const otherJob = `other-${suffix}`
+      const followupJob = `followup-${suffix}`
+      const authPath = `/api/auth/user/${encodeURIComponent(ids.owner)}/analyses`
+      const fixtureSummary = JSON.stringify({
+        findings: [{ id: 'clip-finding', observation: 'Original finding' }],
+      })
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`insert into analysis_history
+          (server_job_id, engine_job_id, model, auth0_id, student_id, complete, summary_json, requested_at)
+          values
+          (${firstJob}, ${firstJob}, 'fixture', ${ids.owner}, ${athlete}, true, ${fixtureSummary}::text::jsonb, now() - interval '1 day'),
+          (${otherJob}, ${otherJob}, 'fixture', ${ids.owner}, ${foreign}, true, '{}'::jsonb, now() - interval '1 day')`
+        await db`insert into findings (id, server_job_id, category, observation)
+          values ('clip-finding', ${firstJob}, 'technique', 'Original finding')`
+      })
+      expect((await expectStatus('owner', 'GET', authPath, 200)).analyses).toHaveLength(2)
+      for (const role of ['head', 'junior'] as const) {
+        expect(
+          (await expectStatus(role, 'GET', authPath, 200)).analyses.map((row) => row.server_job_id),
+        ).toEqual([firstJob])
+        await expectStatus(role, 'GET', `${authPath}/${otherJob}`, 404)
+        await expectStatus(role, 'GET', `${authPath}/${firstJob}`, 200)
+      }
+      await expectStatus('player', 'GET', authPath, 403)
+      await expectStatus('foreign', 'GET', `/api/me/analyses/${firstJob}`, 404)
+      const reviewPath = `${org}/analyses/${firstJob}/findings/clip-finding`
+      const correction = { review_state: 'approved', correction: 'Coach-confirmed cue' }
+      await expectStatus('junior', 'PATCH', reviewPath, 403, correction)
+      await expectStatus('head', 'PATCH', reviewPath, 200, correction)
+      const reviewed = await expectStatus('player', 'GET', `/api/me/analyses/${firstJob}`, 200)
+      expect(reviewed.analysis.summary_json.findings).toEqual([
+        {
+          id: 'clip-finding',
+          observation: 'Original finding',
+          review_state: 'approved',
+          coach_correction: 'Coach-confirmed cue',
+        },
+      ])
+      const objective = (
+        await expectStatus('head', 'POST', `${org}/objectives`, 201, {
+          student_id: athlete,
+          title: 'Instep kick drill',
+          analysis_job_id: firstJob,
+          finding_id: 'clip-finding',
+          description: '5 repetitions',
+          due_on: '2027-01-01',
+        })
+      ).objective
+      await expectStatus('junior', 'POST', `${org}/objectives`, 403, {
+        student_id: athlete,
+        title: 'Unauthorized assignment',
+      })
+      await expectStatus('junior', 'PUT', `${org}/attendance`, 200, {
+        student_id: athlete,
+        session_date: '2026-12-20',
+        status: 'present',
+      })
+      await expectStatus('junior', 'POST', `${org}/invites`, 403, {
+        email: 'denied@example.com',
+        role: 'player',
+      })
+      await expectStatus('junior', 'POST', `${org}/schedule`, 403, {
+        team_id: a,
+        title: 'Unauthorized practice',
+        starts_at: '2027-01-01T00:00:00Z',
+        event_type: 'practice',
+      })
+      const reports = await expectStatus('junior', 'POST', `${org}/reports`, 201, {
+        student_id: athlete,
+        report_type: 'progress',
+        title: 'Weekly progress',
+      })
+      expect(reports.report.id).toBeTruthy()
+      const personal = await expectStatus('player', 'GET', '/api/me/objectives', 200)
+      expect(personal.objectives.map((row: { id: string }) => row.id)).toContain(objective.id)
+      expect((await expectStatus('player', 'GET', '/api/me/attendance', 200)).records).toHaveLength(
+        1,
+      )
+      await expectStatus('player', 'GET', `/api/me/reports/${reports.report.id}`, 200)
+      await expectStatus('foreign', 'GET', `/api/me/reports/${reports.report.id}`, 404)
+      expect(
+        (await expectStatus('foreign', 'GET', '/api/me/objectives', 200)).objectives,
+      ).toHaveLength(0)
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`insert into analysis_history
+          (server_job_id, engine_job_id, model, auth0_id, student_id, complete, summary_json, requested_at)
+          values (${followupJob}, ${followupJob}, 'fixture', ${ids.owner}, ${athlete}, true, '{}'::jsonb, now() + interval '1 hour')`
+      })
+      const followupPath = `/api/me/objectives/${objective.id}/followup`
+      await expectStatus('foreign', 'POST', followupPath, 404, { job_id: followupJob })
+      await expectStatus('player', 'POST', followupPath, 404, { job_id: otherJob })
+      await expectStatus('player', 'POST', followupPath, 404, { job_id: firstJob })
+      await expectStatus('player', 'POST', followupPath, 200, { job_id: followupJob })
+      await expectStatus('player', 'POST', followupPath, 404, { job_id: followupJob })
+      await expectStatus('head', 'PATCH', `${org}/objectives/${objective.id}`, 200, {
+        status: 'done',
+      })
+      await expectStatus('player', 'GET', `${org}/students`, 403)
+    } finally {
+      if (previousToken === undefined) delete process.env.SERVICE_TOKEN
+      else process.env.SERVICE_TOKEN = previousToken
+    }
+  }, 120_000)
 
   test('bootstraps an owner and resolves staff and player memberships from coach_users', async () => {
     const suffix = randomUUID()
@@ -60,11 +325,88 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       role: 'head_coach',
       display_name: 'Academy Owner',
     })
+    expect(await listMembershipsForUser(staffId)).toContainEqual({
+      org_auth0_id: staffId,
+      role: 'owner',
+      display_name: 'Test Coach',
+      has_workspace_data: false,
+    })
+    expect(
+      (await listMembershipsForUser(orgId)).find((o) => o.org_auth0_id === orgId),
+    ).toMatchObject({ role: 'owner', has_workspace_data: true })
+
     expect(await listMembershipsForUser(playerId)).toContainEqual({
       org_auth0_id: orgId,
       role: 'player',
       display_name: 'Academy Owner',
     })
+  })
+
+  test('links coach feedback and permits only the assigned athlete’s completed follow-up', async () => {
+    const org = `fixture|coaching-${randomUUID()}`
+    const studentId = randomUUID()
+    const otherId = randomUUID()
+    const first = `base-${randomUUID()}`
+    const next = `next-${randomUUID()}`
+    const foreign = `other-${randomUUID()}`
+    try {
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`insert into students (id, auth0_id, full_name) values
+          (${studentId}, ${org}, 'Assigned'), (${otherId}, ${org}, 'Other')`
+        await db`insert into analysis_history (server_job_id, engine_job_id, model, auth0_id, student_id, complete, summary_json, requested_at) values
+          (${first}, ${first}, 'sample', ${org}, ${studentId}, true, '{}'::jsonb, now() - interval '1 day'),
+          (${next}, ${next}, 'sample', ${org}, ${studentId}, true, '{}'::jsonb, now() + interval '1 hour'),
+          (${foreign}, ${foreign}, 'sample', ${org}, ${otherId}, true, '{}'::jsonb, now() + interval '1 hour')`
+        await db`insert into findings (id, server_job_id, category, observation) values ('f1', ${first}, 'technique', 'Original')`
+      })
+      expect(await saveCoachFindingReview(org, first, 'f1', org, 'flagged', 'Coach note')).toBe(
+        true,
+      )
+      expect(await saveCoachFindingReview(org, first, 'f1', org, 'approved', null)).toBe(false)
+      expect(
+        await applyCoachFindingReviews(first, {
+          findings: [{ id: 'f1', observation: 'Original' }],
+        }),
+      ).toEqual({
+        findings: [
+          {
+            id: 'f1',
+            observation: 'Original',
+            review_state: 'flagged',
+            coach_correction: 'Coach note',
+          },
+        ],
+      })
+      expect(
+        await createObjective(org, org, {
+          title: 'Invalid',
+          student_id: otherId,
+          analysis_job_id: first,
+        }),
+      ).toBeNull()
+      const objective = await createObjective(org, org, {
+        title: 'Practice',
+        student_id: studentId,
+        finding_id: 'f1',
+        analysis_job_id: first,
+      })
+      expect(objective).not.toBeNull()
+      if (!objective) throw new Error('Missing objective')
+      expect(await submitObjectiveFollowup(org, otherId, objective.id, foreign)).toBeNull()
+      expect(await submitObjectiveFollowup(org, studentId, objective.id, foreign)).toBeNull()
+      expect(await submitObjectiveFollowup(org, studentId, objective.id, first)).toBeNull()
+      expect(await submitObjectiveFollowup(org, studentId, objective.id, next)).toMatchObject({
+        followup_analysis_job_id: next,
+      })
+      expect(await submitObjectiveFollowup(org, studentId, objective.id, next)).toBeNull()
+    } finally {
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`delete from training_objectives where org_auth0_id = ${org}`
+        await db`delete from findings where server_job_id = ${first}`
+        await db`delete from analysis_history where auth0_id = ${org}`
+        await db`delete from students where auth0_id = ${org}`
+      })
+    }
   })
 
   test('imports reports from the legacy table once without reviving deleted reports', async () => {
@@ -365,5 +707,57 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       if (previousLimit === undefined) delete process.env.ORG_DAILY_ANALYSIS_LIMIT
       else process.env.ORG_DAILY_ANALYSIS_LIMIT = previousLimit
     }
+  })
+
+  test('concurrent retries with one idempotency key admit exactly one analysis', async () => {
+    const owner = `fixture|idem-${randomUUID()}`
+    const key = `retry-${randomUUID()}`
+    const ids = [randomUUID(), randomUUID()]
+    const engineIds = ids.map(() => randomUUID())
+
+    const outcomes = await Promise.all(
+      ids.map((id, i) =>
+        enqueueAnalysis(
+          {
+            server_job_id: id,
+            engine_job_id: engineIds[i],
+            session_token: null,
+            player_index: null,
+            video_key: null,
+          },
+          {
+            serverJobId: id,
+            engineJobId: engineIds[i],
+            sessionToken: null,
+            playerIndex: null,
+            model: 'fixture',
+            auth0Id: owner,
+            clientIp: null,
+            userAgent: null,
+            idempotencyKey: key,
+          },
+        ),
+      ),
+    )
+
+    const effective = new Set(outcomes.map((outcome) => outcome.serverJobId))
+    expect(effective.size).toBe(1)
+    expect(outcomes.filter((outcome) => outcome.duplicate === false)).toHaveLength(1)
+
+    const [jobId] = [...effective]
+    const history = await withHistoryStoreOrThrow(
+      (db) => db<{ server_job_id: string }[]>`
+        select server_job_id from analysis_history where idempotency_key = ${key};
+      `,
+    )
+    expect(history).toHaveLength(1)
+    expect(history[0].server_job_id).toBe(jobId)
+
+    const queued = await withHistoryStoreOrThrow(
+      (db) => db<{ key: string }[]>`
+        select key from server_jobs where kind = 'analysis' and key = ${jobId};
+      `,
+    )
+    expect(queued).toHaveLength(1)
   })
 })

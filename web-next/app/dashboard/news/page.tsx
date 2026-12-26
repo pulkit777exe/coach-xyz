@@ -1,3 +1,4 @@
+import { toISODate } from '@/lib/date'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
@@ -5,6 +6,7 @@ import { unstable_noStore as noStore } from 'next/cache'
 import { ArrowUpRight, Newspaper } from 'lucide-react'
 
 import { getSession } from '@/lib/session'
+import { getOrgContext, orgMatches, orgTeams } from '@/lib/serverData'
 import {
   NEWS_SPORT_LABEL,
   NEWS_SPORTS,
@@ -12,6 +14,7 @@ import {
   fetchNews,
   formatNewsTime,
   normalizeNewsSport,
+  prioritizeCoachNews,
   type NewsArticle,
   type NewsSport,
 } from '@/lib/news'
@@ -100,7 +103,41 @@ export default async function NewsPage({
   if (!session) redirect('/auth/login')
 
   const sport = normalizeNewsSport(params.sport)
-  const { articles, failures, sources } = await fetchNews(sport)
+  const [bundle, context] = await Promise.all([
+    fetchNews(sport),
+    getOrgContext()
+      .then(async ({ auth0Id, role }) => {
+        if (role === 'player') return null
+        const [teamResult, matchResult] = await Promise.all([
+          orgTeams(auth0Id),
+          orgMatches(auth0Id),
+        ])
+        const teams = new Map(teamResult.teams.map((team) => [team.id, team]))
+        const today = toISODate(new Date())
+        const nextMatchByTeam = new Map<string, { sport: string; opponent: string }>()
+        const upcoming = matchResult.matches
+          .filter((match) => !!match.match_on && match.match_on >= today)
+          .sort((a, b) => (a.match_on ?? '').localeCompare(b.match_on ?? ''))
+        for (const match of upcoming) {
+          const team = match.team_id ? teams.get(match.team_id) : null
+          if (team?.sport && match.opponent && !nextMatchByTeam.has(team.id)) {
+            nextMatchByTeam.set(team.id, {
+              sport: team.sport.toLowerCase().trim(),
+              opponent: match.opponent,
+            })
+          }
+        }
+        return {
+          sports: teamResult.teams.flatMap((team) => (team.sport ? [team.sport] : [])),
+          opponents: Array.from(nextMatchByTeam.values()),
+        }
+      })
+      .catch(() => null),
+  ])
+  const { failures, sources } = bundle
+  const articles = context
+    ? prioritizeCoachNews(bundle.articles, context.sports, context.opponents)
+    : bundle.articles
   const [hero, ...rest] = articles
   const hasAnyClearedSource = enabledNewsFeeds().length > 0
   const hasSportSource = sources.length > 0
@@ -123,6 +160,11 @@ export default async function NewsPage({
           </div>
         </div>
 
+        {context?.sports.length ? (
+          <p className="mt-3 text-meta text-muted-foreground">
+            Stories relevant to your teams’ sports and next recorded opponents appear first.
+          </p>
+        ) : null}
         <nav aria-label="News sport" className="mt-4 flex flex-wrap gap-1.5">
           {NEWS_SPORTS.map((item) => {
             const active = item === sport
@@ -172,7 +214,7 @@ export default async function NewsPage({
           {hero.imageUrl ? <StoryImage article={hero} hero /> : null}
           <div className="min-w-0">
             <p className="text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-              Lead story
+              {context?.sports.length ? 'Relevant story' : 'Lead story'}
             </p>
             <h2 className="mt-2 text-lead font-semibold leading-[1.35] tracking-[-0.01em] text-foreground">
               <StoryLink article={hero} />
@@ -198,7 +240,7 @@ export default async function NewsPage({
                 id="latest-stories"
                 className="text-lead font-semibold tracking-[-0.01em] text-foreground"
               >
-                Latest stories
+                More stories
               </h2>
               <p className="mt-0.5 text-meta text-muted-foreground">
                 {rest.length} more from {NEWS_SPORT_LABEL[sport].toLowerCase()}

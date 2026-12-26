@@ -1,3 +1,8 @@
+import {
+  applyCoachFindingReviews,
+  findLegacyReviewTarget,
+  saveCoachFindingReview,
+} from '../lib/coachFindingReviews'
 import { Elysia } from 'elysia'
 import { UUID_PARAM_RE } from '../types'
 import { upsertUser, getUserByAuth0Id, resolveAuth0Id } from '../lib/users'
@@ -15,7 +20,6 @@ import {
   findingsToCsv,
   getFindingsTrend,
   getStudentFindings as defaultGetStudentFindings,
-  reviewFinding,
 } from '../lib/findings'
 import { parseFindingsTrendQuery, type FindingsTrendQuery } from '../lib/findingsPolicy'
 export type { FindingsTrendQuery }
@@ -178,8 +182,14 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
         const dateFrom = (url.searchParams.get('dateFrom') || '').trim()
         const dateTo = (url.searchParams.get('dateTo') || '').trim()
 
+        const access = serviceGuardEnabled() ? await resolveCaller(auth0Id, request) : null
+        if (access && (!access.can('analysis.read') || access.role === 'player')) {
+          set.status = 403
+          return buildError('FORBIDDEN', 'Staff analysis access required.', false)
+        }
         const { analyses, total } = await getUserAnalyses(auth0Id, limit, offset, {
           unlinked,
+          scopeTeamIds: access && access.role !== 'owner' ? access.teamIds : null,
           ...(q ? { q } : {}),
           ...(status ? { status } : {}),
           ...(sport ? { sport } : {}),
@@ -208,26 +218,49 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
           return buildError('NOT_FOUND', 'Analysis not found', false)
         }
 
+        if (serviceGuardEnabled()) {
+          const access = await resolveCaller(auth0Id, request)
+          const athlete = analysis.student_id
+            ? await getStudent(auth0Id, analysis.student_id)
+            : null
+          if (
+            !access.can('analysis.read') ||
+            access.role === 'player' ||
+            (access.role !== 'owner' && (!athlete?.team_id || !access.canSeeTeam(athlete.team_id)))
+          ) {
+            set.status = 404
+            return buildError('NOT_FOUND', 'Analysis not found', false)
+          }
+        }
+
         // Wellness signals stay behind the medical boundary (§5).
         const caller = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
         const maySee = await resolveMedicalAccess(auth0Id, caller)
         set.status = 200
         return {
-          analysis: maySee
-            ? analysis
-            : {
-                ...analysis,
-                summary_json: redactWellness(analysis.summary_json),
-              },
+          analysis: {
+            ...analysis,
+            summary_json: await applyCoachFindingReviews(jobId, analysis.summary_json).then(
+              (summary) => (maySee ? summary : redactWellness(summary)),
+            ),
+          },
         }
       })
-      .get('/api/auth/user/:auth0Id/stats', async ({ params, set }) => {
+      .get('/api/auth/user/:auth0Id/stats', async ({ params, request, set }) => {
         const { auth0Id } = params
         if (!auth0Id) {
           return badRequest(set, 'Missing auth0Id parameter')
         }
 
-        const stats = await getUserStats(auth0Id)
+        const access = serviceGuardEnabled() ? await resolveCaller(auth0Id, request) : null
+        if (access && (!access.can('analysis.read') || access.role === 'player')) {
+          set.status = 403
+          return buildError('FORBIDDEN', 'Staff analysis access required.', false)
+        }
+        const stats = await getUserStats(
+          auth0Id,
+          access && access.role !== 'owner' ? access.teamIds : null,
+        )
         set.status = 200
         return { stats }
       })
@@ -478,16 +511,32 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
           if (review_state !== 'approved' && review_state !== 'flagged') {
             return badRequest(set, 'review_state must be approved or flagged')
           }
+          const target = await findLegacyReviewTarget(auth0Id, findingId)
+          if (!target) {
+            set.status = 404
+            return buildError('NOT_FOUND', 'Finding not found or ambiguous', false)
+          }
           return withUserJob(
             request,
             set,
             {
               auth0Id,
               resourceId: findingId,
+              resource: { teamId: target.team_id },
               permission: 'Finding review requires the finding.review permission',
             },
-            async () => {
-              const updated = await reviewFinding(auth0Id, findingId, review_state)
+            async (caller) => {
+              const updated = Boolean(
+                caller.verified &&
+                (await saveCoachFindingReview(
+                  auth0Id,
+                  target.server_job_id,
+                  findingId,
+                  caller.verified,
+                  review_state,
+                  null,
+                )),
+              )
               if (!updated) {
                 return {
                   status: 404,

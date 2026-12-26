@@ -186,7 +186,7 @@ export default function buildSettingsSections({
       icon: 'security',
       content: (
         <Section title="Security">
-          <div>
+          <div className="rounded-lg border border-border bg-card px-4">
             <SettingRow title="Email Verified">
               {emailVerified ? (
                 <StatusPill tone="green">

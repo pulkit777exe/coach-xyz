@@ -16,6 +16,8 @@ export type TrainingObjective = {
   title: string
   description: string | null
   status: 'active' | 'done' | 'archived'
+  followup_analysis_job_id?: string | null
+  followup_submitted_at?: string | null
   due_on: string | null
   created_by: string | null
   created_at: string
@@ -36,7 +38,12 @@ const OBJECTIVE_STATUSES = ['active', 'done', 'archived'] as const
 
 export const listObjectives = async (
   auth0Id: string,
-  opts: { studentId?: string | null; teamId?: string | null; status?: string | null; scopeTeamIds?: string[] | null } = {},
+  opts: {
+    studentId?: string | null
+    teamId?: string | null
+    status?: string | null
+    scopeTeamIds?: string[] | null
+  } = {},
 ): Promise<TrainingObjective[]> => {
   const scopeIds = (opts.scopeTeamIds ?? []).filter(
     (t): t is string => typeof t === 'string' && t.length > 0,
@@ -82,6 +89,18 @@ export const createObjective = async (
     if (!team) return null
   }
   return withHistoryStoreOrThrow(async (db) => {
+    if (input.analysis_job_id || input.finding_id) {
+      const linked = await db<{ id: string }[]>`
+        select a.server_job_id as id from analysis_history a
+        where a.auth0_id = ${auth0Id} and a.student_id = ${input.student_id ?? null}::uuid
+          and a.server_job_id = ${input.analysis_job_id ?? null}
+          and a.complete = true and a.error_code is null
+          and (${input.finding_id ?? null}::text is null or exists (
+            select 1 from findings f where f.server_job_id = a.server_job_id and f.id = ${input.finding_id ?? null}
+          ))
+      `
+      if (!linked.length) return null
+    }
     const rows = await db<TrainingObjective[]>`
       insert into training_objectives (
         org_auth0_id, student_id, team_id, finding_id, analysis_job_id,
@@ -119,6 +138,33 @@ export const setObjectiveStatus = async (
   })
 }
 
+/** Player may submit a newer completed analysis from the same roster identity. */
+export const submitObjectiveFollowup = async (
+  auth0Id: string,
+  studentId: string,
+  id: string,
+  jobId: string,
+): Promise<TrainingObjective | null> =>
+  withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<TrainingObjective[]>`
+    update training_objectives o
+    set followup_analysis_job_id = ${jobId}, followup_submitted_at = now(), updated_at = now()
+    where o.id = ${id}::uuid and o.org_auth0_id = ${auth0Id}
+      and o.student_id = ${studentId}::uuid and o.status = 'active'
+      and o.analysis_job_id is not null
+      and o.followup_analysis_job_id is null
+      and exists (
+        select 1 from analysis_history a where a.server_job_id = ${jobId}
+          and a.auth0_id = o.org_auth0_id and a.student_id = o.student_id
+          and a.complete and a.error_code is null and a.summary_json is not null
+          and a.server_job_id <> o.analysis_job_id
+          and a.requested_at >= o.created_at
+      )
+    returning o.*;
+  `
+    return rows[0] ?? null
+  })
+
 export const deleteObjective = async (auth0Id: string, id: string): Promise<boolean> => {
   return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<{ id: string }[]>`
@@ -147,7 +193,11 @@ export type TrainingPlan = {
 
 export const listTrainingPlans = async (
   auth0Id: string,
-  opts: { teamId?: string | null; studentId?: string | null; scopeTeamIds?: string[] | null | null } = {},
+  opts: {
+    teamId?: string | null
+    studentId?: string | null
+    scopeTeamIds?: string[] | null | null
+  } = {},
 ): Promise<TrainingPlan[]> => {
   return withHistoryStoreOrThrow(async (db) => {
     const scopeIds = (opts.scopeTeamIds ?? []).filter(

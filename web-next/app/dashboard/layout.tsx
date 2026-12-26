@@ -4,6 +4,7 @@ import { appFace } from '@/lib/appFace'
 import { redirect } from 'next/navigation'
 import DashboardNav from '@/components/DashboardNav'
 import MobileNavDrawer from '@/components/MobileNavDrawer'
+import WorkspaceSidebar from '@/components/WorkspaceSidebar'
 import SidebarProfileMenu from '@/components/SidebarProfileMenu'
 import SidebarSearch from '@/components/SidebarSearch'
 
@@ -53,6 +54,27 @@ export default async function DashboardLayout({ children }: { children: React.Re
     },
   )
   const [profileRole, orgData] = await Promise.all([profilePromise, orgPromise])
+  if (!orgData) {
+    return (
+      <main id="main" className="grid min-h-[70vh] place-items-center p-6" tabIndex={-1}>
+        <div
+          role="alert"
+          className="max-w-sm space-y-3 rounded-lg border border-border bg-card p-6"
+        >
+          <h1 className="text-lead font-semibold">Your workspace is temporarily unavailable</h1>
+          <p className="text-body text-muted-foreground">
+            We could not load your organization memberships. Try again before continuing.
+          </p>
+          <a
+            href="/dashboard"
+            className="inline-flex rounded-md px-3 py-2 bg-primary text-primary-foreground font-medium"
+          >
+            Retry workspace
+          </a>
+        </div>
+      </main>
+    )
+  }
   if (
     appFace({
       accountRole: profileRole,
@@ -63,36 +85,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
     redirect('/player')
   }
 
-  // Org context — per-request cached via React.cache (getMyOrgsCached /
-  // getOrgContext share the same deduped fetch, also used by the topbar
-  // OrgPill). Failures fall back to session identity so a single-coach never
-  // regresses. The sidebar itself is nav-only: brand stays in the topbar,
-  // org context lives in the topbar OrgPill + the mobile drawer bar.
-  let switcherCurrent = session.user.sub
-  let navRole: Parameters<typeof DashboardNav>[0]['role'] = null
-  let orgLabel: string | null = null
-  if (orgData) {
-    const { ctx, myOrgs } = orgData
-    switcherCurrent = ctx.auth0Id
-    navRole = ctx.role
-    orgLabel =
-      myOrgs.orgs.find((o) => o.org_auth0_id === ctx.auth0Id)?.display_name ??
-      myOrgs.orgs[0]?.display_name ??
-      null
-  }
+  // Org context is per-request cached and shared with the topbar.
+  const { ctx, myOrgs } = orgData
+  const switcherCurrent = ctx.auth0Id
+  const navRole = ctx.role
+  const orgLabel = myOrgs.orgs.find((o) => o.org_auth0_id === ctx.auth0Id)?.display_name ?? null
 
   // Mobile drawer bar — workspace context (org name), never the app name
   // (the brand lives in the topbar only).
   const drawerLabel = orgLabel ?? session.user.name ?? 'CoachXYZ'
 
-  // Sidebar body — one source rendered twice: desktop aside + mobile drawer.
-  const sidebarTop = (
-    <>
-      <SidebarSearch auth0Id={switcherCurrent} role={navRole} />
-
-      <DashboardNav role={navRole} />
-    </>
-  )
+  const sidebarTop = <DashboardNav role={navRole} />
 
   // Footer block — account menu (Notion opens it upward from here)
   const sidebarFooter = (
@@ -107,21 +110,21 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <div className="dashboard-shell flex min-h-screen bg-background">
-      {/* Sidebar — Notion chrome: 240px, hairline border on bg-sidebar,
-          internal scroll region with a bottom-pinned footer block. Sits
-          strictly below the fixed topbar (top-14) so the footer never hangs
-          below the fold and the workspace row never slides under the header. */}
-      <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-[240px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">{sidebarTop}</div>
-        <div className="shrink-0 border-t border-sidebar-border px-2 py-1.5">{sidebarFooter}</div>
-      </aside>
+      <WorkspaceSidebar
+        label={drawerLabel}
+        footer={sidebarFooter}
+        search={<SidebarSearch auth0Id={switcherCurrent} role={navRole} shortcut="desktop" />}
+      >
+        {sidebarTop}
+      </WorkspaceSidebar>
 
       {/* Main column — below md the sidebar collapses into the drawer bar. */}
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileNavDrawer label={drawerLabel} footer={sidebarFooter}>
-          {sidebarTop}
+          <SidebarSearch auth0Id={switcherCurrent} role={navRole} shortcut="mobile" />
+          <DashboardNav role={navRole} />
         </MobileNavDrawer>
-        <main id="main" tabIndex={-1} className="flex-1 min-w-0 overflow-auto bg-background">
+        <main id="main" tabIndex={-1} className="workspace-content flex-1 min-w-0 overflow-auto bg-background">
           {children}
         </main>
       </div>

@@ -65,7 +65,8 @@ cp .env.example .env           # set ENGINE_URL, DATABASE_URL, SERVICE_TOKEN, SE
 bun run dev                    # or bun run start
 ```
 
-Required env: `ENGINE_URL` (`http://localhost:8001` by default). `DATABASE_URL` is optional —
+Required env: `ENGINE_URL` is required — the server exits at boot if it is unset (local
+default in `.env.example` is `http://localhost:8001`). `DATABASE_URL` is optional —
 history, the durable analysis queue, share tokens, org data and rate-limit-backed features
 degrade gracefully when absent. Rate limits default to scan 10/min, analysis 5/hr, chat 30/hr,
 download 60/hr, scan-progress 30/min, clips 60/hr, email 20/day per org, AI reports 10/hr per
@@ -118,7 +119,7 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `DATA_DIR` | engine | `./data` | no (persistent disk in production) |
 | `STORAGE_BACKEND` | engine | `local` (`s3` for S3-compatible buckets) | no |
 | `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT_URL` (+ AWS creds) | engine | — | yes (when `STORAGE_BACKEND=s3`) |
-| `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no |
+| `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no (the server caps browser uploads lower: 150 MB signed in, 20 MB guest) |
 | `ENVIRONMENT` | engine | `development` | no (`production` enforces the token + CORS checks) |
 | `SERVICE_TOKEN` | engine + server + web-next | — | yes in production (identity boundary; inert if unset in dev) |
 | `REQUIRE_SERVICE_TOKEN` | server | — | set to `1` in production |
@@ -136,8 +137,10 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `ORG_DAILY_ANALYSIS_LIMIT` | server | `50` (per org per UTC day) | no |
 | `DATABASE_URL` | server | — | recommended (durable queue/history/org data; graceful degradation) |
 | `MAX_NON_UPLOAD_BODY_BYTES` | server | `2097152` | no |
-| `RESEND_API_KEY` (+ `RESEND_FROM_DOMAIN/NAME`) | server | — | no (email routes return 501 `EMAIL_NOT_CONFIGURED` when unset) |
-| `SENTRY_DSN` | engine + server + web | — | no |
+| `SCAN_UPLOAD_MAX_MB` / `ANON_SCAN_UPLOAD_MAX_MB` | server | `150` / `20` | no (signed-in / anonymous scan upload caps) |
+| `RESEND_API_KEY` (+ `RESEND_FROM_DOMAIN/NAME`) | server | — | no (email routes return 501 `EMAIL_NOT_CONFIGURED` when unset). `RESEND_FROM_DOMAIN` is a full sender address on a verified domain (bare verified domains map to `noreply@<domain>`; empty uses `onboarding@resend.dev`). |
+| `SENTRY_DSN` | engine + server | — | no |
+| `NEXT_PUBLIC_SENTRY_DSN` | web-next | — | no (web client errors; build-time `SENTRY_AUTH_TOKEN` uploads source maps) |
 | `NEXT_PUBLIC_API_URL` | web-next | `http://localhost:8000` | yes |
 | `SERVICE_PROXY_MAX_BODY_BYTES` | web-next | `2097152` | no |
 | Auth0 vars (`AUTH0_*`, `APP_BASE_URL`) | web-next | — | yes (for auth) |
@@ -156,22 +159,37 @@ Open the Command Palette (`Ctrl+Shift+P`) → "Tasks: Run Task" to use them.
 ## Usage
 
 1. Open http://localhost:3000
-2. Upload a video (MP4/MOV/AVI/MKV, ≤500 MB). The system detects players and either auto-analyses
+2. Upload a video (MP4/MOV/AVI/MKV, ≤150 MB signed in / ≤20 MB guest). The system detects players and either auto-analyses
    single-player clips or asks you to pick a player.
 3. Wait for analysis (30–120s), then view results and chat with the AI coach.
 4. Download the annotated video from the results or dashboard detail page.
 
 ## Coach dashboard & player hub
 
-Accounts have a `role` (`coach` | `player`), defaulting to `coach` on first login:
+Account roles (`coach` or `player`) describe how the account originated.
+Live membership roles determine the available actions in each academy.
 
-- **Coach** — `/dashboard/*`: role-differentiated home, Students (roster CRUD, CSV import, invites, teams), Teams, Members (staff roles + single-use token invites), Audit log, Attendance grid + batch entry, Schedule calendar, Objectives kanban, Training plans, Wellness check-ins (medical-gated), Reports (print/email/AI-generated) + detail, Analyses history + detail + chat + findings + clips, Search (⌘K palette + global), Settings (profile, preferences, org).
-- **Player** — `/player`: read-only self view (own analyses + uploads, attendance, performance, reports, objectives, team schedule). A player's login email auto-links to their `students` row on first login (`students.account_auth0_id`), flipping the role to `player`; the dashboard then redirects them to `/player`.
+| Membership | Main workflow |
+|---|---|
+| Owner | Set up a workspace and teams, add roster entries, invite staff and players, manage usage and permissions, and monitor reports. |
+| Head coach | Manage assigned teams, run analyses, review findings, assign objectives, schedule sessions and send reports. |
+| Junior coach | Read assigned team information, analyze clips, mark attendance and draft reports. |
+| Player | View the personal hub, analyses, feedback, objectives, reports, attendance and schedule; upload clips and submit a follow-up. |
 
-Role enforcement lives in the server guard (`serviceGuard.ts` + `permissions.ts`,
-14-permission vocabulary over org roles owner/admin/head_coach/assistant_coach/
-coach/analyst/medical/player); the UI gates (`app/dashboard/layout.tsx`,
-`app/player/page.tsx`, `lib/nav.ts`) are UX-layer only.
+Sign in using the address on your invitation and accept the link. The new
+academy becomes the selected workspace. Use the organization selector to
+switch between active memberships. A newly invited account on a fresh device
+opens the academy when its personal workspace is empty.
+
+The dashboard is served at `/dashboard`; the Player Hub is served at
+`/player` or the dashboard landing of a selected player membership.
+Role enforcement lives in the server guard (`serviceGuard.ts` and
+`permissions.ts`), with organization/team/self scopes. The role-specific
+navigation and controls reflect those server permissions.
+
+The current self-service player scope supports one linked roster enrollment;
+simultaneous player enrollment across multiple academies still needs explicit
+selection.
 
 ## Test suites
 

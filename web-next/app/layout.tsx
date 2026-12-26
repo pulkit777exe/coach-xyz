@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
-import { Inter, JetBrains_Mono } from 'next/font/google'
+import { Inter, Geist_Mono, Geist_Pixel } from 'next/font/google'
 import { ThemeProvider } from 'next-themes'
 import AuthHeader from '@/components/AuthHeader'
 import SkipLink from '@/components/SkipLink'
@@ -30,10 +30,17 @@ const inter = Inter({
   display: 'swap',
 })
 
-const jetbrainsMono = JetBrains_Mono({
+const geistMono = Geist_Mono({
   subsets: ['latin'],
   weight: ['400', '500'],
-  variable: '--font-jetbrains',
+  variable: '--font-geist-mono',
+  display: 'swap',
+})
+
+const geistPixelCircle = Geist_Pixel({
+  subsets: ['latin'],
+  axes: ['ELSH'],
+  variable: '--font-geist-pixel',
   display: 'swap',
 })
 
@@ -51,7 +58,7 @@ export default async function RootLayout({
       lang="en"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
-      className={`${inter.variable} ${jetbrainsMono.variable}`}
+      className={`${inter.variable} ${geistMono.variable} ${geistPixelCircle.variable}`}
     >
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1" />

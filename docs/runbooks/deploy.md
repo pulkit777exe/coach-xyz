@@ -1,0 +1,139 @@
+# Production deploy runbook
+
+End-to-end steps for the three-tier deploy: **web on Vercel**, **server and
+engine on Render**, **Postgres** (Neon/Supabase), plus Auth0, Resend, Gemini
+and Sentry. Keep secrets in the platform dashboards — never in this file.
+
+## 0. Accounts and inputs
+
+- [ ] Domain + DNS control
+- [ ] Auth0 tenant + Regular Web Application (see `docs/AUTH0_TENANT_CHECKLIST.md`)
+- [ ] Postgres project (Neon or Supabase) with a connection string
+- [ ] Render workspace + GitHub repo access
+- [ ] Vercel account + the `web-next` project
+- [ ] Resend account with a verified sending domain
+- [ ] Google Gemini API key
+- [ ] Sentry projects for web/server/engine (optional but recommended)
+
+## 1. Local gate before deploying
+
+Run from the repo root unless noted:
+
+```bash
+npm run check                       # typecheck + lint + tests + format
+cd engine && python -m pytest tests -q
+docker compose -f docker-compose.prod.yml config --quiet   # compose validity
+```
+
+CI additionally runs dependency audits, a real Postgres job and container
+builds. Record the exact commit being deployed.
+
+## 2. Database
+
+1. Create the production database and copy its `DATABASE_URL`.
+2. The server creates/updates the schema on first boot
+   (`coachxyz_schema_meta.version` records it).
+3. **Take a backup immediately after the first successful boot** and confirm
+   the provider's backup/PITR retention in its dashboard.
+4. Record the region; keep it close to Render/Vercel for latency.
+
+## 3. Engine (Render)
+
+Deploy `render.yaml` or create a Docker web service with `rootDir: engine`.
+
+| Env | Value |
+|---|---|
+| `PORT` | `8001` |
+| `DATA_DIR` | `/app/data` (disk mount) |
+| `ENVIRONMENT` | `production` |
+| `SERVICE_TOKEN` | shared secret (same everywhere) |
+| `GEMINI_API_KEY` | from Google AI Studio |
+| `SERVER_URL` | the production web origin (CORS) |
+| `SENTRY_DSN` | optional |
+
+Attach a persistent disk at `/app/data`. Verify:
+
+```bash
+curl -s https://<engine>/health
+curl -s -H "x-service-token: $SERVICE_TOKEN" https://<engine>/health/deep
+```
+
+`/health/deep` must report `pose_model`, `workspace_ready` and disk space.
+
+## 4. Server (Render)
+
+| Env | Value |
+|---|---|
+| `ENGINE_URL` | engine origin (Render private/public URL) |
+| `FRONTEND_URL` | the production web origin (CORS) |
+| `DATABASE_URL` | Postgres connection string |
+| `SERVICE_TOKEN` | shared secret |
+| `REQUIRE_SERVICE_TOKEN` | `1` |
+| `NODE_ENV` | `production` |
+| `RESEND_API_KEY` / `RESEND_FROM_DOMAIN` / `RESEND_FROM_NAME` | email |
+| `SENTRY_DSN` | optional |
+| `SCAN_UPLOAD_MAX_MB` / `ANON_SCAN_UPLOAD_MAX_MB` | optional (default 150 / 20) |
+
+The free plan is allowed to sleep (no keepalive by design). On wake the service
+boots, recovers interrupted queue claims and drains queued jobs. Closing the
+browser does not cancel an analysis once it has been admitted. Verify:
+
+```bash
+curl -s https://<server>/health
+curl -s -H "x-service-token: $SERVICE_TOKEN" https://<server>/health/deep
+```
+
+## 5. Web (Vercel)
+
+Import the repo, set the project root to `web-next`, framework Next.js.
+
+| Env | Value |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | server origin, **no trailing slash, set before build** |
+| `SERVICE_TOKEN` | same shared secret |
+| `APP_BASE_URL` | `https://<your-domain>` |
+| `AUTH0_DOMAIN` / `AUTH0_CLIENT_ID` / `AUTH0_CLIENT_SECRET` / `AUTH0_SECRET` | Auth0 app |
+| `NEXT_PUBLIC_SENTRY_DSN` / `SENTRY_AUTH_TOKEN` | optional |
+
+Deploy, then attach the production domain and confirm TLS.
+
+## 6. Provider configuration
+
+- **Auth0:** callbacks/logout/web origins for the production domain; Google and
+  GitHub connections enabled; brute-force protection; admin MFA. Follow
+  `docs/AUTH0_TENANT_CHECKLIST.md`.
+- **Resend:** verify SPF/DKIM for the sending domain; send one test email to an
+  approved inbox.
+- **Gemini:** restrict the API key to the intended API; check quota/billing.
+- **Sentry:** confirm events arrive from all three tiers with PII settings you
+  intend.
+
+## 7. Post-deploy verification
+
+- [ ] `/health/deep` green on server and engine
+- [ ] Owner signs in, creates a workspace, invites a coach
+- [ ] Small clip uploads, scans, analyses, and the result is downloadable
+- [ ] Chat responds; a share link opens signed out
+- [ ] Player account sees only its own data
+- [ ] One invite/report email arrives in an approved inbox
+- [ ] Queue drains and no 5xx in logs
+- [ ] Record web/server/engine revisions and the database schema version
+
+## 8. Rollback
+
+See `docs/runbooks/rollback.md`. A database newer than the deployed build is
+refused at boot by design.
+
+## Staging
+
+Use the isolated staging credentials and `render.staging.yaml` on the
+`codex/staging` branch, a separate Auth0 application, a separate Postgres
+database and a staging Vercel project. The staging engine is intentionally
+ephemeral (no disk), so restart-recovery checks need a paid instance with a
+disk first. Record the staging revisions independently from production.
+
+## Deploy record
+
+| Date | Web rev | Server rev | Engine rev | DB schema | Verified by |
+|---|---|---|---|---|---|
+| | | | | | |

@@ -9,6 +9,7 @@ import {
   STUCK_SWEEP_INTERVAL_MS,
   RETENTION_SWEEP_INITIAL_DELAY_MS,
   RETENTION_SWEEP_INTERVAL_MS,
+  bootWorkerRuntime,
   classifyProcessorError,
   createIdempotentBoot,
   extractUnrecoverableCode,
@@ -22,6 +23,7 @@ import {
   runAnalysisProcessor,
   shouldMarkAnalysisFailed,
   startSweeps,
+  waitUntilIdle,
 } from '../src/lib/workerLifecycle'
 import type { AnalysisPayload, AiReportPayload } from '../src/lib/workerLifecycle'
 
@@ -408,6 +410,56 @@ describe('handleReportFailure', () => {
   })
 })
 
+// ── Boot ordering ────────────────────────────────────────────────────────────
+
+describe('bootWorkerRuntime', () => {
+  test('recovers interrupted claims before starting the drain', async () => {
+    const order: string[] = []
+    await bootWorkerRuntime({
+      recoverStuck: async () => {
+        order.push('recover')
+      },
+      startDrain: () => {
+        order.push('start-drain')
+      },
+      startSweeps: () => {
+        order.push('start-sweeps')
+        return { stop: () => {} }
+      },
+      registerSignals: () => {
+        order.push('signals')
+      },
+      drain: async () => {
+        order.push('drain')
+      },
+    })
+    expect(order).toEqual(['recover', 'start-drain', 'start-sweeps', 'signals', 'drain'])
+  })
+
+  test('still starts drain, sweeps and signals when boot recovery fails', async () => {
+    const order: string[] = []
+    await bootWorkerRuntime({
+      recoverStuck: async () => {
+        throw new Error('db unavailable')
+      },
+      startDrain: () => {
+        order.push('start-drain')
+      },
+      startSweeps: () => {
+        order.push('start-sweeps')
+        return { stop: () => {} }
+      },
+      registerSignals: () => {
+        order.push('signals')
+      },
+      drain: async () => {
+        order.push('drain')
+      },
+    })
+    expect(order).toEqual(['start-drain', 'start-sweeps', 'signals', 'drain'])
+  })
+})
+
 // ── Sweep scheduling ─────────────────────────────────────────────────────────
 
 describe('pruneOldAnalyses', () => {
@@ -480,5 +532,64 @@ describe('startSweeps', () => {
     )
     for (const fn of fns) fn()
     expect(ran).toEqual(['stuck', 'retention'])
+  })
+})
+
+describe('waitUntilIdle', () => {
+  test('returns true immediately when nothing is in flight', async () => {
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 0, report: 0, cancellations: 0, draining: false }),
+      50,
+      5,
+    )
+    expect(idle).toBe(true)
+  })
+
+  test('waits for in-flight work to drain', async () => {
+    let analysis = 2
+    setTimeout(() => {
+      analysis = 0
+    }, 20)
+    const idle = await waitUntilIdle(
+      () => ({ analysis, report: 0, cancellations: 0, draining: false }),
+      200,
+      5,
+    )
+    expect(idle).toBe(true)
+  })
+
+  test('returns false when work is still in flight at timeout', async () => {
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 1, report: 0, cancellations: 0, draining: false }),
+      30,
+      5,
+    )
+    expect(idle).toBe(false)
+  })
+
+  test('treats an active drain as not idle', async () => {
+    let draining = true
+    setTimeout(() => {
+      draining = false
+    }, 20)
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 0, report: 0, cancellations: 0, draining }),
+      200,
+      5,
+    )
+    expect(idle).toBe(true)
+  })
+
+  test('waits for in-flight cancellation delivery', async () => {
+    let cancellations = 1
+    setTimeout(() => {
+      cancellations = 0
+    }, 20)
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 0, report: 0, cancellations, draining: false }),
+      200,
+      5,
+    )
+    expect(idle).toBe(true)
   })
 })

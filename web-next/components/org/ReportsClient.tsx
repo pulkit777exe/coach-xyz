@@ -37,7 +37,7 @@ import type { ReportRecord, Student, ReportType } from '@/lib/org/types'
 import { orgCreateReport, orgUpdateReport, orgDeleteReport } from '@/lib/org/reports'
 import { REPORT_TYPES, REPORT_TYPE_LABELS } from '@/lib/org/types'
 import { orgGenerateAiReport, orgAiReportStatus } from '@/lib/aiReports'
-import { startJobPolling } from '@/lib/jobPolling'
+import { COLD_START_MAX_FAILURES, startJobPolling } from '@/lib/jobPolling'
 import type { AiReportJobPoll } from '@/lib/aiReports'
 import type { CoachAIError } from '@/lib/data/errors'
 
@@ -58,15 +58,18 @@ export default function ReportsClient({
   students,
   canWrite,
   canSend,
+  canDelete = canWrite,
   initialLoadFailed = false,
 }: {
   auth0Id: string
   initialReports: ReportRecord[]
   students: Student[]
-  /** Report draft writes (create/edit/delete) — report.create. */
+  /** Report draft writes and AI generation — report.create. */
   canWrite: boolean
-  /** Emailing + AI generation — pinned to the server's email/aiReports floor. */
+  /** Emailing — report.export. */
   canSend: boolean
+  /** Delete reports — report.delete. */
+  canDelete?: boolean
   /** True when the server-side initial fetch failed. */
   initialLoadFailed?: boolean
 }) {
@@ -120,14 +123,15 @@ export default function ReportsClient({
   useEffect(() => {
     if (!aiPending) return
     // Poll the report job through the shared job-polling core: fixed 2500ms
-    // cadence, immediate first poll, give up on the first fetch error.
+    // cadence, immediate first poll, and enough transient-failure budget to
+    // ride out a cold start instead of dropping the report on the first error.
     const controller = startJobPolling<AiReportJobPoll>({
       jobId: aiPending.report_job_id,
       fetchStatus: (jobId) => orgAiReportStatus(auth0Id, jobId),
       isComplete: (status) => status.status === 'done' || status.status === 'failed',
       intervalMs: 2500,
       backoffFactor: 1,
-      giveUpOnFirstFailure: true,
+      maxFailures: COLD_START_MAX_FAILURES,
       onStatus: (res) => setAiJob(res),
       onComplete: (res) => {
         if (res.status === 'done' && res.report) {
@@ -288,7 +292,7 @@ export default function ReportsClient({
               <DownloadIcon /> Export
             </Button>
           )}
-          {canSend && (
+          {canWrite && (
             <Button
               size="sm"
               variant="outline"
@@ -399,7 +403,7 @@ export default function ReportsClient({
                       <PencilIcon className="size-3.5" />
                     </Button>
                   )}
-                  {canWrite && (
+                  {canDelete && (
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -518,7 +522,7 @@ export default function ReportsClient({
                             <PencilIcon className="size-3.5" />
                           </Button>
                         )}
-                        {canWrite && (
+                        {canDelete && (
                           <Button
                             variant="ghost"
                             size="icon-sm"

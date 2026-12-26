@@ -1,8 +1,7 @@
 // ── Shared API Types ──────────────────────────────────────────────────────────
 // These types mirror the server/src/types/index.ts (source of truth).
 // Frontend adds "idle" and "error" states for UI state management.
-
-export const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
+// Runtime values (upload caps) live in lib/uploadLimits.ts so this stays type-only.
 
 export type Player = {
   player_index: number
@@ -86,6 +85,7 @@ export type CameraAngleGuidance = {
 
 export type Finding = {
   id: string
+  coach_correction?: string | null
   category?: string
   start_ms?: number
   end_ms?: number

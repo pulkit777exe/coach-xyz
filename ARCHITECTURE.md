@@ -110,7 +110,7 @@ coach-xyz/
 │   ├── app/invite/page.tsx     # Token-invite accept (Suspense → AcceptInviteClient)
 │   ├── app/share/[token]/page.tsx  # Public shared-analysis view
 │   ├── app/api/service/[[...path]]/route.ts  # Identity proxy (org/auth/email/me/sports)
-│   ├── app/player/            # Player Hub (read-only face)
+│   ├── app/player/            # Player Hub (self-scoped face)
 │   │   ├── layout.tsx         # Player shell (session required)
 │   │   └── page.tsx           # Role gate (coaches → /dashboard) → PlayerHub
 │   ├── app/dashboard/         # Dashboard (session required; players see PlayerHome)
@@ -229,7 +229,7 @@ coach-xyz/
 │   │   ├── findingsPolicy.ts / clipsPolicy.ts # Pure curation rules (gate/CSV/validators)
 │   │   ├── chatMessages.ts    # Single conversation home (both surfaces; anonymous sentinel)
 │   │   ├── notificationsStore.ts / notificationsEvents.ts # Persistence vs fan-out
-│   │   ├── caller.ts          # resolveCaller (role/teams/scope) + permissions.ts (14 perms)
+│   │   ├── caller.ts          # resolveCaller (role/teams/scope) + permissions.ts
 │   │   ├── orgEnums.ts        # Shared org vocab (contract w/ web lib/org.ts)
 │   │   ├── orgData.ts         # Compat barrel over orgRoster/orgAttendance/orgReports/orgObjectives
 │   │   ├── orgRoster.ts / orgAttendance.ts / orgReports.ts / orgObjectives.ts
@@ -291,7 +291,7 @@ coach-xyz/
 ├── docker-compose.yml         # Local development (engine + server)
 ├── docker-compose.prod.yml    # Hardened production compose
 ├── render.yaml                # Render blueprint (engine starter + server free)
-└── .github/workflows/         # CI (tests) + deploy hooks + keepalive cron
+└── .github/workflows/         # CI (tests) + deploy hooks
 ```
 
 ---
@@ -383,7 +383,7 @@ Level 1 — pipeline + org core:
 - `org_members`: role per org (owner/head_coach/junior_coach/player); single-use hashed invite tokens (7-day TTL, revocable)
 
 **attendance** / **schedule_events** / **reports** / **performance_metrics** (org)
-- All scoped by owning coach `auth0_id`; attendance/performance also reference `student_id`. Player read-only views query these with the coach scope + the linked student. (CHECK constraints pin the shared vocab in `server/src/lib/orgEnums.ts`, mirrored contractually in `web-next/lib/org.ts`.)
+- All scoped by owning coach `auth0_id`; attendance/performance also reference `student_id`. Player self-scoped views query these with the coach scope + the linked student. (CHECK constraints pin the shared vocab in `server/src/lib/orgEnums.ts`, mirrored contractually in `web-next/lib/org.ts`.)
 - **Uniqueness is org-scoped**: `attendance` has a `UNIQUE (auth0_id, student_id, session_date)` constraint (`attendance_auth0_student_session_unique`) and `performance_metrics` a `UNIQUE (auth0_id, student_id, metric_key, measured_at)` (`performance_auth0_student_metric_unique`) — the legacy `UNIQUE (student_id, …)` keys were auto-dropped/migrated idempotently in `ensureInitialized` (`historyStore.ts`), and the upsert `ON CONFLICT` targets in `orgData.ts` match. This stops one org's rows from colliding with another org's same-id student rows.
 
 **chat_messages**
@@ -430,7 +430,7 @@ Level 1 — pipeline + org core:
    → web-next/lib/scan.ts
    → server/src/routes/scan.ts
 
-2. Server validates (rate limit, ffprobe media inspection, file type, size < 500MB)
+2. Server validates (rate limit, ffprobe media inspection, file type, size < 150MB signed in / 20MB guest)
    → server/src/routes/scan.ts
 
 3. Server forwards to Engine POST /scan (or /scan-from-key for direct uploads)
@@ -583,11 +583,11 @@ The backend never trusts a client-supplied auth0Id. The Next app is the identity
 ### Roles (account + org)
 
 - **Account vocabulary:** `server/src/lib/userRoles.ts` ↔ `web-next/lib/userRoles.ts` (`['coach','player']`); values/order pinned by the `userRolesContract` tests on both sides.
-- **Org roles:** owner/head_coach/junior_coach/player (`org_members.ts`); `permissions.ts` layers a permission vocabulary over them (owner full; head coach org-wide except medical/billing unless granted; junior coach scoped team/player/report with grantable flags; read-only player) with team scope (`canAccessTeam`) and student scope (owners see the full roster; staff see only their teams' students).
-- **Enforcement server-side:** `users.role` CHECK `('coach','player')`; sync logic flips to `player` on email-linked first login; org routes sit behind `orgRoleGuard`; wellness (`injury_risk`) is stripped unless the caller is the owning account or holds the medical role.
-- **Enforcement client-side:** `app/dashboard/layout.tsx` redirects `role === 'player'` → `/player` (dashboard home renders `PlayerHome` for org-role players); `app/player/page.tsx` redirects coaches → `/dashboard`; `lib/nav.ts` hides Members (owner/head_coach) and Audit (owner). Pure enforcement lives in the server guard; the UI gates are UX layer only.
+- **Org roles:** `owner`, `head_coach`, `junior_coach`, `player` (`org_members.ts`). Owners have organization scope. Head and junior coaches have team scope; players have self scope. Head coaches can manage assigned teams, review findings, schedule sessions, invite junior coaches/players, and export reports. Junior coaches can read their team roster, analyze clips, draft reports and mark attendance. Additional medical, billing and own-upload grants are evaluated by the server.
+- **Enforcement server-side:** `coach_users.role` records the account role; initial verified email linking can identify a player. Live organizational permissions use `org_members.role`, team membership and grants. Wellness findings are redacted unless the caller is authorized for medical data.
+- **Workspace routing:** the web resolves the selected organization through `getOrgContext` (`React.cache`). An explicit `coach_org` selection must name an active membership. Otherwise a populated personal workspace remains the owner's default; a newly invited account with an empty auto-seeded personal workspace enters its academy. A failed membership read surfaces a retry state. `appFace.ts` allows player-born accounts with coaching responsibilities to enter the dashboard. Staff organizational pages redirect player memberships before loading staff data; the player hub is self-scoped. Web permissions mirror server policy and the role matrix is checked in tests.
 
-### Player (read-only Hub) Routes (CONFIRMED — `server/src/routes/me.ts`)
+### Player Hub routes (`server/src/routes/me.ts`)
 
 Self-scoped — identity is the verified `x-verified-auth0-id` header, never a caller-supplied id.
 
@@ -597,17 +597,19 @@ Self-scoped — identity is the verified `x-verified-auth0-id` header, never a c
 | `GET /api/me/orgs` | Orgs the caller belongs to (invite accept target) |
 | `POST /api/me/analyze` | Player self upload (roster scope via admission: base priority 10) |
 | `GET /api/me/analyses` | Analyses linked to player's student row |
+| `GET /api/me/analyses/:jobId` | Detail of a linked analysis |
 | `GET /api/me/attendance` | Own attendance records + summary |
 | `GET /api/me/schedule` | Team schedule (owning coach's org) |
 | `GET /api/me/performance` | Own performance trend (analysis + manual points) |
 | `GET /api/me/objectives` | Own training objectives |
+| `POST /api/me/objectives/:id/followup` | Submit a linked follow-up analysis for an objective |
 | `GET /api/me/reports` | Reports mentioning the player |
 | `GET /api/me/reports/:id` | Single report (must belong to the linked student) |
-| `GET /api/me/invites/accept` | Accept a single-use invite token |
+| `POST /api/me/invites/accept` | Accept a single-use invite token |
 | `GET /api/me/notifications*` | Notifications list + SSE stream |
 | `GET /api/me/attribution/mint` | Short-lived signed attribution token (HMAC over verified sub + expiry, `SERVICE_TOKEN` keyed) for browser-direct scan/analyze routes |
 
-All resolve the linked student via `students.account_auth0_id` and scope queries by the owning coach's `auth0_id` + `student_id`. UI: `app/player/*` (server shell + role gate) + `components/player/PlayerHub.tsx` (client fetch via `web-next/lib/meApi.ts`).
+Player data endpoints resolve one linked student via `students.account_auth0_id` and scope queries by the owning coach's `auth0_id` and `student_id`. Multiple simultaneous player enrollments still require explicit organization selection in the self-service scope. UI: `app/player/*` (server shell + role gate) + `components/player/PlayerHub.tsx` (client fetch via `web-next/lib/meApi.ts`).
 
 ### Auth Routes (CONFIRMED — `server/src/routes/auth.ts`)
 
@@ -718,11 +720,14 @@ All resolve the linked student via `students.account_auth0_id` and scope queries
 - Output: `.next`
 - Env: `NEXT_PUBLIC_API_URL` from server service
 
-### Keep-Alive (CONFIRMED)
+### Sleep / Wake Behavior (Free web services)
 
-- **External cron:** `.github/workflows/keepalive.yml` pings server `GET /health` every 9 minutes (keeps the free-plan server warm)
-- **Frontend:** `web-next/lib/usePipeline.ts:56-61` — pings server `/health` every 8 minutes while the pipeline is mounted
-- **Engine:** paid/starter plan stays up on its own; sessions evict on TTL, stuck jobs are reclaimed/failed at 13 min, retention prunes daily
+- **No keep-alive.** Render spins a Free web service down after 15 minutes without inbound HTTP/WebSocket traffic. The server is allowed to sleep; there is no cron or frontend ping.
+- **Queue drain** (`server/src/lib/workerLifecycle.ts`): boots with the process, drains immediately on every wake, and stops while asleep. Postgres `server_jobs` is the durable queue, so queued work waits rather than disappearing.
+- **Stuck recovery at boot:** a job interrupted by a spin-down is reclaimed before the first drain; the 10-minute sweep remains the ongoing safety net.
+- **Notifications** (`web-next/lib/notifications.ts`): the SSE stream pauses on hidden/inactive tabs and reconnects (with a snapshot reconcile) on visibility or input, so an abandoned tab does not keep waking the API.
+- **Engine:** the production engine is on a paid starter plan and stays up on its own (persistent disk); the staging engine is Free and loses local SQLite/media on spin-down (`STORAGE_BACKEND=s3` covers objects only). Sessions evict on TTL, stuck jobs are reclaimed/failed at 13 min, retention prunes daily.
+- **Neon:** the 1-second queue claim loop (plus the 15-second cancellation sweep) keeps the Postgres compute active while the server is awake; once the server sleeps, Neon can suspend after its idle window.
 
 ### Graceful Shutdown (CONFIRMED — `server/src/lib/workerLifecycle.ts`)
 
@@ -841,7 +846,7 @@ None documented. Person detection is centralized in `core/people.py` and pose ex
 
 ### Missing Features
 
-**CI/CD is active** — `.github/workflows/ci.yml` (engine pytest + ruff, server typecheck/lint/tests, web typecheck/lint/tests/build), `deploy.yml` (Vercel + Render deploy hooks), `keepalive.yml` (9-min server ping cron).
+**CI/CD is active** — `.github/workflows/ci.yml` (engine pytest + ruff, server typecheck/lint/tests, web typecheck/lint/tests/build), `deploy.yml` (Vercel + Render deploy hooks).
 
 ### Technical Debt
 
@@ -881,8 +886,8 @@ None documented. Person detection is centralized in `core/people.py` and pose ex
 | HOG singleton | `engine/core/detection_utils.py` module-level descriptor used by `detector.py` + `analyzer.py` |
 | No Redis/Upstash/BullMQ | `rg -i "redis|upstash|bullmq" server/src engine/core engine/requirements.txt` returns only migration comments |
 | Auth0 auth (beta gate removed) | `grep -rn "BETA_CODES" server/src/` returns nothing |
-| Keep-alive: 9 min (external cron) | `.github/workflows/keepalive.yml` → `GET /health` |
-| Frontend status poll: 8 min | `web-next/lib/usePipeline.ts` |
+| Queue drain: on wake/boot | `server/src/lib/workerLifecycle.ts` (`bootWorkerRuntime`) |
+| Notification SSE: paused when hidden/idle | `web-next/lib/notifications.ts` |
 | Session via React.cache | `web-next/lib/session.ts` wraps `auth0.getSession` in `React.cache` |
 | Server fetchers via React.cache | `web-next/lib/serverData.ts` wraps facade/`lib/org` fetchers |
 | recharts isolated in own chunk | `components/org/PerformanceChart.tsx` imported via `next/dynamic` (`ssr: false`) |

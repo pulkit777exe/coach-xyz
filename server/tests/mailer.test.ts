@@ -1,6 +1,53 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, mock, test } from 'bun:test'
 
-import { escapeHtml } from '../src/lib/mailer'
+import { escapeHtml, resolveFromAddress, resolveFromName, sendEmail } from '../src/lib/mailer'
+
+describe('Resend sender resolution', () => {
+  test('empty or whitespace sender falls back to the sandbox address', () => {
+    expect(resolveFromAddress({})).toBe('onboarding@resend.dev')
+    expect(resolveFromAddress({ RESEND_FROM_DOMAIN: '' })).toBe('onboarding@resend.dev')
+    expect(resolveFromAddress({ RESEND_FROM_DOMAIN: '   ' })).toBe('onboarding@resend.dev')
+  })
+
+  test('full sender address is kept as-is', () => {
+    expect(resolveFromAddress({ RESEND_FROM_DOMAIN: ' alerts@academy.example ' })).toBe(
+      'alerts@academy.example',
+    )
+  })
+
+  test('bare verified domain maps to a noreply address instead of an invalid sender', () => {
+    expect(resolveFromAddress({ RESEND_FROM_DOMAIN: 'academy.example' })).toBe(
+      'noreply@academy.example',
+    )
+  })
+
+  test('from name falls back when empty', () => {
+    expect(resolveFromName({})).toBe('CoachXYZ')
+    expect(resolveFromName({ RESEND_FROM_NAME: '  ' })).toBe('CoachXYZ')
+    expect(resolveFromName({ RESEND_FROM_NAME: ' Academy ' })).toBe('Academy')
+  })
+})
+
+const realFetch = globalThis.fetch
+afterEach(() => {
+  globalThis.fetch = realFetch
+  delete process.env.RESEND_API_KEY
+})
+
+describe('sendEmail', () => {
+  test('bounds the provider call with an abort signal', async () => {
+    process.env.RESEND_API_KEY = 'test-key'
+    let seen: RequestInit | undefined
+    globalThis.fetch = mock(async (_url: string, init: RequestInit) => {
+      seen = init
+      return new Response(JSON.stringify({ id: 'mail-1' }), { status: 200 })
+    }) as typeof fetch
+
+    const result = await sendEmail({ to: 'a@b.c', subject: 's', html: 'h', text: 't' })
+    expect(result.id).toBe('mail-1')
+    expect(seen?.signal).toBeInstanceOf(AbortSignal)
+  })
+})
 
 describe('escapeHtml', () => {
   test('escapes markup characters', () => {

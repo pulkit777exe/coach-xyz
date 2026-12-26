@@ -9,7 +9,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { getJobStatus } from './scan'
 import { createShareToken } from './aiReports'
-import { startJobPolling, type JobPollingController } from './jobPolling'
+import {
+  COLD_START_MAX_FAILURES,
+  startJobPolling,
+  type JobPollingController,
+} from './jobPolling'
 import { useAuthorizedMediaUrl } from './useAuthorizedMediaUrl'
 import type { CoachAIError } from '@/lib/data/errors'
 import type { JobStatus } from '@/types'
@@ -48,6 +52,7 @@ export function useAnalysisDetailState(opts: {
       isComplete: (s) => s.complete,
       timeoutMs: POLL_TIMEOUT_MS,
       warnAfterMs: STUCK_WARNING_MS,
+      maxFailures: COLD_START_MAX_FAILURES,
       onStatus: (s) => {
         if (cancelled) return
         setStatus(s)

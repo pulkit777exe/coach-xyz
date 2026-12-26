@@ -41,6 +41,7 @@ async function resolveGate<G extends PageGate>(gate: G): Promise<GateCtx<G>> {
     const session = await getSession()
     if (!session) redirect('/auth/login')
     const { auth0Id, role } = await getOrgContext()
+    if (role === 'player') redirect('/dashboard')
     return { session, auth0Id, role } as GateCtx<G>
   }
 

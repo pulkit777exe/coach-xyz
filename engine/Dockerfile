@@ -30,7 +30,8 @@ USER coachai
 
 EXPOSE 8001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD python -c "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health',timeout=3).status==200 else 1)"
+  CMD python -c "import os,sys,urllib.request;port=os.environ.get('PORT','8001');sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{port}/health',timeout=3).status==200 else 1)"
 
 # One process: the job queue, SQLite and the webhook sender live in it. Scale with ENGINE_WORKERS or more engines.
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1", "--timeout-graceful-shutdown", "30"]
+# Honor $PORT at runtime (Render injects it; defaults to 8001 for local/compose).
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8001} --workers 1 --timeout-graceful-shutdown 30"]

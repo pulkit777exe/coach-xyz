@@ -15,7 +15,8 @@
 import { createHash } from 'node:crypto'
 import { SQL } from 'bun'
 import { logEvent } from './log'
-import { SCHEMA_LEVELS } from './dbSchema'
+import { envInt } from './env'
+import { SCHEMA_LEVELS, SCHEMA_VERSION, schemaVersionVerdict } from './dbSchema'
 
 const databaseUrl = (process.env.DATABASE_URL ?? '').trim()
 
@@ -108,6 +109,18 @@ export const isSchemaMissingError = (error: unknown): boolean => {
   )
 }
 
+/** True for a Postgres unique-constraint violation (race loser on a unique key). */
+export const isUniqueViolation = (error: unknown): boolean => {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : ''
+  return (
+    code === '23505' ||
+    (error instanceof Error && /duplicate key value violates unique constraint/.test(error.message))
+  )
+}
+
 /** Retry once after a dropped connection or a missing-schema failure. */
 const execute = async <T>(fn: (db: SQL) => Promise<T>): Promise<T> => {
   const run = async (): Promise<T> => {
@@ -176,7 +189,16 @@ export const withHistoryStoreOrThrow = async <T>(fn: (db: SQL) => Promise<T>): P
  * `fn` — use the provided `tx` for every query in the atomic unit.
  */
 export const withTransaction = async <T>(fn: (tx: SQL) => Promise<T>): Promise<T> => {
-  return withHistoryStoreOrThrow((db) => db.begin((tx) => fn(tx as unknown as SQL)))
+  return withHistoryStoreOrThrow((db) =>
+    db.begin(async (tx) => {
+      // Transaction-local statement timeout: one slow query can hold a pool
+      // slot (max 5) forever. Set the role/database default too for the
+      // non-transaction reads; this covers every write path.
+      const timeoutMs = envInt('DB_STATEMENT_TIMEOUT_MS', 30_000, 1_000, 300_000)
+      await tx`select set_config('statement_timeout', ${`${timeoutMs}ms`}, true);`
+      return fn(tx as unknown as SQL)
+    }),
+  )
 }
 
 const migrateShareTokensToHash = async (db: SQL): Promise<void> => {
@@ -201,6 +223,19 @@ const migrateShareTokensToHash = async (db: SQL): Promise<void> => {
   }
 }
 
+/** The database was migrated by a newer build; running would corrupt it. */
+export class SchemaTooNewError extends Error {
+  constructor(
+    readonly dbVersion: number,
+    readonly codeVersion: number,
+  ) {
+    super(
+      `Database schema version ${dbVersion} is newer than this build (${codeVersion}); refusing to run.`,
+    )
+    this.name = 'SchemaTooNewError'
+  }
+}
+
 export const ensureInitialized = async (): Promise<void> => {
   if (!sql) return
 
@@ -208,9 +243,36 @@ export const ensureInitialized = async (): Promise<void> => {
     initPromise = (async () => {
       try {
         await sql.connect()
-        for (const level of SCHEMA_LEVELS) {
-          await Promise.all(level.map((statement) => sql.unsafe(statement)))
-        }
+        // One transaction under an advisory lock: concurrent instances
+        // serialize instead of racing on ALTER TABLE, and a failure leaves
+        // the schema untouched. The version row is a downgrade guard.
+        await sql.begin(async (tx) => {
+          await tx`select pg_advisory_xact_lock(hashtext('coachxyz_schema_init'));`
+          // Don't hang a deploy forever behind a long-running query.
+          await tx`set local lock_timeout = '30s';`
+          await tx`
+            create table if not exists coachxyz_schema_meta (
+              id integer primary key check (id = 1),
+              version integer not null,
+              updated_at timestamptz not null default now()
+            );
+          `
+          const [meta] = await tx<{ version: number }[]>`
+            select version from coachxyz_schema_meta where id = 1;
+          `
+          const verdict = schemaVersionVerdict(meta?.version ?? null)
+          if (verdict === 'too-new') {
+            throw new SchemaTooNewError(meta!.version, SCHEMA_VERSION)
+          }
+          // Statements are idempotent: re-running also heals a partial schema.
+          for (const level of SCHEMA_LEVELS) {
+            for (const statement of level) await tx.unsafe(statement)
+          }
+          await tx`
+            insert into coachxyz_schema_meta (id, version) values (1, ${SCHEMA_VERSION})
+            on conflict (id) do update set version = excluded.version, updated_at = now();
+          `
+        })
         // Backfill legacy plaintext share tokens to hash-only storage.
         await migrateShareTokensToHash(sql)
       } catch (error) {

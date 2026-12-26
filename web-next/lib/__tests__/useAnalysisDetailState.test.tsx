@@ -68,6 +68,7 @@ async function load(opts?: {
   }))
   vi.doMock('@/lib/aiReports', () => ({ createShareToken }))
   vi.doMock('@/lib/jobPolling', () => ({
+    COLD_START_MAX_FAILURES: 8,
     startJobPolling: (config: any) => {
       pollConfig = config
       return { stop, refresh }

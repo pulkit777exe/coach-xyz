@@ -18,8 +18,9 @@ export default async function ReportDetailPage({ params }: { params: Promise<{ i
   noStore()
   const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
   if (!session) redirect('/auth/login')
-  const { auth0Id } = orgCtx
   const { id } = await params
+  if (orgCtx.role === 'player') redirect(`/player/reports/${encodeURIComponent(id)}`)
+  const { auth0Id } = orgCtx
 
   const { report } = await orgReport(auth0Id, id).catch(() => ({ report: null }))
   if (!report) notFound()

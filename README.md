@@ -3,8 +3,8 @@
 An AI-powered video analysis platform for sports coaching.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![GitHub repo stars](https://img.shields.io/github/stars/coachai/coachai.svg)](https://github.com/coachai/coachai/stars)
-[![GitHub forks](https://img.shields.io/github/forks/coachai/coachai.svg)](https://github.com/coachai/coachai/forks)
+[![GitHub repo stars](https://img.shields.io/github/stars/coachai/coachai.svg)](https://github.com/pulkit777exe/coach-xyz/stars)
+[![GitHub forks](https://img.shields.io/github/forks/coachai/coachai.svg)](https://github.com/pulkit777exe/coach-xyz/forks)
 
 ## Quick Start
 

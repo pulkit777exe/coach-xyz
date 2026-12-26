@@ -83,8 +83,28 @@ describe('AcceptInviteClient', () => {
 
     expect(acceptInviteMock).toHaveBeenCalledWith('tok-1')
     expect(setOrgCookieMock).toHaveBeenCalledWith('org-1')
-    expect(document.body.textContent).toContain('Accepted — you joined as head_coach.')
+    expect(document.body.textContent).toContain('Accepted — you joined as head coach.')
   })
+
+  test.each(['head_coach', 'junior_coach', 'player'])(
+    'redeeming a %s invite provides the correct next action',
+    async (role) => {
+      acceptInviteMock.mockResolvedValue({ org_auth0_id: 'academy', role })
+      await renderClient()
+      await act(async () => {
+        buttonByText('Accept invitation')!.click()
+      })
+      await flush()
+      expect(acceptInviteMock).toHaveBeenCalledTimes(1)
+      expect(setOrgCookieMock).toHaveBeenCalledWith('academy')
+      const expected = role === 'player' ? 'Open Player Hub' : 'Open coaching workspace'
+      expect(document.body.textContent).toContain(expected)
+      const next = Array.from(document.body.querySelectorAll('a')).find((a) =>
+        a.textContent?.includes(expected),
+      )
+      expect(next?.getAttribute('href')).toBe('/dashboard')
+    },
+  )
 
   test('401 shows login-to-accept action with returnTo', async () => {
     acceptInviteMock.mockRejectedValue(Object.assign(new Error('Unauthorized'), { status: 401 }))

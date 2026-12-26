@@ -66,6 +66,19 @@ export type AdmissionPersistRecord = RequestMeta & {
   videoKey?: string | null
   reanalyzedFromJobId?: string | null
   analysisKind?: 'standard' | 'reanalyze'
+  idempotencyKey?: string | null
+}
+
+/**
+ * Optional client retry key (`Idempotency-Key` header). Bounded and
+ * character-restricted so it can never become an unbounded index entry or a
+ * log-injection vector; an invalid value is ignored (the request is still
+ * admitted, just without dedupe).
+ */
+export const readIdempotencyKey = (request: Request): string | null => {
+  const raw = request.headers.get('idempotency-key')?.trim()
+  if (!raw || raw.length > 200) return null
+  return /^[A-Za-z0-9._:-]+$/.test(raw) ? raw : null
 }
 
 export type AdmissionStore = {
@@ -79,11 +92,12 @@ export type AdmissionStore = {
 }
 
 export type AdmissionQueue = {
+  /** Returns the effective job id; `duplicate` means a retry key matched. */
   enqueue(
     job: AnalysisPayload,
     record: AdmissionPersistRecord,
     orgAuth0Id: string | null,
-  ): Promise<void>
+  ): Promise<{ serverJobId: string; duplicate?: boolean } | void>
 }
 
 export type AdmissionSeams = {
@@ -190,6 +204,7 @@ const commitAdmission = async (
   seams: AdmissionSeams,
 ): Promise<AdmissionResult> => {
   const requestMeta = readRequestMeta(plan.request)
+  const idempotencyKey = readIdempotencyKey(plan.request)
   const serverJobId = crypto.randomUUID()
   const engineJobId = crypto.randomUUID()
 
@@ -220,6 +235,7 @@ const commitAdmission = async (
       ? { reanalyzedFromJobId: plan.reanalyzedFromJobId }
       : {}),
     ...(plan.analysisKind !== undefined ? { analysisKind: plan.analysisKind } : {}),
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   }
 
   await seams.store.persistStart?.(record)
@@ -234,8 +250,9 @@ const commitAdmission = async (
     priority,
     owner_ids: plan.ownerIds,
   }
+  let queued: { serverJobId: string; duplicate?: boolean } | void
   try {
-    await seams.queue.enqueue(payload, record, orgAuth0Id)
+    queued = await seams.queue.enqueue(payload, record, orgAuth0Id)
   } catch (error) {
     if (!(error instanceof AnalysisAdmissionError)) throw error
     if (error.reason === 'quota') return quotaDenied(error.retryAfterSec)
@@ -251,11 +268,12 @@ const commitAdmission = async (
     }
   }
 
-  if (orgAuth0Id) {
+  // A retry that resolved to the existing job must not charge the org twice.
+  if (orgAuth0Id && !queued?.duplicate) {
     await seams.store.recordUsage?.(orgAuth0Id, plan.usageKind).catch(() => {})
   }
 
-  return { ok: true, serverJobId }
+  return { ok: true, serverJobId: queued?.serverJobId ?? serverJobId }
 }
 
 /**

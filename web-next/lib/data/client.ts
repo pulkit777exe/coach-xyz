@@ -123,19 +123,54 @@ export async function withTimeout<T>(
  * Single-sourced `{ job_id }` enqueue: timeout + JSON POST in one place, so the
  * coach flow and the player flow share the abort behavior and response shape.
  */
+/** Delays between replays of a job POST while a cold start wakes the backend. */
+const JOB_POST_RETRY_DELAYS_MS = [2_000, 8_000] as const
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Retry only failures a replay can actually fix (never a rate limit). */
+const isReplayRetryable = (error: unknown): boolean => {
+  if (!error || typeof error !== 'object') return false
+  const e = error as { retryable?: unknown; code?: unknown }
+  return e.retryable === true && e.code !== 'RATE_LIMITED'
+}
+
 export async function postJob(
   url: string,
   payload: Record<string, unknown>,
-  opts: { timeoutMs?: number; headers?: Record<string, string>; transport?: Transport } = {},
+  opts: {
+    timeoutMs?: number
+    headers?: Record<string, string>
+    transport?: Transport
+    idempotencyKey?: string
+  } = {},
 ): Promise<{ job_id: string }> {
-  return withTimeout(opts.timeoutMs ?? 30_000, (signal) =>
-    requestJson<{ job_id: string }>(
-      url,
-      { method: 'POST', body: JSON.stringify(payload), headers: opts.headers, signal },
-      false,
-      opts.transport,
-    ),
-  )
+  // Every job POST is replay-safe: the server dedupes this key per caller, so
+  // a cold-start timeout + retry returns the first job instead of a second one.
+  const idempotencyKey = opts.idempotencyKey ?? globalThis.crypto.randomUUID()
+  let lastError: unknown
+  for (let attempt = 0; attempt <= JOB_POST_RETRY_DELAYS_MS.length; attempt += 1) {
+    if (attempt > 0) await wait(JOB_POST_RETRY_DELAYS_MS[attempt - 1]!)
+    try {
+      return await withTimeout(opts.timeoutMs ?? 30_000, (signal) =>
+        requestJson<{ job_id: string }>(
+          url,
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+            headers: { 'Idempotency-Key': idempotencyKey, ...opts.headers },
+            signal,
+          },
+          false,
+          opts.transport,
+        ),
+      )
+    } catch (error) {
+      lastError = error
+      if (!isReplayRetryable(error)) throw error
+    }
+  }
+  throw lastError
 }
 
 export type StreamFailureCode = 'SCAN_PROGRESS_FAILED' | 'CHAT_FAILED'

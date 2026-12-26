@@ -12,6 +12,7 @@ import {
   ClipboardCheck,
   History,
   Settings,
+  Trophy,
 } from 'lucide-react'
 
 import { Input } from '@/components/9ui/ui/input'
@@ -41,6 +42,7 @@ const QUICK_LINKS: { label: string; icon: React.ElementType; href: string }[] = 
   { label: 'Schedule', icon: CalendarDays, href: '/dashboard/schedule' },
   { label: 'Reports', icon: FileText, href: '/dashboard/reports' },
   { label: 'History', icon: History, href: '/dashboard/history' },
+  { label: 'Match Center', icon: Trophy, href: '/dashboard/matches' },
   { label: 'Settings', icon: Settings, href: '/dashboard/settings' },
 ]
 
@@ -52,7 +54,7 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
   )
 }
 
-export default function GlobalSearch({ sub }: { sub: string | null }) {
+export default function GlobalSearch({ sub, keyboardShortcut = true }: { sub: string | null; keyboardShortcut?: boolean }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -124,7 +126,7 @@ export default function GlobalSearch({ sub }: { sub: string | null }) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if (keyboardShortcut && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setOpen(true)
         return
@@ -141,7 +143,7 @@ export default function GlobalSearch({ sub }: { sub: string | null }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open])
+  }, [open, keyboardShortcut])
 
   const isEmptyQuery = query.trim().length === 0
   const totalItems = results
@@ -162,7 +164,7 @@ export default function GlobalSearch({ sub }: { sub: string | null }) {
         <Search className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="flex-1 text-left">Search...</span>
         <kbd className="inline-flex items-center rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium tracking-widest text-muted-foreground">
-          CTRL + K
+          {keyboardShortcut ? 'CTRL + K' : '/'}
         </kbd>
       </button>
 

@@ -135,6 +135,8 @@ export const publicShareRoute = (deps: ShareRouteDeps = {}) => {
     '/api/share/:token',
     async ({ params, request, set }) => {
       const { token } = params as { token: string }
+      // Token-scoped, read-only analysis data: never store in a shared cache.
+      set.headers['Cache-Control'] = 'private, no-store'
       if (!token) {
         return badRequest(set, 'Missing share token')
       }

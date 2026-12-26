@@ -3,6 +3,7 @@ import type { SQL } from 'bun'
 
 import { withHistoryStoreOrThrow } from './historyStore'
 import { inviteOrgMember, type OrgMemberInviteRole } from './orgMembers'
+import { envInt } from './env'
 
 // ── Organization invitations (§7) ───────────────────────────────────────────
 // Staff invites are token-based: cryptographically random, stored hashed,
@@ -146,4 +147,25 @@ export const acceptInvite = async (
     }
     return { ok: false, error: 'Invitation service unavailable' }
   }
+}
+
+export const orgInviteRetentionDays = (): number => envInt('ORG_INVITE_RETENTION_DAYS', 30, 1, 3650)
+
+/**
+ * Delete old terminal/expired invites. Never deletes a pending unexpired invite.
+ */
+export const pruneOrgInvites = async (days = orgInviteRetentionDays()): Promise<number> => {
+  const retention = Math.max(1, Math.floor(days))
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<{ count: string | number }[]>`
+      select count(*) as count
+      from (
+        delete from org_invites
+        where (accepted_at is not null or revoked_at is not null or expires_at <= now())
+          and coalesce(accepted_at, revoked_at, expires_at) < now() - (${retention} * interval '1 day')
+        returning 1
+      ) t;
+    `
+    return Number(rows?.[0]?.count ?? 0)
+  })
 }

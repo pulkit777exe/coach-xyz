@@ -15,6 +15,7 @@ import authRoute from '../src/routes/auth'
 import orgRoute from '../src/routes/org'
 import meRoute from '../src/routes/me'
 import emailRoute from '../src/routes/email'
+import teamsRoute from '../src/routes/teams'
 import { ensureInitialized, withHistoryStore } from '../src/lib/historyStore'
 import { globalErrorHandler } from '../src/lib/httpErrors'
 import type { CoachAIError } from '../src/lib/errors'
@@ -30,6 +31,7 @@ const app = new Elysia()
   .use(orgRoute)
   .use(meRoute)
   .use(emailRoute)
+  .use(teamsRoute)
 
 const base = 'http://smoke.test'
 const token = process.env.SERVICE_TOKEN
@@ -45,6 +47,7 @@ let eventId = ''
 let reportId = ''
 let metricId = ''
 let analysisId = ''
+let teamId = ''
 
 let passed = 0
 let failed = 0
@@ -113,6 +116,7 @@ async function cleanup() {
       await db`delete from students where id = any(${ids}::uuid[]);`.catch(() => {})
     }
     await db`delete from coach_users where auth0_id in (${coachId}, ${playerId});`.catch(() => {})
+    if (teamId) await db`delete from teams where id = ${teamId}::uuid;`.catch(() => {})
     // cascade leftovers (metrics/reports/events/attendance) by coach scope
     await db`delete from performance_metrics where auth0_id = ${coachId};`.catch(() => {})
     await db`delete from coach_reports where auth0_id = ${coachId};`.catch(() => {})
@@ -146,6 +150,15 @@ async function main() {
   r = await call('GET', `/api/org/${coachId}/students`)
   check('list students (empty)', r.status === 200 && Array.isArray(r.json?.students), r.json)
 
+  // Create a team first so the smoke student can be placed on it and the
+  // linked player can see team-scoped schedule events.
+  r = await call('POST', `/api/org/${coachId}/teams`, {
+    identity: coachId,
+    body: { name: 'Smoke Squad' },
+  })
+  check('create team → 201', r.status === 201 && r.json?.team?.id, r.json)
+  teamId = typeof r.json?.team?.id === 'string' ? r.json.team.id : ''
+
   r = await call('POST', `/api/org/${coachId}/students`, {
     identity: coachId,
     body: {
@@ -155,6 +168,7 @@ async function main() {
       position: 'PG',
       status: 'active',
       joined_on: '2026-01-15',
+      ...(teamId ? { team_id: teamId } : {}),
     },
   })
   check('create student → 201', r.status === 201 && r.json?.student?.id, r.json)
@@ -236,6 +250,7 @@ async function main() {
       event_type: 'practice',
       starts_at: '2026-09-10T16:00:00Z',
       status: 'scheduled',
+      ...(teamId ? { team_id: teamId } : {}),
     },
   })
   check('create event → 201', r.status === 201 && r.json?.event?.id, r.json)
