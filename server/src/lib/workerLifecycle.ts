@@ -62,6 +62,7 @@ import {
 } from './workerJobs'
 import {
   claimDueJobs,
+  claimExhaustedJobs,
   completeJob,
   renewJobClaim,
   confirmEngineCancellation,
@@ -80,7 +81,7 @@ import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
 import { pruneExpiredShareTokens } from './shareTokens'
 import { pruneNotifications } from './notificationsStore'
 import { pruneOrgInvites } from './invites'
-import { reconcileExhaustedClaim, requeueExhaustedClaim } from './stuckRecovery'
+import { recoverExhaustedAnalysisClaim } from './stuckRecovery'
 import type { AiReportPayload, AnalysisPayload } from './workerJobs'
 
 export * from './workerJobs'
@@ -453,37 +454,28 @@ const runStuckRecovery = async () => {
   for (const kind of ['analysis', 'ai_report'] as const) {
     reclaimed += (await reclaimStuckJobs(kind, STUCK_TIMEOUT_MS)).length
   }
-  for (const job of await failStuckJobs('analysis', STUCK_TIMEOUT_MS)) {
-    // A Free instance can spin down mid-job while the paid engine keeps
-    // running. If the engine already completed this job, persist the result
-    // instead of marking it failed; if the engine cannot be reached, leave
-    // the claim recoverable for the next drain.
-    const outcome = await reconcileExhaustedClaim(job, {
+  for (const job of await claimExhaustedJobs('analysis', STUCK_TIMEOUT_MS)) {
+    // Claim first (atomic) so two sweeps cannot handle the same row. Then move
+    // to completed/requeued/failed based on engine state; notify only on a real
+    // row transition.
+    await recoverExhaustedAnalysisClaim(job, {
       getEngineJobStatus: (engineJobId) => getEngineJobStatus(engineJobId),
       getJob,
       persistAnalysisStatus,
-      requeueClaim: requeueExhaustedClaim,
+      notify: async (claimed, outcome) => {
+        const payload = claimed.payload as unknown as AnalysisPayload
+        if (outcome === 'completed') {
+          await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
+        } else {
+          await notifyFailure(
+            payload,
+            'Job exceeded the 13 minute timeout.',
+            claimed.attempts,
+            claimed.max_attempts,
+          )
+        }
+      },
     })
-    if (outcome === 'completed' || outcome === 'deferred') {
-      if (outcome === 'completed') {
-        await completeJob('analysis', job.key, job.attempts)
-        // The engine is already finished, so nothing else will notify the user.
-        await notifyAnalysisOutcome(
-          (job.payload as unknown as AnalysisPayload).server_job_id,
-          (job.payload as unknown as AnalysisPayload).engine_job_id,
-          'completed',
-        )
-      }
-      reclaimed += 1
-      continue
-    }
-    const payload = job.payload as unknown as AnalysisPayload
-    await notifyFailure(
-      payload,
-      'Job exceeded the 13 minute timeout.',
-      job.attempts,
-      job.max_attempts,
-    )
     reclaimed += 1
   }
   for (const job of await failStuckJobs('ai_report', STUCK_TIMEOUT_MS)) {
