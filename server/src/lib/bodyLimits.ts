@@ -22,6 +22,8 @@ export const checkDeclaredBody = (input: {
   maxBytes: number
   /** Cap for a multipart upload envelope. */
   multipartMaxBytes: number
+  /** Allow multipart bodies without Content-Length (scan route counts bytes). */
+  allowChunkedMultipart?: boolean
 }): BodyLimitVerdict => {
   const multipart = input.contentType.toLowerCase().startsWith('multipart/form-data')
   const declared = input.contentLength === null ? null : Number(input.contentLength)
@@ -37,6 +39,14 @@ export const checkDeclaredBody = (input: {
         status: 413,
         code: 'FILE_TOO_LARGE',
         message: 'Upload is too large.',
+      }
+    }
+    if (declared === null && !input.allowChunkedMultipart) {
+      return {
+        ok: false,
+        status: 411,
+        code: 'LENGTH_REQUIRED',
+        message: 'Content-Length is required for this request.',
       }
     }
     return { ok: true }

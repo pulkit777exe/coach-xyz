@@ -38,12 +38,23 @@ describe('checkDeclaredBody', () => {
     })
   })
 
-  test('allows multipart without a length (the route counts bytes)', () => {
+  test('rejects multipart without a length on non-upload routes', () => {
     expect(
       checkDeclaredBody({
         ...base,
         contentType: 'multipart/form-data; boundary=x',
         contentLength: null,
+      }),
+    ).toMatchObject({ ok: false, status: 411, code: 'LENGTH_REQUIRED' })
+  })
+
+  test('allows multipart without a length on upload routes (route counts bytes)', () => {
+    expect(
+      checkDeclaredBody({
+        ...base,
+        contentType: 'multipart/form-data; boundary=x',
+        contentLength: null,
+        allowChunkedMultipart: true,
       }),
     ).toEqual({ ok: true })
   })
@@ -63,5 +74,70 @@ describe('checkDeclaredBody', () => {
     expect(checkDeclaredBody({ ...base, method: 'DELETE', contentLength: null })).toEqual({
       ok: true,
     })
+  })
+})
+
+describe('checkDeclaredBody (chunked multipart over HTTP)', () => {
+  test('rejects oversized chunked multipart on a non-upload route', async () => {
+    const { Elysia } = await import('elysia')
+    const { buildError } = await import('../src/lib/errors')
+    const app = new Elysia()
+      .onRequest(({ request, set }) => {
+        const pathname = new URL(request.url).pathname
+        const allowChunkedMultipart = request.method === 'POST' && pathname === '/api/scan-video'
+        const verdict = checkDeclaredBody({
+          method: request.method,
+          contentType: request.headers.get('content-type') ?? '',
+          contentLength: request.headers.get('content-length'),
+          maxBytes: 2 * 1024 * 1024,
+          multipartMaxBytes: 200 * 1024 * 1024,
+          allowChunkedMultipart,
+        })
+        if (!verdict.ok) {
+          set.status = verdict.status
+          return buildError(verdict.code, verdict.message, false)
+        }
+      })
+      .post('/api/not-upload', () => ({ ok: true }))
+      .post('/api/scan-video', () => ({ ok: true }))
+
+    const big = 'x'.repeat(3 * 1024 * 1024)
+    const boundary = '----boundary'
+    const payload = new TextEncoder().encode(
+      `------boundary\r\nContent-Disposition: form-data; name="data"\r\n\r\n${big}\r\n------boundary--\r\n`,
+    )
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(payload)
+        c.close()
+      },
+    })
+
+    const rejected = await app.handle(
+      new Request('http://localhost/api/not-upload', {
+        method: 'POST',
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        body: stream,
+        duplex: 'half',
+      } as RequestInit),
+    )
+    expect(rejected.status).toBe(411)
+    expect(await rejected.json()).toMatchObject({ code: 'LENGTH_REQUIRED' })
+
+    const uploadStream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(payload)
+        c.close()
+      },
+    })
+    const allowed = await app.handle(
+      new Request('http://localhost/api/scan-video', {
+        method: 'POST',
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        body: uploadStream,
+        duplex: 'half',
+      } as RequestInit),
+    )
+    expect(allowed.status).toBe(200)
   })
 })

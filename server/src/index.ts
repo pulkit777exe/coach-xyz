@@ -116,12 +116,15 @@ const app = new Elysia({
   // uploads are counted by the scan route; everything else must declare a
   // Content-Length so a chunked body cannot bypass the cap.
   .onRequest(({ request, set }) => {
+    const pathname = new URL(request.url).pathname
+    const allowChunkedMultipart = request.method === 'POST' && pathname === '/api/scan-video'
     const verdict = checkDeclaredBody({
       method: request.method,
       contentType: request.headers.get('content-type') ?? '',
       contentLength: request.headers.get('content-length'),
       maxBytes: maxNonUploadBodyBytes(),
       multipartMaxBytes: maxRequestBodySize,
+      allowChunkedMultipart,
     })
     if (!verdict.ok) {
       set.status = verdict.status
