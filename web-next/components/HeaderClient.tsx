@@ -64,9 +64,7 @@ const NAV_GROUPS = [
   },
 ] as const
 
-const NAV_DIRECT = [
-  { href: '/pricing', label: 'Pricing' },
-] as const
+const NAV_DIRECT = [{ href: '/pricing', label: 'Pricing' }] as const
 
 /* Notion palette via semantic tokens — ink, hover fill and CTA colors all
    resolve through globals.css (docs/DESIGN_FOUNDATIONS.md, Tokens). */
@@ -223,7 +221,9 @@ function MarketingNav({ user }: { user: HeaderUser }) {
       <div className="mx-auto flex h-14 max-w-[1200px] items-center gap-7 px-5 lg:px-12">
         <Link href="/" className={`flex shrink-0 items-center gap-2 rounded-[6px] ${NAV_FOCUS}`}>
           <BrandMark className="size-7 shrink-0" />
-          <span className="text-[20px] leading-5 font-medium tracking-tight text-foreground-strong">Coach<span className="font-pixel-circle">XYZ</span></span>
+          <span className="text-[20px] leading-5 font-medium tracking-tight text-foreground-strong">
+            Coach<span className="font-pixel-circle">XYZ</span>
+          </span>
         </Link>
 
         {/* Center links — 14px/500 */}
@@ -251,7 +251,9 @@ function MarketingNav({ user }: { user: HeaderUser }) {
 
         <div className="ml-auto hidden items-center gap-3 lg:flex">
           <ThemeToggle />
-          <Link href="/contact" className="text-meta text-muted-foreground hover:text-foreground">Get a demo</Link>
+          <Link href="/contact" className="text-meta text-muted-foreground hover:text-foreground">
+            Get a demo
+          </Link>
           {authActions}
         </div>
 
@@ -341,7 +343,11 @@ export default function HeaderClient({
   // dashboard to open (/dashboard redirects them to /player) — the sidebar's
   // My Hub is their nav.
   const isPlayer = playerFace
-  const inWorkspace = pathname === "/dashboard" || pathname.startsWith("/dashboard/") || pathname === "/player" || pathname.startsWith("/player/")
+  const inWorkspace =
+    pathname === '/dashboard' ||
+    pathname.startsWith('/dashboard/') ||
+    pathname === '/player' ||
+    pathname.startsWith('/player/')
 
   // Marketing pages get their own theme-aware Notion nav
   if (pathname === '/login' || pathname === '/signup') {
@@ -369,7 +375,7 @@ export default function HeaderClient({
           <Link
             href="/"
             aria-label="CoachXYZ home"
-            className={`flex items-center gap-2.5 shrink-0 rounded-[6px] px-1 py-1 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${inWorkspace ? "md:hidden" : ""}`}
+            className={`flex items-center gap-2.5 shrink-0 rounded-[6px] px-1 py-1 transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${inWorkspace ? 'md:hidden' : ''}`}
           >
             <BrandMark className="size-7 shrink-0" />
             <span className="hidden sm:inline text-body leading-5 font-semibold text-foreground">
@@ -384,7 +390,9 @@ export default function HeaderClient({
             </span>
           )}
           {!isPlayer && <OrgPill orgs={orgs} currentAuth0Id={currentOrgId} />}
-          {isPlayer && inWorkspace ? <span className="hidden text-meta font-medium md:inline">Player Hub</span> : null}
+          {isPlayer && inWorkspace ? (
+            <span className="hidden text-meta font-medium md:inline">Player Hub</span>
+          ) : null}
         </div>
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {!isPlayer &&

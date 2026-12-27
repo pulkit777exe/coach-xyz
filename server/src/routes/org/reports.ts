@@ -7,7 +7,7 @@ import {
   updateReportRecord as defaultUpdateReportRecord,
 } from '../../lib/orgReports'
 import { getStudent as defaultGetStudent } from '../../lib/orgRoster'
-import { defaultReportTitle, isDate, isIsoDate } from '../../lib/orgValidate'
+import { defaultReportTitle, isCalendarDate, isIsoDate } from '../../lib/orgValidate'
 import { REPORT_TYPE_SET } from './shared'
 import type { ReportType } from '../../lib/orgEnums'
 import { badRequest, buildError } from '../../lib/errors'
@@ -94,10 +94,10 @@ export const reportsRoute = (deps: ReportsRouteDeps = {}) => {
         if (!report_type || !REPORT_TYPE_SET.has(report_type as string)) {
           return badRequest(set, `report_type must be one of ${[...REPORT_TYPE_SET].join(', ')}`)
         }
-        if (period_start !== undefined && !isDate(period_start)) {
+        if (period_start !== undefined && !isCalendarDate(period_start)) {
           return badRequest(set, 'period_start must be YYYY-MM-DD')
         }
-        if (period_end !== undefined && !isDate(period_end)) {
+        if (period_end !== undefined && !isCalendarDate(period_end)) {
           return badRequest(set, 'period_end must be YYYY-MM-DD')
         }
 
@@ -121,8 +121,8 @@ export const reportsRoute = (deps: ReportsRouteDeps = {}) => {
           return auth.body
         }
 
-        const from = isDate(period_start) ? period_start : undefined
-        const to = isDate(period_end) ? period_end : undefined
+        const from = isCalendarDate(period_start) ? period_start : undefined
+        const to = isCalendarDate(period_end) ? period_end : undefined
         const nextType = report_type as ReportType
 
         const content = await buildReportContent(auth0Id, {
@@ -179,6 +179,8 @@ export const reportsRoute = (deps: ReportsRouteDeps = {}) => {
           return buildError('FORBIDDEN', decision.reasons.at(-1) ?? 'Not allowed', false)
         }
 
+        if (!body || typeof body !== 'object' || Array.isArray(body))
+          return badRequest(set, 'Invalid report request body.')
         const { report_type, period_start, period_end, title } = body as Record<string, unknown>
 
         const toYmd = (v: unknown): string | null =>
@@ -196,14 +198,14 @@ export const reportsRoute = (deps: ReportsRouteDeps = {}) => {
         if (!REPORT_TYPE_SET.has(nextType)) {
           return badRequest(set, `report_type must be one of ${[...REPORT_TYPE_SET].join(', ')}`)
         }
-        if (period_start !== undefined && period_start !== null && !isDate(period_start)) {
+        if (period_start !== undefined && period_start !== null && !isCalendarDate(period_start)) {
           return badRequest(set, 'period_start must be YYYY-MM-DD')
         }
         if (
           period_end !== undefined &&
           period_end !== null &&
           !isIsoDate(period_end) &&
-          !isDate(period_end)
+          !isCalendarDate(period_end)
         ) {
           return badRequest(set, 'period_end must be YYYY-MM-DD')
         }
@@ -211,13 +213,13 @@ export const reportsRoute = (deps: ReportsRouteDeps = {}) => {
         const from =
           period_start === undefined
             ? toYmd(existing.period_start)
-            : isDate(period_start)
+            : isCalendarDate(period_start)
               ? period_start
               : null
         const to =
           period_end === undefined
             ? toYmd(existing.period_end)
-            : isDate(period_end)
+            : isCalendarDate(period_end)
               ? period_end
               : null
 

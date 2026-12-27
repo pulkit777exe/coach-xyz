@@ -3,8 +3,6 @@
 // call from the analysis worker (no queue hooks, no Redis). Persistence
 // lives in ./notificationsStore.
 
-import { EventEmitter } from 'events'
-
 import {
   createNotificationRow,
   getAnalysisOwnerRow,
@@ -13,27 +11,27 @@ import {
 } from './notificationsStore'
 import { getAnalysisByServerJobId } from './analyses'
 
-type NotificationEvent = {
-  auth0Id: string
-  notification: NotificationRow
-}
+type NotificationHandler = (notification: NotificationRow) => void
+const subscribers = new Map<string, Set<NotificationHandler>>()
 
-const bus = new EventEmitter()
-bus.setMaxListeners(200)
-
-export function onNotification(auth0Id: string, handler: (n: NotificationRow) => void): () => void {
-  const listener = (evt: NotificationEvent) => {
-    if (evt.auth0Id === auth0Id) handler(evt.notification)
+export function onNotification(auth0Id: string, handler: NotificationHandler): () => void {
+  let handlers = subscribers.get(auth0Id)
+  if (!handlers) {
+    handlers = new Set()
+    subscribers.set(auth0Id, handlers)
   }
-  bus.on('notification', listener)
-  return () => bus.off('notification', listener)
+  const subscription = (notification: NotificationRow) => handler(notification)
+  handlers.add(subscription)
+  const activeHandlers = handlers
+  return () => {
+    activeHandlers.delete(subscription)
+    if (!activeHandlers.size && subscribers.get(auth0Id) === activeHandlers)
+      subscribers.delete(auth0Id)
+  }
 }
 
 function publish(auth0Id: string, notification: NotificationRow) {
-  bus.emit('notification', {
-    auth0Id,
-    notification,
-  } satisfies NotificationEvent)
+  for (const handler of subscribers.get(auth0Id) ?? []) handler(notification)
 }
 
 /** Persist a notification and fan it out to SSE subscribers. */

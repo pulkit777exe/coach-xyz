@@ -68,8 +68,13 @@ export const orgDeleteStudent = async (
 export const orgImportStudents = async (
   auth0Id: string,
   rows: StudentImportRow[],
+  options: { teamId?: string; preview?: boolean } = {},
 ): Promise<StudentImportResult> => {
-  return mutateJson<StudentImportResult>(orgUrl(auth0Id, '/students/import'), 'POST', { rows })
+  return mutateJson<StudentImportResult>(orgUrl(auth0Id, '/students/import'), 'POST', {
+    rows,
+    ...(options.teamId ? { team_id: options.teamId } : {}),
+    ...(options.preview ? { preview: true } : {}),
+  })
 }
 
 export const orgStudentTrends = async (

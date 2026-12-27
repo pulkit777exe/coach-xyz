@@ -88,7 +88,9 @@ export async function getJob(serverJobId: string): Promise<ServerJob | null> {
     created_at: new Date(row.requested_at).getTime(),
     owner_ids: ownerSet(row.auth0_id, row.requested_by),
     ...(row.engine_submission_pending ? { engine_submission_pending: true } : {}),
-    ...(row.cancellation_progress != null ? { cancellation_progress: row.cancellation_progress } : {}),
+    ...(row.cancellation_progress !== null && row.cancellation_progress !== undefined
+      ? { cancellation_progress: row.cancellation_progress }
+      : {}),
   }
 }
 

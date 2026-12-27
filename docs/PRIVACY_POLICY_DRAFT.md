@@ -1,17 +1,19 @@
 # Privacy policy draft (for review)
 
 > **Status: draft, not published, not legal advice.** Written to match the
-> behaviour implemented in this repository as of 2026-12-25. Bracketed text is
+> behaviour implemented in this repository as of 2026-12-26. Bracketed text is
 > an open decision. The current page (`web-next/app/privacy/page.tsx`) should
 > not be changed until this draft is approved and reviewed.
 
-## Why this draft is narrower than the published one
+## Product review notes
 
-The published policy says that consent choices, a JSON data export and an
-account-deletion request are available in Settings. No such route, component
-or endpoint exists in the codebase today. This draft promises only what the
-product can actually do (manual requests by email), and marks the missing
-self-service controls as future work.
+The local application now provides a Privacy section in settings, a bounded
+JSON export of basic personal records, a tracked request for further access,
+correction, deletion or review of processing permissions, and an operator
+review queue. The export deliberately excludes organization-wide records,
+capability tokens, raw media, and private coaching or medical notes. Broader
+requests require human review. The draft and the public policy still need
+product and counsel approval before publication.
 
 ## Draft text
 
@@ -64,8 +66,9 @@ to anyone with the link until it expires or is revoked.
 ### 4. How long we keep it
 
 - Analysis history, findings, clips, player events and chat: **365 days** by
-  default (configurable per deployment, minimum 30), then deleted by a daily
-  sweep.
+  default eligibility window (configurable per deployment, minimum 30).
+  The database sweeps run in preview by default. Operators can enable deletion
+  after validating the retention configuration.
 - Upload scan sessions on the engine: **6 hours** after the last use. Rendered
   videos and engine job records: **30 days** by default (configurable; stored on
   local disk by default, optional S3/R2-compatible storage). A written analysis
@@ -73,12 +76,13 @@ to anyone with the link until it expires or is revoked.
 - Share links: **72 hours**, or until revoked. Invitations: **7 days**.
 - Finished queue rows: **30 days**. Terminal AI report job rows: **30 days**.
 - Scan/upload metadata rows (file name, IP, user agent, scan payload): **90
-  days** by default, then deleted by a daily sweep. IP/user-agent/idempotency
+  days** by default, eligible for deletion when sweeps are enabled. IP/user-agent/idempotency
   metadata on analysis rows is scrubbed after the same window by default.
 - Video upload registry rows and notification feed rows: **90 / 180 days** by
   default (configurable).
 - Audit records: kept until deleted on request or by an operator; audit-log
   pruning is off by default (configurable).
+- Privacy requests: kept for human review. [Approve the retention schedule for closed requests.]
 - Backups: retained according to the database provider's plan. We do not
   promise a fixed backup-purge window today.
 
@@ -86,15 +90,21 @@ to anyone with the link until it expires or is revoked.
 
 - You can view and correct your profile in Account settings.
 - Coaches can view and edit the academy records they own in the dashboard.
-- To request a copy of your data, correct it, or delete your account, email
-  **help@coachxyz.app**. We handle these requests manually and will confirm
-  scope and timing by email. There is no self-service export or instant
-  deletion today.
+- In Privacy settings you can download basic personal account, membership,
+  linked roster, attendance, performance, analysis metadata, notification and
+  request records. The export identifies its scope and row and text limits.
+  It excludes raw media, private notes and records requiring review.
+- You can submit a request for a full copy, correction, account deletion or
+  review of processing permissions through Privacy settings, or email
+  **help@coachxyz.app**. A person reviews each request and confirms scope
+  and timing. Submitting an account deletion request does not immediately
+  remove data.
 - Deleting an analysis in the dashboard removes it from the workspace
   immediately and queues removal of its rendered files. Copies may remain in
   backups until those expire.
-- You can withdraw consent by contacting us; the change applies to future
-  processing. [Describe any consent records once implemented.]
+- You can ask to review or withdraw a processing permission in Privacy
+  settings or by contacting us. [Confirm the purposes, lawful basis and
+  enforcement workflow for each permission before publication.]
 
 ### 6. Security
 
@@ -126,8 +136,8 @@ will also be emailed to the primary address on file.
 ## Open questions before this can be published
 
 1. Legal entity name, address and governing law; is a DPO required?
-2. Should self-service export and account deletion be built, or is manual
-   handling acceptable for the first 6 months?
+2. Approve the scope of the bounded personal export, operator review process,
+   response timelines and deletion/consent enforcement workflow.
 3. Parental consent for minors: who collects it (academy or us)?
 4. Confirm Gemini API data-use terms and whether review footage leaves the
    region.

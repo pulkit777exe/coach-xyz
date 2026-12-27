@@ -140,11 +140,40 @@ describe('subscribeNotifications reconnect policy', () => {
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(
-      (fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.signal?.aborted,
-    ).toBe(true)
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(true)
 
     windowHandlers.get('pointerdown')?.()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('retries a transient HTTP response and stops on unsubscribe', async () => {
+    vi.useFakeTimers()
+    lifecycle()
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockImplementation(pendingFetch)
+    vi.stubGlobal('fetch', fetchMock)
+    const stop = subscribeNotifications(vi.fn(), new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    stop()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('reconnects when a tab is shown before its previous abort settles', async () => {
+    vi.useFakeTimers()
+    const { documentHandlers, documentStub } = lifecycle()
+    const fetchMock = vi.fn(pendingFetch)
+    vi.stubGlobal('fetch', fetchMock)
+    const stop = subscribeNotifications(vi.fn(), new AbortController().signal)
+    documentStub.visibilityState = 'hidden'
+    documentHandlers.get('visibilitychange')?.()
+    documentStub.visibilityState = 'visible'
+    documentHandlers.get('visibilitychange')?.()
     await vi.advanceTimersByTimeAsync(0)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     stop()

@@ -41,7 +41,7 @@ describe('sendEmail', () => {
     globalThis.fetch = mock(async (_url: string, init: RequestInit) => {
       seen = init
       return new Response(JSON.stringify({ id: 'mail-1' }), { status: 200 })
-    }) as typeof fetch
+    }) as unknown as typeof fetch
 
     const result = await sendEmail({ to: 'a@b.c', subject: 's', html: 'h', text: 't' })
     expect(result.id).toBe('mail-1')

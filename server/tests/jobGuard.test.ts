@@ -8,7 +8,7 @@ const OWNER = 'auth0|owner-1'
 const MEMBER = 'auth0|member-1'
 
 const callerWith = (verified: string | null, canReview: boolean): Caller => {
-  const role = verified === OWNER ? 'owner' : verified ? 'coach' : null
+  const role = verified === OWNER ? 'owner' : verified ? 'head_coach' : null
   return {
     verified,
     orgId: OWNER,

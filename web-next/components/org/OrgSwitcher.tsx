@@ -43,6 +43,7 @@ export default function OrgSwitcher({
   if (!orgs.length) return null
 
   const current = orgs.find((o) => o.org_auth0_id === currentAuth0Id) ?? orgs[0]
+  if (!current) return null
   const label = current.display_name ?? 'Organization'
   const role = current.role
 
@@ -104,7 +105,7 @@ export default function OrgSwitcher({
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           {orgs.map((org) => {
-            const name = org.display_name ?? org.org_auth0_id.slice(0, 18)
+            const name = org.display_name ?? 'Organization'
             const isActive = org.org_auth0_id === currentAuth0Id
             return (
               <DropdownMenuItem

@@ -705,9 +705,10 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
     // One job per (caller, retry key). The scope falls back to the client IP
     // for anonymous callers so a retried anonymous submit also dedupes; the
     // key is an unguessable client UUID, never an authorization signal.
-    `create unique index if not exists analysis_history_idempotency_idx
-      on analysis_history ((coalesce(auth0_id, client_ip, 'anonymous')), idempotency_key)
+    `create unique index if not exists analysis_history_idempotency_caller_idx
+      on analysis_history ((coalesce(auth0_id, client_ip, 'anonymous')), (coalesce(requested_by, '')), idempotency_key)
       where idempotency_key is not null;`,
+    `drop index if exists analysis_history_idempotency_idx;`,
     `create table if not exists coachxyz_schema_migrations (
       name text primary key,
       applied_at timestamptz not null default now()
@@ -772,12 +773,30 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
       end if;
     end $migration$;`,
   ],
+  [
+    `create table if not exists privacy_requests (
+      id uuid primary key default gen_random_uuid(),
+      account_auth0_id text not null,
+      kind text not null check (kind in ('access', 'correction', 'deletion', 'processing_preferences')),
+      status text not null default 'pending' check (status in ('pending', 'in_review', 'completed', 'declined')),
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      reviewed_by text
+    );`,
+  ],
+  [
+    `create unique index if not exists privacy_requests_one_open
+      on privacy_requests (account_auth0_id, kind)
+      where status in ('pending', 'in_review');`,
+    `create index if not exists privacy_requests_account_idx
+      on privacy_requests (account_auth0_id, created_at desc);`,
+  ],
 ]
 
 // ── Schema version ──────────────────────────────────────────────────────────
 // Bump when SCHEMA_LEVELS gains a change. The stored version is a downgrade
 // guard: an older build refuses to run against a newer database.
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 3
 
 export type SchemaVersionVerdict = 'fresh' | 'upgrade' | 'current' | 'too-new'
 

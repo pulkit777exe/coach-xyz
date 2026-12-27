@@ -114,7 +114,9 @@ export const upsertAttendance = async (
   status: AttendanceStatus,
   note?: string | null,
 ): Promise<AttendanceRecord | null> =>
-  withHistoryStoreOrThrow((db) => writeAttendance(db, auth0Id, studentId, sessionDate, status, note))
+  withHistoryStoreOrThrow((db) =>
+    writeAttendance(db, auth0Id, studentId, sessionDate, status, note),
+  )
 
 export type AttendanceBatchEntry = {
   studentId: string

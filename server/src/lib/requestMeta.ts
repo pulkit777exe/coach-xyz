@@ -19,7 +19,7 @@ const getClientIp = (request: Request): string | null => {
     // never use the IP as an authentication signal, and prefer
     // unguessable keys (session/job tokens) for limits that matter.
     const parts = forwarded.split(',').map((s) => s.trim())
-    return normalize(parts[parts.length - 1] ?? parts[0])
+    return normalize(parts.at(-1) ?? null)
   }
 
   return normalize(request.headers.get('x-real-ip'))

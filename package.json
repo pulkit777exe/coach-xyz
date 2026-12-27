@@ -6,7 +6,7 @@
     "dev": "node ./.scripts/dev.mjs",
     "dev:server": "cd server && bun run dev",
     "dev:web": "cd web-next && npm run dev",
-    "typecheck": "cd server && bun run type-check && cd ../web-next && npx tsc --noEmit",
+    "typecheck": "cd server && bun run type-check && cd ../web-next && npm run type-check",
     "lint": "cd server && bun run lint && cd ../web-next && npm run lint",
     "test": "cd server && bun test && cd ../web-next && npm test",
     "format": "prettier --write server web-next",

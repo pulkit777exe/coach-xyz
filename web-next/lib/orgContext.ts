@@ -61,5 +61,10 @@ export function resolveOrgContext(
 export function preferredOrgCookie(): string | null {
   if (typeof document === 'undefined') return null
   const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${ORG_COOKIE}=([^;]*)`))
-  return match ? decodeURIComponent(match[1]) : null
+  if (match?.[1] === undefined) return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return null
+  }
 }

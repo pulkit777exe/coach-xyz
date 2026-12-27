@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, test } from 'bun:test'
 import type { SQL } from 'bun'
 
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
-import { claimExhaustedJobs } from '../src/lib/serverJobsStore'
+import { claimExhaustedJobs, type DurableJob } from '../src/lib/serverJobsStore'
 import { recoverExhaustedAnalysisClaim } from '../src/lib/stuckRecovery'
 
 const makeJobRow = async (
@@ -37,7 +37,10 @@ const makeJobRow = async (
 const getRow = async (key: string) =>
   withHistoryStoreOrThrow(async (db) => {
     const rows = await db<
-      any[]
+      Pick<
+        DurableJob,
+        'kind' | 'key' | 'status' | 'attempts' | 'max_attempts' | 'last_error' | 'finished_at'
+      >[]
     >`select kind, key, status, attempts, max_attempts, last_error, finished_at from server_jobs where kind='analysis' and key=${key} limit 1;`
     return rows?.[0] ?? null
   })
@@ -61,6 +64,7 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('stuck recovery (Postg
     expect(claimed2.filter((j) => j.key === key)).toHaveLength(0)
 
     const row = await getRow(key)
+    if (!row) throw new Error('Missing queue fixture')
     expect(row.status).toBe('processing')
     expect(row.finished_at).toBeNull()
   })
@@ -74,8 +78,10 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('stuck recovery (Postg
       (j) => j.key === key,
     )
     expect(job).toBeTruthy()
+    if (!job) throw new Error('Missing claimed fixture')
 
     const notifications: string[] = []
+    if (!job) throw new Error('Missing claimed fixture')
     const outcome = await recoverExhaustedAnalysisClaim(job, {
       getEngineJobStatus: async () => ({
         status: 'found' as const,
@@ -87,34 +93,33 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('stuck recovery (Postg
           progress: 100,
           complete: true,
           video_ready: true,
-          summary: { ok: true },
+          summary: null,
           error: null,
           error_code: null,
           retryable: false,
           created_at: null,
         },
       }),
-      getJob: async () => ({ server_job_id: key, model: 'm' }) as never,
+      getJob: async () => null,
       persistAnalysisStatus: async () => {},
       requeueClaim: async () => {
         throw new Error('should not requeue')
       },
-      completeClaim: undefined as any, // will use real implementation
-      failClaim: undefined as any,
       notify: async () => {
         notifications.push('notified')
       },
-    } as any)
+    })
 
     expect(outcome).toBe('completed')
     const row = await getRow(key)
+    if (!row) throw new Error('Missing queue fixture')
     expect(row.status).toBe('completed')
     expect(notifications).toEqual(['notified'])
 
     // second attempt should not notify
     const notifications2: string[] = []
     const outcome2 = await recoverExhaustedAnalysisClaim(
-      { ...job, status: 'processing' } as any,
+      { ...job, status: 'processing' },
       {
         getEngineJobStatus: async () => ({
           status: 'found' as const,
@@ -126,23 +131,22 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('stuck recovery (Postg
             progress: 100,
             complete: true,
             video_ready: true,
-            summary: { ok: true },
+            summary: null,
             error: null,
             error_code: null,
             retryable: false,
             created_at: null,
           },
         }),
-        getJob: async () => ({ server_job_id: key, model: 'm' }) as never,
+        getJob: async () => null,
         persistAnalysisStatus: async () => {},
-        requeueClaim: async () => {},
-        completeClaim: undefined as any,
-        failClaim: undefined as any,
+        requeueClaim: async () => false,
         notify: async () => {
           notifications2.push('notified')
         },
-      } as any,
+      },
     )
+    expect(outcome2).toBe('completed')
     // row already completed; should not notify again
     expect(notifications2).toEqual([])
   })
@@ -156,22 +160,21 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('stuck recovery (Postg
       (j) => j.key === key,
     )
 
+    if (!job) throw new Error('Missing claimed fixture')
     const outcome = await recoverExhaustedAnalysisClaim(job, {
       getEngineJobStatus: async () => {
         throw new Error('connect refused')
       },
       getJob: async () => null,
       persistAnalysisStatus: async () => {},
-      requeueClaim: undefined as any,
-      completeClaim: undefined as any,
-      failClaim: undefined as any,
       notify: async () => {
         throw new Error('should not notify')
       },
-    } as any)
+    })
 
     expect(outcome).toBe('deferred')
     const row = await getRow(key)
+    if (!row) throw new Error('Missing queue fixture')
     expect(row.status).toBe('queued')
     expect(row.finished_at).toBeNull()
   })
@@ -186,6 +189,7 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('stuck recovery (Postg
     )
 
     const notifications: string[] = []
+    if (!job) throw new Error('Missing claimed fixture')
     const outcome = await recoverExhaustedAnalysisClaim(job, {
       getEngineJobStatus: async () => ({
         status: 'found' as const,
@@ -206,16 +210,14 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('stuck recovery (Postg
       }),
       getJob: async () => null,
       persistAnalysisStatus: async () => {},
-      requeueClaim: undefined as any,
-      completeClaim: undefined as any,
-      failClaim: undefined as any,
       notify: async () => {
         notifications.push('notified')
       },
-    } as any)
+    })
 
     expect(outcome).toBe('failed')
     const row = await getRow(key)
+    if (!row) throw new Error('Missing queue fixture')
     expect(row.status).toBe('failed')
     expect(row.finished_at).not.toBeNull()
     expect(notifications).toEqual(['notified'])

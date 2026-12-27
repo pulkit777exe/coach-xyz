@@ -59,7 +59,7 @@ describe('checkDeclaredBody', () => {
     ).toEqual({ ok: true })
   })
 
-  test('rejects multipart over the envelope cap', () => {
+  test('rejects multipart over the metadata cap on non-upload routes', () => {
     expect(
       checkDeclaredBody({
         ...base,
@@ -67,6 +67,15 @@ describe('checkDeclaredBody', () => {
         contentLength: '5000',
       }),
     ).toMatchObject({ ok: false, status: 413 })
+  })
+
+  test('rejects chunked DELETE bodies and non-integer declared lengths', () => {
+    expect(
+      checkDeclaredBody({ ...base, method: 'DELETE', contentLength: null, hasBody: true }),
+    ).toMatchObject({ status: 411 })
+    for (const contentLength of ['1.5', '1e2', '9007199254740992']) {
+      expect(checkDeclaredBody({ ...base, contentLength })).toMatchObject({ status: 400 })
+    }
   })
 
   test('bodyless methods are not forced to send a length', () => {

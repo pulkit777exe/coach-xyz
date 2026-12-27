@@ -118,7 +118,12 @@ describe('chatRoute capability ownership and turn', () => {
       },
       runChatTurn: async (input) => {
         turnCalls.push(input as unknown as Record<string, unknown>)
-        return { reply: 'fallback-aware reply', timestampRefs: [1.5], eventRefs: [2], source: 'engine' }
+        return {
+          reply: 'fallback-aware reply',
+          timestampRefs: [1.5],
+          eventRefs: [2],
+          source: 'engine',
+        }
       },
     })
 

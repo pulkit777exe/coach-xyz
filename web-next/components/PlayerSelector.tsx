@@ -12,6 +12,8 @@ import {
   SelectValue,
 } from '@/components/9ui/ui/select'
 import type { Player } from '@/types'
+import type { AnalysisSelection } from '@/lib/analysisRoles'
+import AnalysisRolePicker from '@/components/AnalysisRolePicker'
 
 interface PlayerSelectorProps {
   players: Player[]
@@ -19,10 +21,11 @@ interface PlayerSelectorProps {
   activeAngle: string
   onAngleChange: (angle: string) => void
   onAddAngle: (file: File, angle: string) => void
-  onSelect: (playerIndex: number) => void
+  onSelect: (playerIndex: number, selection?: AnalysisSelection) => void
+  onSelectMany?: (indices: number[], selection?: AnalysisSelection) => void
 }
 
-const ANGLE_SUGGESTIONS = ['side', 'front', 'behind', 'baseline', 'elevated']
+const ANGLE_SUGGESTIONS: [string, ...string[]] = ['side', 'front', 'behind', 'baseline', 'elevated']
 
 function PlayerImage({ player }: { player: Player }) {
   const [imgError, setImgError] = useState(false)
@@ -80,15 +83,26 @@ export default function PlayerSelector({
   onAngleChange,
   onAddAngle,
   onSelect,
+  onSelectMany,
 }: PlayerSelectorProps) {
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
+  const [selectedIndices, setSelectedIndices] = useState<number[]>(() =>
+    players.length === 1 && players[0] ? [players[0].player_index] : [],
+  )
+  function togglePlayer(index: number) {
+    setSelectedIndices((current) => {
+      if (!onSelectMany) return [index]
+      if (current.includes(index)) return current.filter((item) => item !== index)
+      return current.length < 5 ? [...current, index] : current
+    })
+  }
+  const [selection, setSelection] = useState<AnalysisSelection>({})
   const [newAngle, setNewAngle] = useState<string>(ANGLE_SUGGESTIONS[0])
   const fileRef = useRef<HTMLInputElement>(null)
 
   // Reset the picked player when the coach switches perspective — indices
   // are per-angle, so a selection must never leak across angles.
   const switchAngle = (angle: string) => {
-    setSelectedIndex(null)
+    setSelectedIndices([])
     onAngleChange(angle)
   }
 
@@ -115,7 +129,10 @@ export default function PlayerSelector({
                   <span className="text-foreground font-medium capitalize">{activeAngle}</span> view
                 </>
               ) : null}
-              . Select the primary athlete to continue the pipeline.
+              .{' '}
+              {onSelectMany
+                ? 'Select up to five athletes to queue individual analyses with the same focus.'
+                : 'Select the athlete to analyze.'}
             </p>
           </div>
 
@@ -154,7 +171,7 @@ export default function PlayerSelector({
 
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 mt-8 mb-16 px-4 justify-items-center mx-auto w-fit max-w-full">
             {players.map((player, i) => {
-              const isSelected = selectedIndex === player.player_index
+              const isSelected = selectedIndices.includes(player.player_index)
               return (
                 <div
                   key={player.player_index}
@@ -164,11 +181,11 @@ export default function PlayerSelector({
                   aria-pressed={isSelected}
                   className={`animate-[fadeInUp_0.3s_var(--ease-out)_both] cursor-pointer group relative rounded-[6px] p-[2px] overflow-hidden transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background ${isSelected ? 'bg-primary' : 'bg-border hover:bg-muted-foreground/40'}`}
                   style={{ animationDelay: `${Math.min(0.25, 0.05 * i)}s` }}
-                  onClick={() => setSelectedIndex(player.player_index)}
+                  onClick={() => togglePlayer(player.player_index)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
-                      setSelectedIndex(player.player_index)
+                      togglePlayer(player.player_index)
                     }
                   }}
                 >
@@ -201,6 +218,14 @@ export default function PlayerSelector({
                     >
                       Subject {player.player_index}
                     </h3>
+                    {player.frame_timestamp !== undefined ? (
+                      <p className="mb-2 text-caption text-muted-foreground">
+                        Preview at {player.frame_timestamp.toFixed(1)}s
+                        {player.first_seen !== undefined && player.last_seen !== undefined
+                          ? ` · seen ${player.first_seen.toFixed(1)}–${player.last_seen.toFixed(1)}s`
+                          : ''}
+                      </p>
+                    ) : null}
 
                     <div className="w-full flex justify-center">
                       <span
@@ -224,16 +249,25 @@ export default function PlayerSelector({
             })}
           </div>
 
+          <div className="mx-auto mb-5 max-w-xl px-4">
+            <AnalysisRolePicker selection={selection} onChange={setSelection} />
+          </div>
           <div className="animate-[fadeInUp_0.3s_var(--ease-out)_0.25s_both] max-w-sm mx-auto">
             <Button
               className="w-full h-12 rounded-[6px] text-body font-medium transition-[background-color,transform] duration-150 active:scale-[0.98]"
               size="lg"
-              disabled={selectedIndex === null}
-              onClick={() => selectedIndex !== null && onSelect(selectedIndex)}
+              disabled={selectedIndices.length === 0}
+              onClick={() => {
+                if (selectedIndices.length > 1 && onSelectMany)
+                  onSelectMany(selectedIndices, selection)
+                else if (selectedIndices[0]) onSelect(selectedIndices[0], selection)
+              }}
             >
-              {selectedIndex !== null ? (
+              {selectedIndices.length > 0 ? (
                 <span className="flex items-center gap-2">
-                  Confirm Selection
+                  {selectedIndices.length > 1
+                    ? `Queue ${selectedIndices.length} analyses`
+                    : 'Confirm selection'}
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path
                       strokeLinecap="round"

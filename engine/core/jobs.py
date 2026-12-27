@@ -140,15 +140,18 @@ def cancel(job_id: str, reserve_missing: bool = False) -> dict:
 
 
 def retry(job_id: str) -> dict:
-    job = require(job_id)
-    if job["state"] not in ("failed", "cancelled"):
-        return job
-    db.run(
-        "UPDATE jobs SET state='queued', error=NULL, cancel=0, progress=0, stage='', finished_at=NULL, "
-        "degraded='[]' WHERE id=?",
-        (job_id,),
-    )
-    events.emit(job_id, "job.queued", {"retry": True})
+    with db.transaction():
+        job = require(job_id)
+        if job["state"] not in ("failed", "cancelled"):
+            return job
+        if job["state"] == "cancelled" and not job["params"]:
+            raise EngineError("JOB_CANCELLED", "This analysis was removed.", status=409)
+        db.run(
+            "UPDATE jobs SET state='queued', error=NULL, cancel=0, progress=0, stage='', finished_at=NULL, "
+            "degraded='[]' WHERE id=?",
+            (job_id,),
+        )
+        events.emit(job_id, "job.queued", {"retry": True})
     submit(job_id)
     return require(job_id)
 
@@ -229,20 +232,32 @@ def recover() -> int:
     return len(stale)
 
 
-def purge() -> int:
-    """Delete finished jobs, their events and stored results once past the retention window."""
+def purge(*, preview: bool = False) -> int:
+    """Delete expired terminal jobs and results, serializing against retries."""
     cutoff = time.time() - config.settings.result_ttl_s
+    predicate = "state IN ('completed','failed','cancelled') AND finished_at < ?"
+    if preview:
+        return db.one(
+            f"SELECT count(*) AS count FROM jobs WHERE {predicate}", (cutoff,)
+        )["count"]
     store = storage.backend()
     old = db.rows(
-        "SELECT id FROM jobs WHERE finished_at IS NOT NULL AND finished_at < ?",
+        f"SELECT id FROM jobs WHERE {predicate} ORDER BY finished_at LIMIT 100",
         (cutoff,),
     )
+    removed = 0
     for row in old:
-        store.delete_prefix(f"results/{row['id']}/")
-        db.run("DELETE FROM events WHERE stream=?", (row["id"],))
-        db.run("DELETE FROM jobs WHERE id=?", (row["id"],))
+        with db.transaction():
+            if not db.one(
+                f"SELECT id FROM jobs WHERE id=? AND {predicate}", (row["id"], cutoff)
+            ):
+                continue
+            store.delete_prefix(f"results/{row['id']}/")
+            db.run("DELETE FROM events WHERE stream=?", (row["id"],))
+            db.run("DELETE FROM jobs WHERE id=?", (row["id"],))
+            removed += 1
     db.run("DELETE FROM events WHERE stream LIKE 'scan:%' AND ts < ?", (cutoff,))
-    return len(old)
+    return removed
 
 
 def load_result(job_id: str) -> dict:

@@ -3,7 +3,7 @@ re-derive: node scripts/colourCensus.mjs   (freshness pinned by lib/__tests__/co
 
 scope
   roots: app/, components/, lib/ — *.ts/*.tsx; *.test.* and __tests__/ excluded
-  first-party files: 231 (app 60, components 101, lib 70)
+  first-party files: 237 (app 61, components 105, lib 71)
   vendored path exemption: components/9ui/, components/interior/ — 31 files
   colour utilities resolvable from @theme (--color-*): 52
 
@@ -33,7 +33,7 @@ boundary — recorded, NOT guarded (outside the three rules)
     (VideoPlayer paints to canvas, which cannot take var(): theme-invariant overlay scrims + getComputedStyle-resolved token fallbacks — components/VideoPlayer.colors.test.ts pins them)
   rgba() in className: components/interior/progress-bar.tsx:81 (vendored) — arbitrary shadow colour; no --shadow-* token exists, paired with the sanctioned dark:shadow-none
   literal white/black colour classes, non-dark, first-party: 3 — theme-invariant chrome (video overlays render on a black video surface in both themes)
-    components/VideoPlayer.tsx:479 bg-black
-    components/VideoPlayer.tsx:500 text-white/70
-    components/VideoPlayer.tsx:505 text-white/85
+    components/VideoPlayer.tsx:458 bg-black
+    components/VideoPlayer.tsx:479 text-white/70
+    components/VideoPlayer.tsx:484 text-white/85
   literal white/black colour classes, non-dark, vendored: 8 (registry scrim/chrome patterns)

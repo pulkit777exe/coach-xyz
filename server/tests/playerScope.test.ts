@@ -1,6 +1,11 @@
 import { describe, expect, mock, test } from 'bun:test'
 
-import { playerScheduleScope, resolvePlayerScope, withPlayerScope, withVerified } from '../src/lib/playerScope'
+import {
+  playerScheduleScope,
+  resolvePlayerScope,
+  withPlayerScope,
+  withVerified,
+} from '../src/lib/playerScope'
 
 const verified = (): Request =>
   new Request('http://localhost/api/me/analyses', {

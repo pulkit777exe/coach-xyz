@@ -16,7 +16,7 @@ const CAMERA_LABEL: Record<string, string> = Object.assign(Object.create(null), 
 
 function cameraLabel(value: string): string {
   return typeof value === 'string' && Object.hasOwn(CAMERA_LABEL, value)
-    ? CAMERA_LABEL[value]
+    ? (CAMERA_LABEL[value] ?? `Camera ${value}`)
     : `Camera ${value}`
 }
 

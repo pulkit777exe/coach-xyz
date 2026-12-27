@@ -1,3 +1,4 @@
+import { retainRows } from './retention'
 // ── AI report data layer ─────────────────────────────────────────────────────
 // Orchestrates the lifecycle of a one-click AI report between Postgres
 // (report_jobs table for polling + reports row for the persisted content).
@@ -108,23 +109,8 @@ export const aiReportJobRetentionDays = (): number =>
   envInt('AI_REPORT_JOB_RETENTION_DAYS', 30, 1, 3650)
 
 /** Prune terminal AI report job rows (the report itself lives in coach_reports). */
-export const pruneAiReportJobs = async (days = aiReportJobRetentionDays()): Promise<number> => {
-  const retention = Math.max(1, Math.floor(days))
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<{ count: string | number }[]>`
-      select count(*) as count
-      from (
-        delete from ai_report_jobs
-        where status in ('done', 'failed')
-          and created_at < now() - (${retention} * interval '1 day')
-        returning 1
-      ) t;
-    `
-      return Number(rows?.[0]?.count ?? 0)
-    })) ?? 0
-  )
-}
+export const pruneAiReportJobs = async (days = aiReportJobRetentionDays()): Promise<number> =>
+  retainRows('ai_report_jobs', Math.max(1, Math.floor(days)))
 
 // ── Engine adapter ───────────────────────────────────────────────────────────
 

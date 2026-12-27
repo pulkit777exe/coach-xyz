@@ -18,7 +18,7 @@ const PHRASES = [
   'cover drive',
   'backhand',
   'slap shot',
-]
+] as const
 
 /** Per-character cadence. */
 const TYPE_MS = 60
@@ -50,7 +50,7 @@ export default function TypewriterHighlight() {
   // updates are functional. Skipped entirely under reduced motion.
   useEffect(() => {
     if (reduced) return
-    const phrase = PHRASES[phraseIndex]
+    const phrase = PHRASES[phraseIndex] ?? PHRASES[0]
 
     if (phase === 'typing') {
       if (text.length < phrase.length) {
@@ -77,7 +77,8 @@ export default function TypewriterHighlight() {
 
   const display = reduced ? PHRASES[0] : text
   const isFading = phase === 'fading'
-  const showCaret = !reduced && phase === 'typing' && text.length < PHRASES[phraseIndex].length
+  const showCaret =
+    !reduced && phase === 'typing' && text.length < (PHRASES[phraseIndex] ?? PHRASES[0]).length
 
   return (
     <span className="inline-block min-w-[9em] text-center">

@@ -135,6 +135,10 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `EMAIL_RATE_LIMIT` / `AI_REPORT_RATE_LIMIT` | server | `20` (per day/org) / `10` (per hour/org) | no |
 | `RETENTION_DAYS` | server | `365` (min 30) | no |
 | `ORG_DAILY_ANALYSIS_LIMIT` | server | `50` (per org per UTC day) | no |
+| `ANON_DAILY_ANALYSIS_LIMIT` | server | `50` (shared per UTC day, durable) | no |
+| `ANON_GLOBAL_SCAN_RATE_LIMIT` / `ANON_GLOBAL_INTENT_RATE_LIMIT` | server | `20` / `60` (shared per minute per instance) | no |
+| `RETENTION_MODE` / `RETENTION_BATCH_SIZE` | server | `preview` / `500` | no |
+| `ENGINE_RETENTION_MODE` | engine | `apply` (also preview and disabled) | no |
 | `DATABASE_URL` | server | — | recommended (durable queue/history/org data; graceful degradation) |
 | `MAX_NON_UPLOAD_BODY_BYTES` | server | `2097152` | no |
 | `SCAN_UPLOAD_MAX_MB` / `ANON_SCAN_UPLOAD_MAX_MB` | server | `150` / `20` | no (signed-in / anonymous scan upload caps) |

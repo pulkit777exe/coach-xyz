@@ -37,6 +37,7 @@ export default new Elysia().get('/api/download/:jobId', async ({ params, request
       serverJob.engine_job_id,
       requestIdFrom(request),
       request.headers.get('range'),
+      request.signal,
     )
     const contentType = engineResponse.headers?.get('content-type') ?? 'video/mp4'
     // The stream is gated by an attribution token / service identity. A shared

@@ -49,7 +49,7 @@ export const compareStudents = async (
     result.push({
       student_id: studentId,
       full_name: student?.full_name ?? 'Unknown',
-      latest: values.length > 0 ? values[values.length - 1] : null,
+      latest: values.at(-1) ?? null,
       avg:
         values.length > 0
           ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 100) / 100

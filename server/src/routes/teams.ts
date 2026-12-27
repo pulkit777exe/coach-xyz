@@ -15,7 +15,6 @@ import { orgRoleGuard, serviceGuard } from '../lib/serviceGuard'
 import { getMemberAccess, ORG_MEMBER_ROLES } from '../lib/orgMembers'
 import { getStudent } from '../lib/orgData'
 import { UUID_RE, auditOrg, authorizeOrg } from '../lib/orgRoute'
-import { resolveCaller } from '../lib/caller'
 
 /** Guard: membership + permission + (for team-scoped routes) team scope. */
 const guard = async (

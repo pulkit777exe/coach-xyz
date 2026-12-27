@@ -7,7 +7,7 @@ export type ReceptionPlayer = {
 }
 
 // Hand-authored synthetic reception coordinates, normalized to a 100 × 100 pitch.
-export const demoPlayers: readonly ReceptionPlayer[] = [
+export const demoPlayers: readonly [ReceptionPlayer, ReceptionPlayer] = [
   {
     name: 'Demo player A',
     receptions: [
@@ -62,13 +62,14 @@ export function receptionGrid(receptions: readonly Reception[], mode: HeatmapMod
     for (let i = 0; i < kernel.length; i++) {
       const dx = (i % GRID_WIDTH) + 0.5 - x
       const dy = Math.floor(i / GRID_WIDTH) + 0.5 - (y * GRID_HEIGHT) / 100
-      kernel[i] = Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma))
-      weight += kernel[i]
+      const density = Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma))
+      kernel[i] = density
+      weight += density
     }
-    for (let i = 0; i < grid.length; i++) grid[i] += kernel[i] / weight
+    for (let i = 0; i < grid.length; i++) grid[i] = (grid[i] ?? 0) + (kernel[i] ?? 0) / weight
   }
   if (mode === 'percent' && receptions.length) {
-    for (let i = 0; i < grid.length; i++) grid[i] *= 100 / receptions.length
+    for (let i = 0; i < grid.length; i++) grid[i] = ((grid[i] ?? 0) * 100) / receptions.length
   }
   return grid
 }

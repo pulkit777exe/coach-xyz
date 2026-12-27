@@ -202,6 +202,43 @@ def _best(values: list[float], d: MetricDef) -> tuple[float, float]:
     return ordered[-1], ordered[0]
 
 
+def observed_role_metrics(track: Track, pack: Pack) -> list[dict]:
+    """Sample visible pose independently of unconfirmed sport events."""
+    valid = np.flatnonzero(track.valid & (track.conf >= 0.5))
+    if len(valid) > 60:
+        valid = valid[np.linspace(0, len(valid) - 1, 60).astype(int)]
+    valid = [
+        i
+        for i in valid
+        if track.box[i, 3] - track.box[i, 1] >= measure.MIN_SUBJECT_HEIGHT_PX
+    ]
+    rows = []
+    for definition in pack.key_metrics:
+        if definition.key == "limb_speed" and track.camera_motion != "static":
+            continue
+        values = [derive(definition.metric, track, i, "right") for i in valid]
+        measured = [value for value in values if value is not None]
+        if not measured:
+            continue
+        rows.append(
+            {
+                "key": f"observed_{definition.key}",
+                "label": f"Observed {definition.label.lower()}",
+                "unit": definition.unit,
+                "kind": "metric",
+                "n": len(measured),
+                "value": round(float(np.median(measured)), 1),
+                "best": None,
+                "worst": None,
+                "source": "measured",
+                "ideal": None,
+                "acceptable": None,
+                "note": "Sampled visible pose; descriptive image-plane estimate, not an event score.",
+            }
+        )
+    return rows
+
+
 def session_metrics(track: Track, events: list[dict], pack: Pack) -> list[dict]:
     """Per-session aggregate of the sport's key metrics plus tempo and coverage."""
     grouped: dict[str, list[float]] = {}

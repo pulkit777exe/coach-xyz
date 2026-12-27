@@ -35,10 +35,11 @@ export type PlayerScopeDeps = {
 export const resolvePlayerScope = async (
   verifiedAuth0Id: string,
   deps?: PlayerScopeDeps,
+  preferredOrg?: string | null,
 ): Promise<PlayerScope> => {
   const primary =
     (await (deps?.resolveAuth0Id ?? resolveAuth0Id)(verifiedAuth0Id)) ?? verifiedAuth0Id
-  const linked = await (deps?.getLinkedPlayer ?? getLinkedPlayer)(primary)
+  const linked = await (deps?.getLinkedPlayer ?? getLinkedPlayer)(primary, preferredOrg)
   return {
     accountAuth0Id: primary,
     student: linked?.student ?? null,
@@ -53,8 +54,7 @@ export const resolvePlayerScope = async (
  */
 export const playerScheduleScope = (
   teamId: string | null | undefined,
-): { all: false; teamIds: string[] } | null =>
-  teamId ? { all: false, teamIds: [teamId] } : null
+): { all: false; teamIds: string[] } | null => (teamId ? { all: false, teamIds: [teamId] } : null)
 
 export const withVerified = async (
   request: Request,
@@ -88,7 +88,7 @@ export const withPlayerScope = async <T>(
   deps?: PlayerScopeDeps,
 ): Promise<unknown> => {
   return withVerified(request, set, async (verified) => {
-    const scope = await resolvePlayerScope(verified, deps)
+    const scope = await resolvePlayerScope(verified, deps, request.headers.get('x-player-org'))
     if (!scope.student || !scope.coachAuth0Id) {
       set.status = 200
       return unlinked

@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test'
 
+import { buildError } from '../src/lib/errors'
 import { resolveJobStatus, type StatusSeams } from '../src/lib/jobStatus'
 import type { ServerJob } from '../src/lib/jobs'
 import type { DashboardAnalysis } from '../src/lib/analyses'
@@ -79,7 +80,7 @@ describe('resolveJobStatus', () => {
       checkAccess: (() => ({
         ok: false as const,
         status: 403,
-        body: { code: 'FORBIDDEN' },
+        body: buildError('FORBIDDEN', 'Forbidden', false),
       })) as StatusSeams['checkAccess'],
     })
     expect(outcome.ok).toBe(false)

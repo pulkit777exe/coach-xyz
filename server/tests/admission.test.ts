@@ -116,6 +116,51 @@ const makeSeams = (
 ): AdmissionSeams => ({ rate, queue, store })
 
 describe('admitAnalysis', () => {
+  test('replay returns an existing job before charging the rate or quota bucket', async () => {
+    const rate = makeRate(['anonymous'])
+    const queue = makeQueue()
+    const store = { ...makeStore(), findRetry: async () => 'existing-job' }
+    const request = analyzeRequest(VALID_BODY)
+    request.headers.set('idempotency-key', 'replay-1')
+    const outcome = await admitAnalysis({ request }, { rate, queue, store })
+    expect(outcome).toEqual({ ok: true, serverJobId: 'existing-job' })
+    expect(rate.hits.size).toBe(0)
+    expect(queue.jobs).toHaveLength(0)
+  })
+
+  test('sport and role are carried to the queue and invalid combinations are rejected', async () => {
+    const queue = makeQueue()
+    const seams = makeSeams(makeRate(), queue, makeStore())
+    expect(
+      (
+        await admitAnalysis(
+          {
+            request: analyzeRequest({
+              ...VALID_BODY,
+              sport: 'cricket',
+              analysis_role: 'fast_bowler',
+            }),
+          },
+          seams,
+        )
+      ).ok,
+    ).toBe(true)
+    expect(queue.jobs[0]).toMatchObject({ sport: 'cricket', analysis_role: 'fast_bowler' })
+    expect(
+      await admitAnalysis(
+        {
+          request: analyzeRequest({
+            ...VALID_BODY,
+            sport: 'football',
+            analysis_role: 'wicketkeeper',
+          }),
+        },
+        seams,
+      ),
+    ).toMatchObject({ ok: false, status: 400 })
+    expect(queue.jobs).toHaveLength(1)
+  })
+
   test('anonymous caller is admitted with priority 0 and no owners', async () => {
     setToken(SECRET)
     const rate = makeRate()
@@ -205,7 +250,7 @@ describe('admitAnalysis', () => {
     if (outcome.ok) throw new Error('unreachable')
     expect(outcome.status).toBe(429)
     expect(outcome.body.code).toBe('RATE_LIMITED')
-    expect(outcome.body.message).toBe('Analysis limit reached (5 per hour). Try again later.')
+    expect(outcome.body.message).toBe('Analysis limit reached. Try again later.')
     expect(outcome.body.retry_after).toBeGreaterThan(0)
     expect(queue.jobs).toEqual([])
     expect(store.persisted).toEqual([])

@@ -1,6 +1,7 @@
 import { getSession } from '@/lib/session'
 import { getUserProfile, getMyOrgsCached, getOrgContext } from '@/lib/serverData'
 import { appFace } from '@/lib/appFace'
+import { toCoachAIError } from '@/lib/errors'
 import { redirect } from 'next/navigation'
 import DashboardNav from '@/components/DashboardNav'
 import MobileNavDrawer from '@/components/MobileNavDrawer'
@@ -42,19 +43,19 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const profilePromise = getUserProfile(session.user.sub).then(
     ({ user }) => user?.role ?? null,
     (error: unknown) => {
-      console.error('Failed to resolve dashboard role:', error)
+      console.error('Failed to resolve dashboard role:', toCoachAIError(error).code)
       return null
     },
   )
   const orgPromise = Promise.all([getOrgContext(), getMyOrgsCached()]).then(
     ([ctx, myOrgs]) => ({ ctx, myOrgs }),
     (error: unknown) => {
-      console.error('Failed to resolve org context:', error)
+      console.error('Failed to resolve org context:', toCoachAIError(error).code)
       return null
     },
   )
   const [profileRole, orgData] = await Promise.all([profilePromise, orgPromise])
-  if (!orgData) {
+  if (!orgData || !profileRole) {
     return (
       <main id="main" className="grid min-h-[70vh] place-items-center p-6" tabIndex={-1}>
         <div
@@ -124,7 +125,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <SidebarSearch auth0Id={switcherCurrent} role={navRole} shortcut="mobile" />
           <DashboardNav role={navRole} />
         </MobileNavDrawer>
-        <main id="main" tabIndex={-1} className="workspace-content flex-1 min-w-0 overflow-auto bg-background">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="workspace-content flex-1 min-w-0 overflow-auto bg-background"
+        >
           {children}
         </main>
       </div>

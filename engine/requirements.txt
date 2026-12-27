@@ -13,5 +13,4 @@ numpy>=2.0
 # explicitly in the CI audit and is not reachable from our Image/ImageDraw use.
 Pillow>=13.0
 sentry-sdk==2.73.0
-# only needed when STORAGE_BACKEND=s3
-# boto3>=1.40
+boto3==1.45.8

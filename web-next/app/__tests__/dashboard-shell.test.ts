@@ -116,13 +116,12 @@ describe('loadPage (dashboard/_shell)', () => {
     expect(redirect).toHaveBeenCalledWith('/dashboard')
   })
 
-  test('player gate: profile lookup failure falls back to null role', async () => {
+  test('player gate: profile lookup failure does not grant access', async () => {
     const session = { user: { sub: 'auth0|p1' } }
     getSession.mockResolvedValue(session)
     getUserProfile.mockRejectedValue(new Error('offline'))
 
-    const ctx = await loadPage('player')
-    expect(ctx).toEqual({ session, role: null })
+    await expect(loadPage('player')).rejects.toThrow('offline')
   })
 
   test('public gate: noStore and null session, no auth lookup', async () => {

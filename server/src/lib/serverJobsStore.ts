@@ -1,3 +1,4 @@
+import { retainRows } from './retention'
 // ── Durable job queue (Postgres) ─────────────────────────────────────────────
 // Postgres carries all durable state in this app. A `server_jobs` table with
 // `FOR UPDATE SKIP LOCKED` claims gives at-least-once semantics with fewer moving
@@ -327,19 +328,5 @@ export const queueCounts = async (
 }
 
 /** Terminal rows past retention are pruned by the daily sweep. */
-export const pruneTerminalJobs = async (retentionMs: number): Promise<number> => {
-  const rows = await withHistoryStore(
-    (db) =>
-      db<{ count: string | number }[]>`
-        with pruned as (
-          delete from server_jobs
-          where status in ('completed', 'failed', 'cancelled')
-            and finished_at is not null
-            and finished_at < now() - (${Math.max(1, retentionMs)} || ' milliseconds')::interval
-          returning 1
-        )
-        select count(*) as count from pruned;
-      `,
-  )
-  return Number(rows?.[0]?.count ?? 0)
-}
+export const pruneTerminalJobs = async (retentionMs: number): Promise<number> =>
+  retainRows('server_jobs', Math.max(1, retentionMs))

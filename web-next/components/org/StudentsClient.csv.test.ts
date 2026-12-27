@@ -122,3 +122,71 @@ describe('csvToImportRows — header detection', () => {
     }
   })
 })
+
+describe('roster template compatibility', () => {
+  test('recognizes canonical headers with a UTF-8 BOM', async () => {
+    const { csvToImportRows } = await import('@/components/org/StudentsClient')
+    expect(
+      csvToImportRows(
+        '\uFEFFfull_name,email,jersey_number,joined_on,status\nAda,ada@example.com,7,2026-01-01,active',
+      ),
+    ).toEqual([
+      {
+        full_name: 'Ada',
+        email: 'ada@example.com',
+        jersey_number: 7,
+        joined_on: '2026-01-01',
+        status: 'active',
+      },
+    ])
+  })
+  test('headerless order matches roster export', async () => {
+    const { csvToImportRows } = await import('@/components/org/StudentsClient')
+    expect(
+      csvToImportRows('Ada,,,,Defender,7,active,2026-01-01,2010-01-01,,,,notes')[0],
+    ).toMatchObject({
+      full_name: 'Ada',
+      position: 'Defender',
+      jersey_number: 7,
+      status: 'active',
+      joined_on: '2026-01-01',
+      date_of_birth: '2010-01-01',
+      notes: 'notes',
+    })
+  })
+  test('explicit mode preserves ambiguous records', async () => {
+    const { csvToImportRows } = await import('@/components/org/StudentsClient')
+    expect(csvToImportRows('Name,Email\nAda,ada@example.com', 'data')).toHaveLength(2)
+    expect(csvToImportRows('full_name\nAda', 'header')).toEqual([{ full_name: 'Ada' }])
+  })
+})
+
+describe('academy record import validation', () => {
+  test('requires explicit headers and rejects invalid rows before a write', async () => {
+    const { parseImportRecords } = await import('@/components/org/RecordsImportDialog')
+    const validate = (row: Record<string, string>) => (row.name ? null : 'Name required')
+    expect(
+      parseImportRecords('name,sport\nTeam A,football', ['name', 'sport'], ['name'], validate),
+    ).toEqual({
+      rows: [{ name: 'Team A', sport: 'football' }],
+      error: '',
+    })
+    expect(
+      parseImportRecords('sport\nfootball', ['name', 'sport'], ['name'], validate).error,
+    ).toContain('headers')
+    expect(
+      parseImportRecords(
+        'name,sport\nTeam A,football\n,basketball',
+        ['name', 'sport'],
+        ['name'],
+        validate,
+      ),
+    ).toEqual({
+      rows: [],
+      error: 'Row 2: Name required',
+    })
+    expect(parseImportRecords('name\n"Unclosed', ['name'], ['name'], validate).error).toContain(
+      'unclosed',
+    )
+  })
+})

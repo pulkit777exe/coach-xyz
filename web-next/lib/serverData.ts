@@ -1,6 +1,7 @@
 import { cache } from 'react'
 
 import { getSession } from './session'
+import { toCoachAIError } from './errors'
 import { syncUser as apiSyncUser, type UserRecord } from './user'
 import { resolveOrgContext, type OrgContext } from './orgContext'
 import {
@@ -51,7 +52,17 @@ import { listTeams as libListTeams } from './teams'
  * those into one network call. Import these from RSC pages — never from
  * client components (React.cache is server-only).
  */
-export const getUserProfile = cache((auth0Id: string) => apiGetUserProfile(auth0Id))
+export const getUserProfile = cache(async (auth0Id: string) => {
+  try {
+    return await apiGetUserProfile(auth0Id)
+  } catch (error) {
+    if (toCoachAIError(error).code !== 'NOT_FOUND') throw error
+    const session = await getSession()
+    if (session?.user.sub !== auth0Id) throw error
+    const { sub, email, name, nickname, picture, email_verified } = session.user
+    return apiSyncUser({ sub, email, name, nickname, picture, email_verified })
+  }
+})
 
 export const getDashboardStats = cache((auth0Id: string) => apiGetDashboardStats(auth0Id))
 
@@ -129,8 +140,16 @@ export type { OrgContext, OrgRole } from './orgContext'
 export { resolveOrgContext } from './orgContext'
 
 /** Per-request cached /api/me/orgs (used by both the switcher and getOrgContext). */
-export const getMyOrgsCached = cache(() => getMyOrgs())
-export const getMyProfileCached = cache(() => libGetMyProfile())
+export const getMyOrgsCached = cache(async () => {
+  const session = await getSession()
+  if (session) await getUserProfile(session.user.sub)
+  return getMyOrgs()
+})
+export const getMyProfileCached = cache(async () => {
+  const session = await getSession()
+  if (session) await getUserProfile(session.user.sub)
+  return libGetMyProfile()
+})
 
 export const getMySchedule = cache(() => libGetMySchedule())
 
@@ -172,10 +191,7 @@ export const getOrgContext = cache(async (): Promise<OrgContext> => {
   // An unavailable membership service is different from an empty workspace.
   // Let authenticated pages surface the failure instead of silently loading
   // a different workspace under the caller's personal identity.
-  const [{ orgs }, profile] = await Promise.all([
-    getMyOrgsCached(),
-    getUserProfile(ownSub).catch(() => null),
-  ])
+  const [{ orgs }, profile] = await Promise.all([getMyOrgsCached(), getUserProfile(ownSub)])
   return resolveOrgContext(ownSub, orgs, preferred, profile?.user?.role)
 })
 

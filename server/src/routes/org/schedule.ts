@@ -33,6 +33,8 @@ export default new Elysia()
   })
   .post('/api/org/:auth0Id/schedule', async ({ params, body, request, set }) => {
     const { auth0Id } = params
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return badRequest(set, 'Invalid request body.')
     const raw = body as Record<string, unknown>
     const team = await resolveTeamId(auth0Id, raw.team_id)
     if (!team.ok) return badRequest(set, team.error)
@@ -101,6 +103,8 @@ export default new Elysia()
       return auth.body
     }
 
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return badRequest(set, 'Invalid request body.')
     const raw = body as Record<string, unknown>
     const input = parseScheduleInput(raw)
     if (raw.team_id !== undefined) {

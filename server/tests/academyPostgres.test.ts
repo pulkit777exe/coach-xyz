@@ -32,6 +32,7 @@ import { enqueueAnalysis } from '../src/lib/workerLifecycle'
 import { ensureInitialized, withHistoryStoreOrThrow } from '../src/lib/historyStore'
 import { createObjective, submitObjectiveFollowup } from '../src/lib/orgObjectives'
 import { applyCoachFindingReviews, saveCoachFindingReview } from '../src/lib/coachFindingReviews'
+import { importStudents } from '../src/lib/orgRoster'
 import { setAttendanceBatch } from '../src/lib/orgAttendance'
 import { inviteOrgMember, listMembershipsForUser, listOrgMembers } from '../src/lib/orgMembers'
 
@@ -99,6 +100,10 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
         token: string
         role: string
         students: Array<{ id: string }>
+        imported: number
+        would_import?: number
+        duplicates_skipped: number
+        failed: Array<{ row_index: number; reason: string }>
         objective: { id: string }
         report: { id: string }
         objectives: Array<{ id: string }>
@@ -190,6 +195,59 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
         ).toEqual([athlete])
         await expectStatus(role, 'GET', `${org}/students/${foreign}`, 404)
       }
+      const importPath = `${org}/students/import`
+      const importRows = [
+        {
+          full_name: 'Imported Player',
+          email: `import-${suffix}@example.com`,
+          position: 'Defender',
+        },
+        null,
+        { full_name: 'Duplicate', email: email('player').toUpperCase() },
+        { full_name: 'Bad date', joined_on: '2026-02-30' },
+      ]
+      await expectStatus('head', 'POST', importPath, 403, { rows: importRows, team_id: b })
+      const preview = await expectStatus('head', 'POST', importPath, 200, {
+        rows: importRows,
+        team_id: a,
+        preview: true,
+      })
+      expect(preview.would_import).toBe(1)
+      expect(preview.imported).toBe(0)
+      expect(preview.duplicates_skipped).toBe(1)
+      expect(preview.failed.map((row) => row.row_index)).toEqual([1, 3])
+      expect((await expectStatus('owner', 'GET', `${org}/students`, 200)).students).toHaveLength(2)
+      const applied = await expectStatus('head', 'POST', importPath, 200, {
+        rows: importRows,
+        team_id: a,
+      })
+      expect(applied.imported).toBe(1)
+      expect(applied.failed.map((row) => row.row_index)).toEqual([1, 3])
+      const imported = (await expectStatus('head', 'GET', `${org}/students`, 200)).students.find(
+        (row) => row.id !== athlete,
+      )
+      expect(imported).toBeDefined()
+      if (imported) await expectStatus('owner', 'DELETE', `${org}/students/${imported.id}`, 200)
+      const attendancePath = `${org}/attendance/batch`
+      await expectStatus('head', 'POST', attendancePath, 400, { entries: [null] })
+      await expectStatus('head', 'POST', attendancePath, 400, {
+        entries: [{ student_id: athlete, session_date: '2026-02-30', status: 'present' }],
+      })
+      await expectStatus('head', 'POST', attendancePath, 404, {
+        entries: [
+          { student_id: athlete, session_date: '2026-01-01', status: 'present' },
+          { student_id: foreign, session_date: '2026-01-01', status: 'present' },
+        ],
+      })
+      await expectStatus('head', 'POST', `${org}/objectives`, 400, {
+        student_id: 'invalid',
+        title: 'Invalid target',
+      })
+      await expectStatus('owner', 'POST', `${org}/objectives`, 400, {
+        student_id: athlete,
+        team_id: b,
+        title: 'Mismatched target',
+      })
       const firstJob = `base-${suffix}`
       const otherJob = `other-${suffix}`
       const followupJob = `followup-${suffix}`
@@ -294,6 +352,29 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       else process.env.SERVICE_TOKEN = previousToken
     }
   }, 120_000)
+
+  test('serializes concurrent roster imports and preserves successful rows around a failed insert', async () => {
+    const org = `fixture|import-${randomUUID()}`
+    const rows = [
+      { cleaned: { full_name: 'First', email: 'same@example.com' }, row_index: 0 },
+      { cleaned: { full_name: 'Invalid', status: 'not-a-status' }, row_index: 4 },
+      { cleaned: { full_name: 'Last', email: 'last@example.com' }, row_index: 7 },
+    ]
+    try {
+      const results = await Promise.all([importStudents(org, rows), importStudents(org, rows)])
+      expect(results.reduce((sum, result) => sum + result.imported, 0)).toBe(2)
+      expect(results.reduce((sum, result) => sum + result.duplicates_skipped, 0)).toBe(2)
+      expect(results.every((result) => result.failed[0]?.row_index === 4)).toBe(true)
+      const stored = await withHistoryStoreOrThrow(
+        (db) => db<{ full_name: string }[]>`
+        select full_name from students where auth0_id = ${org} order by full_name
+      `,
+      )
+      expect(stored.map((row) => row.full_name)).toEqual(['First', 'Last'])
+    } finally {
+      await withHistoryStoreOrThrow((db) => db`delete from students where auth0_id = ${org}`)
+    }
+  })
 
   test('bootstraps an owner and resolves staff and player memberships from coach_users', async () => {
     const suffix = randomUUID()
@@ -629,7 +710,7 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
         const url = new URL(request.url)
         const range = request.headers.get('range')
         if (url.pathname === `/download/${engineId}`) {
-          return Response.redirect(new URL('/signed-object', url), 302)
+          return Response.redirect(new URL('/signed-object', url).toString(), 302)
         }
         if (url.pathname !== '/signed-object') return new Response(null, { status: 404 })
         if (request.headers.has('x-request-id')) return new Response(null, { status: 403 })
@@ -709,6 +790,52 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
     }
   })
 
+  test('anonymous analysis capacity is shared across IPs and retries remain idempotent at the limit', async () => {
+    const previous = process.env.ANON_DAILY_ANALYSIS_LIMIT
+    process.env.ANON_DAILY_ANALYSIS_LIMIT = '1'
+    const key = randomUUID()
+    const ids: string[] = []
+    const admit = (ip: string, retryKey: string) => {
+      const id = randomUUID()
+      ids.push(id)
+      return enqueueAnalysis(
+        {
+          server_job_id: id,
+          engine_job_id: id,
+          session_token: null,
+          player_index: null,
+          video_key: null,
+        },
+        {
+          serverJobId: id,
+          engineJobId: id,
+          sessionToken: null,
+          playerIndex: null,
+          model: 'fixture',
+          auth0Id: null,
+          clientIp: ip,
+          userAgent: null,
+          idempotencyKey: retryKey,
+        },
+      )
+    }
+    try {
+      const retries = await Promise.all([admit('192.0.2.1', key), admit('192.0.2.1', key)])
+      expect(retries[0].serverJobId).toBe(retries[1].serverJobId)
+      await expect(admit('192.0.2.2', randomUUID())).rejects.toMatchObject({
+        reason: 'anonymous_quota',
+      })
+    } finally {
+      if (previous === undefined) delete process.env.ANON_DAILY_ANALYSIS_LIMIT
+      else process.env.ANON_DAILY_ANALYSIS_LIMIT = previous
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`delete from usage_records where analysis_job_id = any(${ids}::text[])`
+        await db`delete from server_jobs where key = any(${ids}::text[])`
+        await db`delete from analysis_history where server_job_id = any(${ids}::text[])`
+      })
+    }
+  })
+
   test('concurrent retries with one idempotency key admit exactly one analysis', async () => {
     const owner = `fixture|idem-${randomUUID()}`
     const key = `retry-${randomUUID()}`
@@ -759,5 +886,40 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       `,
     )
     expect(queued).toHaveLength(1)
+  })
+  test('same retry key is isolated between requesters in one organization', async () => {
+    const owner = 'fixture|batch-' + randomUUID()
+    const key = 'batch-' + randomUUID()
+    const admit = (requestedBy: string) => {
+      const id = randomUUID()
+      const engineId = randomUUID()
+      return enqueueAnalysis(
+        {
+          server_job_id: id,
+          engine_job_id: engineId,
+          session_token: null,
+          player_index: null,
+          video_key: null,
+        },
+        {
+          serverJobId: id,
+          engineJobId: engineId,
+          sessionToken: null,
+          playerIndex: null,
+          model: 'fixture',
+          auth0Id: owner,
+          requestedBy,
+          clientIp: null,
+          userAgent: null,
+          idempotencyKey: key,
+        },
+      )
+    }
+    const first = await admit('fixture|one')
+    const second = await admit('fixture|two')
+    const retry = await admit('fixture|one')
+    expect(first.serverJobId).not.toBe(second.serverJobId)
+    expect(retry.serverJobId).toBe(first.serverJobId)
+    expect(retry.duplicate).toBe(true)
   })
 })

@@ -39,7 +39,7 @@ def _track(
     return Track(
         t,
         lm,
-        np.tile([0, 0, 10, 10.0], (len(t), 1)),
+        np.tile([350, 0, 650, 650.0], (len(t), 1)),
         np.ones(len(t), np.float32),
         1000,
         1000,

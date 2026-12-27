@@ -161,9 +161,12 @@ export async function startAnalysis(params: {
   player_index: number | null
   video_key?: string | null
   angle?: string | null
+  sport?: string
+  analysis_role?: string
   auth0Id?: string | null
+  idempotencyKey?: string
 }): Promise<{ job_id: string }> {
-  const { auth0Id, ...rest } = params
+  const { auth0Id, idempotencyKey, ...rest } = params
   const attribution = auth0Id ? await getAttributionToken() : null
   return postJob(
     capabilityUrl('/api/analyze-video'),
@@ -173,6 +176,7 @@ export async function startAnalysis(params: {
     },
     {
       timeoutMs: 30_000, // 30s for enqueue
+      idempotencyKey,
       headers: attribution ? { 'x-attribution': attribution } : {},
     },
   )
@@ -195,14 +199,7 @@ export function getDownloadUrl(jobId: string): string {
   return downloadPath(jobId)
 }
 
-/**
- * Headerless consumers (`<video src>`, `<a href>`, `window.location.href`)
- * cannot send `x-attribution`, so owned-job downloads carry the signed token
- * as an `?attribution=` query param instead — the server verifies it exactly
- * like the header. Anonymous jobs need no token; the base URL is returned.
- */
+/** Compatibility helper. Media routes authorize via the same-origin session. */
 export async function getAuthorizedDownloadUrl(jobId: string): Promise<string> {
-  const base = getDownloadUrl(jobId)
-  const token = await getAttributionToken().catch(() => null)
-  return token ? `${base}?attribution=${encodeURIComponent(token)}` : base
+  return getDownloadUrl(jobId)
 }

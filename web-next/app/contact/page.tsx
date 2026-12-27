@@ -36,9 +36,7 @@ export default function ContactPage() {
       {/* ── Hero ────────────────────────────────────────────────────────── */}
       <section className="landing-frame landing-section">
         <div className="max-w-2xl">
-          <h1 className="landing-heading">
-            Talk to the team
-          </h1>
+          <h1 className="landing-heading">Talk to the team</h1>
           <p className="mt-4 max-w-xl text-lead leading-7 text-muted-foreground">
             Tell us about your academy, or get help with your account.
           </p>
@@ -50,10 +48,7 @@ export default function ContactPage() {
         <div className="grid gap-8 lg:grid-cols-2">
           <div className="grid gap-4">
             {channels.map((c) => (
-              <div
-                key={c.title}
-                className={`flex gap-4 border-b p-5 ${hairline}`}
-              >
+              <div key={c.title} className={`flex gap-4 border-b p-5 ${hairline}`}>
                 <div className="grid size-9 shrink-0 place-items-center rounded-[6px] bg-muted text-muted-foreground">
                   <c.icon className="size-[18px]" aria-hidden />
                 </div>

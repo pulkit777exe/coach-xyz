@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { isCalendarDate } from '@/lib/date'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/9ui/ui/button'
@@ -26,6 +27,7 @@ import TimestampPill from '@/components/TimestampPill'
 import Section from '@/components/org/Section'
 import StatusPill, { type StatusTone } from '@/components/org/StatusPill'
 import EmptyState from '@/components/org/EmptyState'
+import RecordsImportDialog from './RecordsImportDialog'
 import {
   orgCreateObjective,
   orgDeleteObjective,
@@ -227,9 +229,33 @@ export default function ObjectivesSection({
             ))}
           </div>
           {canWrite && (
-            <Button size="sm" onClick={openNewObjective}>
-              New objective
-            </Button>
+            <>
+              <RecordsImportDialog
+                label="objectives"
+                headers={['title', 'description', 'due_on']}
+                required={['title']}
+                example={['Example objective', 'Practice a controlled first touch', '2026-01-31']}
+                disabled={busy}
+                validate={(row) => {
+                  if (!row.title) return 'Title is required.'
+                  if (row.due_on && !isCalendarDate(row.due_on))
+                    return 'Use a valid YYYY-MM-DD due date.'
+                  return null
+                }}
+                save={async (row) => {
+                  const res = await orgCreateObjective(auth0Id, {
+                    student_id: studentId,
+                    title: row.title ?? '',
+                    description: row.description || null,
+                    due_on: row.due_on || null,
+                  })
+                  setObjectives((prev) => [res.objective, ...(prev ?? [])])
+                }}
+              />
+              <Button size="sm" onClick={openNewObjective}>
+                New objective
+              </Button>
+            </>
           )}
         </div>
       }

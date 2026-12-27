@@ -11,19 +11,21 @@ const CANONICAL_FORWARD_FLOW = [
   'analyzing',
   'rendering',
   'completed',
-]
+] as const
 
 describe('pipeline state contract', () => {
   test('engine forward flow matches the canonical order', () => {
-    expect(ENGINE_PIPELINE_STATES.filter((s) => s !== 'failed')).toEqual(CANONICAL_FORWARD_FLOW)
+    expect(ENGINE_PIPELINE_STATES.filter((s) => s !== 'failed')).toEqual([
+      ...CANONICAL_FORWARD_FLOW,
+    ])
   })
 
   test('failed is a terminal state outside the forward flow', () => {
-    expect(ENGINE_PIPELINE_STATES).toContain('failed')
+    expect([...ENGINE_PIPELINE_STATES]).toContain('failed')
     expect(ENGINE_PIPELINE_STATES[ENGINE_PIPELINE_STATES.length - 1]).toBe('failed')
   })
 
   test('union covers exactly the documented set', () => {
-    expect(ENGINE_PIPELINE_STATES).toEqual([...CANONICAL_FORWARD_FLOW, 'failed'])
+    expect([...ENGINE_PIPELINE_STATES]).toEqual([...CANONICAL_FORWARD_FLOW, 'failed'])
   })
 })

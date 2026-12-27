@@ -1,6 +1,10 @@
 import type { AnalysisSummaryReadModel } from '@/lib/analysisSummary'
 
 const QUALITY_GUIDANCE: Record<string, string> = {
+  small_athlete_in_frame:
+    'The selected athlete occupies too few pixels for detailed joint measurements. Broader movement observations may still be available.',
+  subject_interval_limited:
+    'The selected athlete was visible for only part of this clip. Analysis is limited to the observed interval to avoid switching identities.',
   low_track_coverage:
     'The athlete was tracked for less than half the clip. Keep them in frame throughout the action.',
   low_pose_confidence:

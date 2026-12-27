@@ -387,7 +387,7 @@ function imageFrom(block: string, description: string): string | null {
   const img =
     /<img\b[^>]*\bsrc=["']([^"']+)["']/i.exec(block) ??
     /<img\b[^>]*\bsrc=["']([^"']+)["']/i.exec(description)
-  return safeHttpUrl(img ? decodeEntities(img[1]) : null)
+  return safeHttpUrl(img?.[1] ? decodeEntities(img[1]) : null)
 }
 
 function articleLink(block: string): string | null {
@@ -429,6 +429,7 @@ export function parseFeed(xml: string, feed: NewsFeed, limit = 10): NewsArticle[
   const articles: NewsArticle[] = []
   for (const match of blocks) {
     const block = match[1]
+    if (!block) continue
     const title = tagText(block, ['title'])
     const link = articleLink(block)
     if (!title || !link) continue
@@ -595,6 +596,7 @@ export async function fetchNews(
   const byKey = new Map<string, NewsArticle>()
   settled.forEach((result, index) => {
     const feed = feeds[index]
+    if (!feed) return
     if (result.status === 'rejected') {
       const reason = result.reason instanceof Error ? result.reason.message : 'feed unavailable'
       failures.push({ sourceId: feed.id, source: feed.name, message: reason })

@@ -122,6 +122,7 @@ const app = new Elysia({
       method: request.method,
       contentType: request.headers.get('content-type') ?? '',
       contentLength: request.headers.get('content-length'),
+      hasBody: request.body !== null,
       maxBytes: maxNonUploadBodyBytes(),
       multipartMaxBytes: maxRequestBodySize,
       allowChunkedMultipart,

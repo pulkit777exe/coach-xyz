@@ -16,6 +16,7 @@ import UserAvatar from '@/components/UserAvatar'
 import { Button } from '@/components/9ui/ui/button'
 import Section from '@/components/org/Section'
 import StatusPill from '@/components/org/StatusPill'
+import PrivacySettings from '@/components/org/PrivacySettings'
 import ProfileForm from '@/components/org/ProfileForm'
 import PreferencesSection from '@/components/org/PreferencesSection'
 import MembersSection from '@/components/org/MembersSection'
@@ -228,6 +229,12 @@ export default function buildSettingsSections({
           </div>
         </Section>
       ),
+    },
+    {
+      id: 'privacy',
+      label: 'Privacy',
+      icon: 'privacy',
+      content: <PrivacySettings />,
     },
     {
       id: 'preferences',

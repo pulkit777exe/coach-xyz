@@ -14,7 +14,7 @@ CoachXYZ — multi-sport AI video analyzer. Three deployable tiers plus shared c
 `web-next/proxy.ts` is the Next 16 Auth0 middleware (passthrough, not a reverse
 proxy). The identity proxy is `web-next/app/api/service/[[...path]]/route.ts`
 (allowlisted `/api/org|auth|email|me/*` → server with service headers); video
-downloads go through the `next.config.ts` `/api/download/:path*` rewrite.
+downloads use the session-aware `web-next/app/api/download/[jobId]/route.ts` stream handler.
 
 ## Commands
 
@@ -34,7 +34,7 @@ Per-app: server uses `bun`, engine uses `pip`/`python`, web-next uses `npm` (CI 
 
 Tooling hygiene (learned 2026-10-13): always run app commands from the app dir (`cd server && bun run type-check`, never bare `bunx tsc`/`npx <bin>` from root — root has no local binaries, so the runner fetches wrong packages). Verify file writes landed (do not trust heredoc output alone). `/tmp/opencode` is volatile across restarts — rebuild the engine test venv there when missing.
 
-Test baselines (keep green): server unit suite `bun test` with `DATABASE_URL=` = 520 pass / 25 database-dependent skips / 0 fail across 54 files. Web `vitest run --no-file-parallelism` = 978 pass across 105 files. Reachability 267 source files / 105 test files → 201 statically imported (75.3%), 3 loaded only by the generic render sweep, 63 touched by nothing (11.7% of lines). Engine `pytest tests -q` = 219 passed (2 dependency warnings) with the existing uvloop installed as the event loop in the local Python 3.14 environment. Both TS apps typecheck and lint (server warnings remain). Isolated Neon academy and four-role HTTP checks and the synthetic server/engine media smoke passed. The production build, hosted staging browser roles and Node 22 CI parity remain open. (Verified 2026-12-20 in this environment; Node 24 for web.)
+Test baselines (keep green): server unit suite `bun test` with `DATABASE_URL=` = 592 pass / 42 database-dependent skips / 0 fail across 66 files. Web `vitest run --no-file-parallelism` = 1,006 pass across 110 files. Reachability 273 source files / 110 test files → 207 statically imported (75.8%), 3 loaded only by the generic render sweep, 63 touched by nothing (11.5% of lines). Engine suite = 234 passed / 1 S3 integration skip on both local Python 3.14 and production-image Python 3.12; S3 integration passed separately. Both TS apps typecheck and lint with zero warnings. Local database-backed server suite (627 pass), separate retention test, 52-point HTTP smoke, schema 3 backup/restore, synthetic server/engine media smoke, Node 22 build, four-role Chromium checks and Docker image healthchecks passed. Hosted CI, staging browser roles, live provider backup recovery and annotated analysis accuracy remain open. (Verified 2026-12-27; see `docs/runbooks/hardening-verification.md`.)
 
 Per-request dedup: RSC pages import data fetchers from `lib/serverData.ts` (React.cache-wrapped) and the session via `lib/session.ts` (`getSession`, React.cache) — never call entity-facade/`lib/org` fetchers or `auth0.getSession()` directly from pages. Facades/`lib/org` stay for client components, middleware (`proxy.ts`), and route handlers. Heavy client visuals (recharts) load via `next/dynamic` with `ssr: false`.
 

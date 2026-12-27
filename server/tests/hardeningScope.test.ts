@@ -78,6 +78,9 @@ const scopedCoach = () =>
   makeCaller({ verified: 'auth0|coach-1', role: 'head_coach', teamIds: ['team-a'] })
 
 const FAKE_ANALYSIS: DashboardAnalysis = {
+  video_key: null,
+  reanalyzed_from_job_id: null,
+  analysis_kind: null,
   server_job_id: 'job-1',
   auth0_id: ORG,
   engine_job_id: 'eng-1',

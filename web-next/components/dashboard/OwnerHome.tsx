@@ -31,8 +31,7 @@ const rowLinkClass =
 
 const cardClass = 'rounded-lg border border-border bg-card p-5'
 
-const metricLabelClass =
-  'text-meta font-medium leading-[1.3] text-muted-foreground'
+const metricLabelClass = 'text-meta font-medium leading-[1.3] text-muted-foreground'
 
 const headingClass = 'text-lead font-medium leading-[1.4] text-foreground'
 
@@ -143,7 +142,10 @@ export function StatTiles({
   return (
     <div className="mt-7 grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card lg:grid-cols-4">
       {tiles.map((stat) => (
-        <div key={stat.label} className="border-b border-r border-border px-5 py-4 [&:nth-child(2n)]:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 lg:border-b-0 lg:[&:nth-child(2n)]:border-r lg:last:border-r-0">
+        <div
+          key={stat.label}
+          className="border-b border-r border-border px-5 py-4 [&:nth-child(2n)]:border-r-0 [&:nth-last-child(-n+2)]:border-b-0 lg:border-b-0 lg:[&:nth-child(2n)]:border-r lg:last:border-r-0"
+        >
           <p className={metricLabelClass}>{stat.label}</p>
           <p className="mt-1.5 text-[28px] font-mono font-medium leading-[1.1] tracking-[-0.01em] tabular-nums text-foreground">
             {stat.value}
@@ -240,7 +242,9 @@ function ActionTile({
       href={href}
       className={cn(
         'inline-flex min-h-9 items-center gap-2 rounded-md px-3 py-2 text-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
-        primary ? 'bg-foreground text-background hover:bg-foreground/85' : 'border border-border bg-card text-foreground hover:bg-accent',
+        primary
+          ? 'bg-foreground text-background hover:bg-foreground/85'
+          : 'border border-border bg-card text-foreground hover:bg-accent',
       )}
     >
       <Icon className="size-4 shrink-0" aria-hidden="true" />
@@ -563,6 +567,7 @@ export default function OwnerHome({
   subscriptionFailed,
   showHistoryLink,
   quickActions,
+  showWorkspaceSetup = false,
 }: {
   firstName: string
   weekly?: WeeklyPanel
@@ -578,6 +583,7 @@ export default function OwnerHome({
   subscriptionFailed: boolean
   showHistoryLink: boolean
   quickActions: DashboardQuickActions
+  showWorkspaceSetup?: boolean
 }) {
   const statCards =
     stats !== null
@@ -596,6 +602,44 @@ export default function OwnerHome({
       <GreetingHeader firstName={firstName} />
       <ErrorBanner show={error !== null} />
 
+      {showWorkspaceSetup ? (
+        <section
+          className="mb-6 rounded-lg border border-border bg-card p-5"
+          aria-label="Academy setup"
+        >
+          <h2 className="text-lead font-medium text-foreground">Set up your academy</h2>
+          <p className="mt-2 text-body text-muted-foreground">
+            Name your workspace, organize teams by sport, build your roster and invite coaching
+            staff.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link
+              className="text-body font-medium text-primary hover:underline"
+              href="/dashboard/org"
+            >
+              Name workspace
+            </Link>
+            <Link
+              className="text-body font-medium text-primary hover:underline"
+              href="/dashboard/teams"
+            >
+              Create teams
+            </Link>
+            <Link
+              className="text-body font-medium text-primary hover:underline"
+              href="/dashboard/students"
+            >
+              Add or import players
+            </Link>
+            <Link
+              className="text-body font-medium text-primary hover:underline"
+              href="/dashboard/members"
+            >
+              Invite staff
+            </Link>
+          </div>
+        </section>
+      ) : null}
       <QuickActions {...quickActions} />
       {weekly}
       {statCards.length > 0 ? <StatTiles tiles={statCards} /> : null}

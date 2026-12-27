@@ -19,8 +19,7 @@ export type OrgShellCtx = {
 /** Resolved context for `gate: 'player'` — profile role, plus the session. */
 export type PlayerShellCtx = {
   session: Session
-  /** Profile role (`null` when the lookup fails, exactly as before). */
-  role: 'coach' | 'player' | null
+  role: 'coach' | 'player'
 }
 
 /** Resolved context for `gate: 'public'` — no session, no org. */
@@ -49,13 +48,8 @@ async function resolveGate<G extends PageGate>(gate: G): Promise<GateCtx<G>> {
     const session = await getSession()
     if (!session) redirect('/auth/login')
 
-    let role: PlayerShellCtx['role'] = null
-    try {
-      const { user } = await getUserProfile(session.user.sub)
-      role = user?.role ?? null
-    } catch (error) {
-      console.error('Failed to resolve player role:', error)
-    }
+    const { user } = await getUserProfile(session.user.sub)
+    const role = user.role
 
     // The other half of the face decision (see app/player/page.tsx,
     // lib/appFace.ts): account-`coach` viewers belong on the dashboard.
@@ -100,7 +94,9 @@ export async function loadPage<G extends PageGate, F extends FetchersFor<G>>(
   const keys = Object.keys(fetchers) as (keyof F & string)[]
   const entries = await Promise.all(
     keys.map(async (key) => {
-      const promise = fetchers[key](ctx)
+      const fetcher = fetchers[key]
+      if (!fetcher) throw new Error(`Missing page fetcher: ${key}`)
+      const promise = fetcher(ctx)
       if (fallback && Object.prototype.hasOwnProperty.call(fallback, key)) {
         const fb = fallback[key]
         return [key, await promise.catch(() => fb)] as const

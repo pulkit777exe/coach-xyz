@@ -652,7 +652,9 @@ export const formatCensus = (r) => {
   )
   L.push('')
   // Keep the artifact hook-clean: no trailing spaces, exactly one final newline.
-  return `${L.join('\n').replace(/[ \t]+$/gm, '').trimEnd()}\n`
+  return `${L.join('\n')
+    .replace(/[ \t]+$/gm, '')
+    .trimEnd()}\n`
 }
 
 // ── CLI ─────────────────────────────────────────────────────────────────────────

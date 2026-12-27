@@ -9,7 +9,7 @@ import {
   listSeasons as defaultListSeasons,
   setMatchDemoFixture as defaultSetMatchDemoFixture,
 } from '../../lib/orgRoster'
-import { isDate } from '../../lib/orgValidate'
+import { isCalendarDate } from '../../lib/orgValidate'
 import { getTeam as defaultGetTeam } from '../../lib/teams'
 import { resolveCaller as defaultResolveCaller } from '../../lib/caller'
 import { UUID_RE } from './shared'
@@ -80,10 +80,14 @@ export const competeRoute = (deps: CompeteRouteDeps = {}) => {
           )
         }
         const raw = (body ?? {}) as Record<string, unknown>
-        if (raw.starts_on !== undefined && raw.starts_on !== null && !isDate(raw.starts_on)) {
+        if (
+          raw.starts_on !== undefined &&
+          raw.starts_on !== null &&
+          !isCalendarDate(raw.starts_on)
+        ) {
           return badRequest(set, 'starts_on must be YYYY-MM-DD')
         }
-        if (raw.ends_on !== undefined && raw.ends_on !== null && !isDate(raw.ends_on)) {
+        if (raw.ends_on !== undefined && raw.ends_on !== null && !isCalendarDate(raw.ends_on)) {
           set.status = 400
           return buildError('INVALID_REQUEST', 'ends_on must be YYYY-MM-DD', false)
         }
@@ -157,7 +161,7 @@ export const competeRoute = (deps: CompeteRouteDeps = {}) => {
         }
         const raw = (body ?? {}) as Record<string, unknown>
         const pickId = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null)
-        if (raw.match_on !== undefined && raw.match_on !== null && !isDate(raw.match_on)) {
+        if (raw.match_on !== undefined && raw.match_on !== null && !isCalendarDate(raw.match_on)) {
           return badRequest(set, 'match_on must be YYYY-MM-DD')
         }
         const teamId = pickId(raw.team_id)

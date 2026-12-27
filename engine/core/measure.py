@@ -27,6 +27,7 @@ from .track import Track
 MIN_MEASURED_COVERAGE = 0.65
 MIN_SCORING_CONFIDENCE = 0.5
 HALF_WINDOW = 2
+MIN_SUBJECT_HEIGHT_PX = 64  # conservative baseline, calibrate on annotated footage
 UNIT = "deg"
 
 
@@ -179,8 +180,13 @@ def measure(
             continue
 
         vals, confs, frames, times = [], [], [], []
+        low_resolution = False
         for j in range(lo, hi):
             if np.isnan(track.lm[j, 0, 0]):
+                continue
+            height = float(track.box[j, 3] - track.box[j, 1])
+            if np.isfinite(height) and 0 < height < MIN_SUBJECT_HEIGHT_PX:
+                low_resolution = True
                 continue
             r = g.metric(c.metric, track.lm[j], track.width, track.height, side)
             if r:
@@ -191,11 +197,19 @@ def measure(
 
         if not vals:
             visible = bool(track.valid[lo:hi].any()) if hi > lo else False
-            state = "occluded" if visible else "unavailable"
+            state = (
+                "low_confidence"
+                if low_resolution
+                else ("occluded" if visible else "unavailable")
+            )
             note = (
-                "landmarks were not visible around this moment"
-                if visible
-                else "no pose samples were available around this moment"
+                "athlete is too small in the original frame for a reliable joint measurement"
+                if low_resolution
+                else (
+                    "landmarks were not visible around this moment"
+                    if visible
+                    else "no pose samples were available around this moment"
+                )
             )
             rows.append(_row(c, state=state, source=None, note=note))
             continue

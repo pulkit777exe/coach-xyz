@@ -52,6 +52,41 @@ def test_scan_orders_players_left_to_right_and_keeps_a_signature(video):
     assert all(p["signature"] and p["crop_base64"] for p in found)
 
 
+def test_scan_discovers_players_who_enter_later(tmp_path):
+    import numpy as np
+
+    from core.video import FFmpegWriter
+
+    path = str(tmp_path / "entrants.mp4")
+    with FFmpegWriter(path, fakes.W, fakes.H, fakes.FPS) as writer:
+        for i in range(fakes.FPS * 4):
+            t = i / fakes.FPS
+            frame = np.full((fakes.H, fakes.W, 3), 60, np.uint8)
+            if t < 2:
+                fakes.draw_player(frame, 120, fakes.RED, [], t)
+            else:
+                fakes.draw_player(frame, 520, fakes.BLUE, [], t)
+            writer.write(frame)
+    players = people.scan(path, fakes.FakePose())
+    assert len(players) == 2
+    assert any(player["first_seen"] >= 1.5 for player in players)
+
+
+def test_role_specific_pack_changes_events_and_does_not_invent_scores():
+    defender = sports.load_for_role("football", "defender")
+    bowler = sports.load_for_role("cricket", "fast_bowler")
+    assert defender.primary_role == "Defender"
+    assert "closeout" in defender.event_types and "shot" not in defender.event_types
+    assert "delivery" in bowler.event_types and "drive" not in bowler.event_types
+    assert all(
+        criterion.ideal is None and criterion.weight == 0
+        for criterion in bowler.criteria
+    )
+    assert defender.checksum != sports.load("football").checksum
+    with pytest.raises(ValueError):
+        sports.load_for_role("football", "wicketkeeper")
+
+
 def test_proxy_keeps_source_timing_after_a_skipped_video_span(video, tmp_path):
     proxy = str(tmp_path / "proxy.mp4")
     segments = media_video.build_proxy(

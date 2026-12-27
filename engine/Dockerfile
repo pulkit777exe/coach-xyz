@@ -1,6 +1,6 @@
 # Debian slim: mediapipe and OpenCV ship glibc wheels. libegl1/libgles2 are
 # needed by mediapipe's native bindings at the first detection, not at build.
-FROM python:3.12-slim-trixie
+FROM docker.io/library/python:3.12-slim-trixie
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

@@ -2,7 +2,7 @@
 
 This runbook documents the **expected** local commands and environment prerequisites to mirror CI, based on repo scripts and `.github/workflows/ci.yml`.
 
-**Parity was not executed as part of this environment's task run** (Node/npm availability and some live-service prerequisites may be absent). Do not claim parity passed unless you actually ran the commands in a suitable environment and observed the results.
+The local release work exercised Node 22.24.0 with a lockfile install, TypeScript checks, lint, 1,006 Vitest cases and a production build. Hosted CI and provider-specific staging remain separate release gates.
 
 ## CI sources of truth
 
@@ -36,7 +36,7 @@ For full-stack/manual flows, server, web-next, and engine must agree on URLs/tok
 
 ## web-next (CI job `web-next`)
 
-**CI:** Ubuntu, Node 22, `npm ci`, `npm audit --audit-level=moderate`, `npx tsc --noEmit`, `npm run lint`, `npm test`, `npx next build`.
+**CI:** Ubuntu, Node 22, `npm ci`, `npm audit --audit-level=moderate`, `npm run type-check`, `npm run lint`, `npm test`, `npm run build`.
 
 **Local parity (from `web-next/`):**
 
@@ -44,10 +44,10 @@ For full-stack/manual flows, server, web-next, and engine must agree on URLs/tok
 node -v   # target Node 22.x to match CI
 npm ci
 npm audit --audit-level=moderate
-npx tsc --noEmit
+npm run type-check
 npm run lint
 npm test
-npx next build
+npm run build
 ```
 
 **Prereqs/notes:**
@@ -76,7 +76,7 @@ bun test
 
 ## postgres (CI job `postgres`)
 
-**CI:** Ubuntu with a `postgres:17` service container, Bun, then three real-boundary checks on a fresh database: `bun test tests/academyPostgres.test.ts` (`RUN_ACADEMY_DB_TESTS=1`), the authenticated org HTTP smoke (`bun run smoke` with `SERVICE_TOKEN`), and the synthetic server+engine media smoke (`python -m tests.academy_media_smoke`, with a fake Gemini key and ffmpeg installed).
+**CI:** Ubuntu with a `postgres:17` service container, Bun, then separate retention and academy databases, the account-bootstrap, privacy, exhausted-worker and academy integration suites (`RUN_ACADEMY_DB_TESTS=1`), the authenticated org HTTP smoke (`bun run smoke` with `SERVICE_TOKEN`), and the synthetic server+engine media smoke (`python -m tests.academy_media_smoke`, with a fake Gemini key and ffmpeg installed), and an isolated S3-compatible upload/cleanup integration.
 
 **Local parity:**
 

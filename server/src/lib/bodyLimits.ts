@@ -20,6 +20,7 @@ export const checkDeclaredBody = (input: {
   contentLength: string | null
   /** Cap for JSON/metadata bodies. */
   maxBytes: number
+  hasBody?: boolean
   /** Cap for a multipart upload envelope. */
   multipartMaxBytes: number
   /** Allow multipart bodies without Content-Length (scan route counts bytes). */
@@ -28,12 +29,16 @@ export const checkDeclaredBody = (input: {
   const multipart = input.contentType.toLowerCase().startsWith('multipart/form-data')
   const declared = input.contentLength === null ? null : Number(input.contentLength)
 
-  if (input.contentLength !== null && (!Number.isFinite(declared) || (declared as number) < 0)) {
+  if (
+    input.contentLength !== null &&
+    (!/^\d+$/.test(input.contentLength) || !Number.isSafeInteger(declared))
+  ) {
     return { ok: false, status: 400, code: 'INVALID_REQUEST', message: 'Invalid Content-Length.' }
   }
 
   if (multipart) {
-    if (declared !== null && (declared as number) > input.multipartMaxBytes) {
+    const cap = input.allowChunkedMultipart ? input.multipartMaxBytes : input.maxBytes
+    if (declared !== null && declared > cap) {
       return {
         ok: false,
         status: 413,
@@ -56,7 +61,7 @@ export const checkDeclaredBody = (input: {
     return { ok: false, status: 413, code: 'FILE_TOO_LARGE', message: 'Request body is too large.' }
   }
 
-  if (METHODS_WITH_BODY.has(input.method.toUpperCase()) && declared === null) {
+  if ((input.hasBody || METHODS_WITH_BODY.has(input.method.toUpperCase())) && declared === null) {
     return {
       ok: false,
       status: 411,

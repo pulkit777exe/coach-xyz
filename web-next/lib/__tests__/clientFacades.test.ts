@@ -56,7 +56,7 @@ describe('scan facade', () => {
     expect(url).toBe('http://localhost:3000/api/job-status/job-1')
   })
 
-  it('builds download URLs, appending attribution when mintable', async () => {
+  it('builds stable download URLs without query credentials', async () => {
     expect(getDownloadUrl('job-1')).toBe('/api/download/job-1')
 
     const fetchMock = vi
@@ -64,9 +64,8 @@ describe('scan facade', () => {
       .mockResolvedValue(jsonResponse({ token: 'tok', exp: Date.now() + 60_000 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getAuthorizedDownloadUrl('job-1')).resolves.toBe(
-      '/api/download/job-1?attribution=tok',
-    )
+    await expect(getAuthorizedDownloadUrl('job-1')).resolves.toBe('/api/download/job-1')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

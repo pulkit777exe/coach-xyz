@@ -40,6 +40,7 @@ export default async function TeamsPage() {
           students={data.students?.students ?? []}
           studentsFailed={data.students === null}
           canManage={hasPermission(role, 'team.manage')}
+          canCreateTeam={hasPermission(role, 'team.create')}
           canDeleteTeam={TEAM_DELETE_ROLES.includes(role)}
         />
       </div>

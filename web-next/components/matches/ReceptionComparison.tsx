@@ -51,7 +51,7 @@ function Pitch({
     if (!small) return
     const img = small.createImageData(GRID_WIDTH, GRID_HEIGHT)
     for (let i = 0; i < grid.length; i++) {
-      const level = Math.min(1, maximum > 0 ? grid[i] / maximum : 0)
+      const level = Math.min(1, maximum > 0 ? (grid[i] ?? 0) / maximum : 0)
       img.data[4 * i] = 255
       img.data[4 * i + 1] = Math.round(225 * (1 - level))
       img.data[4 * i + 2] = 44
@@ -83,8 +83,11 @@ function Pitch({
 export default function ReceptionComparison() {
   const [mode, setMode] = useState<HeatmapMode>('count')
   const { grids, maximum } = useMemo(() => {
-    const grids = demoPlayers.map((player) => receptionGrid(player.receptions, mode))
-    return { grids, maximum: Math.max(...grids.flatMap((grid) => Array.from(grid))) }
+    const grids = demoPlayers.map((player) => ({
+      player,
+      grid: receptionGrid(player.receptions, mode),
+    }))
+    return { grids, maximum: Math.max(...grids.flatMap(({ grid }) => Array.from(grid))) }
   }, [mode])
   return (
     <section className="space-y-4" aria-labelledby="receptions-heading">
@@ -117,8 +120,8 @@ export default function ReceptionComparison() {
         </div>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
-        {demoPlayers.map((player, i) => (
-          <Pitch key={player.name} player={player} grid={grids[i]} maximum={maximum} />
+        {grids.map(({ player, grid }) => (
+          <Pitch key={player.name} player={player} grid={grid} maximum={maximum} />
         ))}
       </div>
       <div className="flex flex-wrap gap-3 items-center text-meta text-muted-foreground">

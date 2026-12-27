@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS jobs (
     finished_at REAL
 );
 CREATE INDEX IF NOT EXISTS jobs_source_key ON jobs(json_extract(params, '$.video_key'));
+CREATE TABLE IF NOT EXISTS upload_intents (
+    key TEXT PRIMARY KEY,
+    max_bytes INTEGER NOT NULL,
+    expires_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS retired_uploads (
     key TEXT PRIMARY KEY
 );

@@ -1,3 +1,4 @@
+import { retainRows } from './retention'
 import { removeAnalysisDerivedRows } from './analysisAggregate'
 import type { SQL } from 'bun'
 
@@ -35,27 +36,34 @@ type AnalysisStartRecord = RequestMeta & {
   videoKey?: string | null
   reanalyzedFromJobId?: string | null
   analysisKind?: 'standard' | 'reanalyze'
-  /** Client retry key; unique per caller (see analysis_history_idempotency_idx). */
+  /** Client retry key; unique per organization, verified requester and retry key. */
   idempotencyKey?: string | null
 }
 
 /** Owner scope for idempotency: the user, or the IP for anonymous callers. */
+type AnalysisIdempotencyScope = { owner: string; requester: string }
+
 export const idempotencyScope = (record: {
   auth0Id?: string | null
   clientIp?: string | null
-}): string => record.auth0Id || record.clientIp || 'anonymous'
+  requestedBy?: string | null
+}): AnalysisIdempotencyScope => ({
+  owner: record.auth0Id || record.clientIp || 'anonymous',
+  requester: record.requestedBy || '',
+})
 
-/** Existing job for a (caller, retry key) pair, or null. Accepts a transaction. */
+/** Existing job for a verified caller's retry key, or null. */
 export const findAnalysisByIdempotencyKey = async (
   key: string,
-  scope: string,
+  scope: AnalysisIdempotencyScope,
   tx?: SQL,
 ): Promise<string | null> => {
   const read = async (db: SQL): Promise<string | null> => {
     const [row] = await db<{ server_job_id: string }[]>`
       select server_job_id from analysis_history
       where idempotency_key = ${key}
-        and coalesce(auth0_id, client_ip, 'anonymous') = ${scope}
+        and coalesce(auth0_id, client_ip, 'anonymous') = ${scope.owner}
+        and coalesce(requested_by, '') = ${scope.requester}
       limit 1;
     `
     return row?.server_job_id ?? null
@@ -177,20 +185,7 @@ export const videoConversationRetentionDays = (): number =>
  */
 export const pruneVideoConversations = async (
   days = videoConversationRetentionDays(),
-): Promise<number> => {
-  const retention = Math.max(1, Math.floor(days))
-  return withHistoryStoreOrThrow(async (db) => {
-    const rows = await db<{ count: string | number }[]>`
-      select count(*) as count
-      from (
-        delete from video_conversations
-        where created_at < now() - (${retention} * interval '1 day')
-        returning 1
-      ) t;
-    `
-    return Number(rows?.[0]?.count ?? 0)
-  })
-}
+): Promise<number> => retainRows('video_conversations', Math.max(1, Math.floor(days)))
 
 /** Retention for request metadata (IP/UA) on analysis rows. */
 export const analysisRequestMetaRetentionDays = (): number =>
@@ -203,25 +198,7 @@ export const analysisRequestMetaRetentionDays = (): number =>
  */
 export const pruneAnalysisRequestMeta = async (
   days = analysisRequestMetaRetentionDays(),
-): Promise<number> => {
-  const retention = Math.max(1, Math.floor(days))
-  return withHistoryStoreOrThrow(async (db) => {
-    const rows = await db<{ count: string | number }[]>`
-      select count(*) as count
-      from (
-        update analysis_history
-        set client_ip = null,
-            user_agent = null,
-            idempotency_key = null,
-            updated_at = now()
-        where requested_at < now() - (${retention} * interval '1 day')
-          and (client_ip is not null or user_agent is not null or idempotency_key is not null)
-        returning 1
-      ) t;
-    `
-    return Number(rows?.[0]?.count ?? 0)
-  })
-}
+): Promise<number> => retainRows('analysis_request_meta', Math.max(1, Math.floor(days)))
 
 /**
  * Persist the analysis registry row. Returns the ACTUAL server job id: when a

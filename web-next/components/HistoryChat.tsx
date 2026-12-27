@@ -36,9 +36,7 @@ export default function HistoryChat({
 }) {
   const actualJobId = jobId ?? initialAnalysis?.server_job_id ?? ''
   const actualSummary =
-    summary !== undefined
-      ? summary
-      : readSummaryRecord(initialAnalysis?.summary_json)
+    summary !== undefined ? summary : readSummaryRecord(initialAnalysis?.summary_json)
 
   return (
     <HistoryChatPanel

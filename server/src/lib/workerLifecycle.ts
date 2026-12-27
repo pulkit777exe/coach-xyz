@@ -17,7 +17,7 @@ import {
   persistAiReportRecord,
   updateAiReportJob,
 } from './aiReportData'
-import { reserveAnalysisAdmission } from './analysisPolicy'
+import { lockAnalysisAdmission, reserveAnalysisAdmission } from './analysisPolicy'
 import {
   findAnalysisByIdempotencyKey,
   idempotencyScope,
@@ -117,21 +117,21 @@ export async function enqueueAnalysis(
 ): Promise<{ serverJobId: string; duplicate: boolean }> {
   if (!historyStoreEnabled()) throw new Error('QUEUE_UNAVAILABLE')
   const scope = idempotencyScope(record)
+  const quotaOrg = orgAuth0Id ?? record.auth0Id ?? null
   try {
     return await withTransaction(async (tx) => {
+      await lockAnalysisAdmission(tx, quotaOrg)
       if (record.idempotencyKey) {
         const existing = await findAnalysisByIdempotencyKey(record.idempotencyKey, scope, tx)
         if (existing) return { serverJobId: existing, duplicate: true }
       }
-      if (orgAuth0Id) {
-        const reserved = await reserveAnalysisAdmission(
-          tx,
-          orgAuth0Id,
-          record.serverJobId,
-          record.reanalyzedFromJobId ?? null,
-        )
-        if (!reserved) return { serverJobId: record.serverJobId, duplicate: true }
-      }
+      const reserved = await reserveAnalysisAdmission(
+        tx,
+        quotaOrg,
+        record.serverJobId,
+        record.reanalyzedFromJobId ?? null,
+      )
+      if (!reserved) return { serverJobId: record.serverJobId, duplicate: true }
       const serverJobId = await persistAnalysisStart(record, tx)
       if (serverJobId !== record.serverJobId) {
         return { serverJobId, duplicate: true }
@@ -493,7 +493,11 @@ const runStuckRecovery = async () => {
   if (reclaimed > 0) {
     logEvent('info', 'stuck_jobs_reclaimed', { count: reclaimed })
   }
-  await pruneTerminalJobs(TERMINAL_RETENTION_MS)
+  try {
+    await pruneTerminalJobs(TERMINAL_RETENTION_MS)
+  } catch (error) {
+    logEvent('error', 'terminal_jobs_prune_error', { error: String(error) })
+  }
 }
 
 function registerSignalHandlers(): void {

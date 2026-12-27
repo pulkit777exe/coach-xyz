@@ -59,7 +59,15 @@ describe('gateRateLimit', () => {
 })
 
 describe('resolveJobRoute', () => {
-  const job = { server_job_id: 'srv-1', engine_job_id: 'eng-1', owner_ids: [] } as ServerJob
+  const job: ServerJob = {
+    server_job_id: 'srv-1',
+    engine_job_id: 'eng-1',
+    owner_ids: [],
+    session_token: null,
+    player_index: null,
+    model: 'fixture',
+    created_at: 0,
+  }
 
   test('missing jobs map to 404 JOB_NOT_FOUND', async () => {
     const box: { status?: number | string } = {}

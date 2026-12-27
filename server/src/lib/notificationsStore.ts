@@ -1,3 +1,4 @@
+import { retainRows } from './retention'
 // ── Notifications store (persistence seam) ─────────────────────────────────
 // SQL reads/writes for notifications plus the analysis-owner lookup the
 // event handlers need. No bus, no queue wiring — the event fan-out lives
@@ -121,19 +122,5 @@ export const getAnalysisOwnerRow = async (serverJobId: string): Promise<Analysis
 export const notificationRetentionDays = (): number =>
   envInt('NOTIFICATION_RETENTION_DAYS', 180, 7, 3650)
 
-export const pruneNotifications = async (days = notificationRetentionDays()): Promise<number> => {
-  const retention = Math.max(1, Math.floor(days))
-  return (
-    (await withHistoryStore(async (db) => {
-      const rows = await db<{ count: string | number }[]>`
-        select count(*) as count
-        from (
-          delete from coach_notifications
-          where created_at < now() - (${retention} * interval '1 day')
-          returning 1
-        ) t;
-      `
-      return Number(rows?.[0]?.count ?? 0)
-    })) ?? 0
-  )
-}
+export const pruneNotifications = async (days = notificationRetentionDays()): Promise<number> =>
+  retainRows('coach_notifications', Math.max(1, Math.floor(days)))

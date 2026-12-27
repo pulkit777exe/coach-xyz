@@ -9,7 +9,6 @@ const RESEND_API_URL = 'https://api.resend.com/emails'
 const DEFAULT_FROM_ADDRESS = 'onboarding@resend.dev'
 const DEFAULT_FROM_NAME = 'CoachXYZ'
 
-
 /**
  * Resolves the Resend `from` address from the environment at send time (not
  * module load, so config changes apply after a restart without stale values).

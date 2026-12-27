@@ -7,11 +7,11 @@ import {
 } from '../../lib/orgAttendance'
 import type { AttendanceStatus } from '../../lib/orgEnums'
 import { getStudent } from '../../lib/orgRoster'
-import { isDate } from '../../lib/orgValidate'
+import { isCalendarDate } from '../../lib/orgValidate'
 import { ATTENDANCE_STATUS_SET } from './shared'
 import { badRequest, buildError } from '../../lib/errors'
 import { serviceGuard, serviceGuardEnabled } from '../../lib/serviceGuard'
-import { auditOrg, authorizeOrg } from '../../lib/orgRoute'
+import { auditOrg, authorizeOrg, isUuid } from '../../lib/orgRoute'
 import { resolveCaller } from '../../lib/caller'
 import { Elysia } from 'elysia'
 
@@ -84,11 +84,11 @@ export default new Elysia()
   })
   .put('/api/org/:auth0Id/attendance', async ({ params, body, request, set }) => {
     const { auth0Id } = params
-    const { student_id, session_date, status, note } = body as Record<string, unknown>
+    const { student_id, session_date, status, note } = (body ?? {}) as Record<string, unknown>
     if (
-      !student_id ||
+      !isUuid(student_id) ||
       !session_date ||
-      !isDate(session_date) ||
+      !isCalendarDate(session_date) ||
       !ATTENDANCE_STATUS_SET.has(status as string)
     ) {
       return badRequest(set, 'Missing or invalid attendance fields')
@@ -139,20 +139,20 @@ export default new Elysia()
       set.status = 403
       return buildError('FORBIDDEN', 'Not allowed', false)
     }
-    const { entries } = body as { entries?: unknown[] }
+    const { entries } = (body ?? {}) as { entries?: unknown[] }
     if (!Array.isArray(entries) || entries.length === 0) {
       return badRequest(set, 'entries must be a non-empty array')
     }
     if (entries.length > 200) {
       return badRequest(set, 'entries must not exceed 200')
     }
-    const invalid = entries.find((entry) => {
+    const invalid = entries.some((entry) => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return true
       const e = entry as Record<string, unknown>
       const sessionDate = typeof e.session_date === 'string' ? e.session_date : ''
       return (
-        typeof e.student_id !== 'string' ||
-        !e.student_id ||
-        !isDate(sessionDate) ||
+        !isUuid(e.student_id) ||
+        !isCalendarDate(sessionDate) ||
         !ATTENDANCE_STATUS_SET.has(e.status as string)
       )
     })
@@ -200,7 +200,7 @@ export default new Elysia()
     const url = new URL(request.url)
     const studentId = url.searchParams.get('studentId')
     const sessionDate = url.searchParams.get('date')
-    if (!studentId || !sessionDate || !isDate(sessionDate)) {
+    if (!isUuid(studentId) || !sessionDate || !isCalendarDate(sessionDate)) {
       return badRequest(set, 'Missing or invalid studentId or date')
     }
     const student = await getStudent(auth0Id, studentId)

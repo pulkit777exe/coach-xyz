@@ -1,3 +1,4 @@
+import { boundedInt } from '../lib/env'
 import {
   applyCoachFindingReviews,
   findLegacyReviewTarget,
@@ -140,7 +141,7 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
 
         // First login forms the org: ensure its registry row exists.
         const { ensureOrg } = await import('../lib/registry')
-        await ensureOrg(primaryAuth0Id, name ?? nickname ?? null, sub).catch(() => null)
+        await ensureOrg(primaryAuth0Id, null, sub)
 
         set.status = 200
         return { user: { ...user, auth0_id: primaryAuth0Id } }
@@ -169,8 +170,8 @@ export const authRoute = (deps: AuthRouteDeps = {}) => {
         }
 
         const url = new URL(request.url)
-        const limit = Math.min(Number(url.searchParams.get('limit') || 20), 100)
-        const offset = Math.max(Number(url.searchParams.get('offset') || 0), 0)
+        const limit = boundedInt(url.searchParams.get('limit'), 20, 1, 100)
+        const offset = boundedInt(url.searchParams.get('offset'), 0, 0, 100000)
         const unlinked = url.searchParams.get('unlinked') === '1'
         const q = (url.searchParams.get('q') || '').trim().slice(0, 120)
         const statusRaw = (url.searchParams.get('status') || '').trim()

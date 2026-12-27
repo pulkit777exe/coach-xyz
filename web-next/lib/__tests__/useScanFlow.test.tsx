@@ -58,7 +58,7 @@ const scanResult = {
   players: [{ player_index: 1 }, { player_index: 2 }],
 } as any
 
-async function load() {
+async function load(requireSelection = false) {
   const scanVideoWithProgress = vi.fn()
   const streamScanProgress = vi.fn()
   const onAnalyze = vi.fn(async () => {})
@@ -72,7 +72,7 @@ async function load() {
   let current: any = null
 
   function Harness() {
-    current = mod.useScanFlow({ auth0Id: 'auth|1', onAnalyze })
+    current = mod.useScanFlow({ auth0Id: 'auth|1', onAnalyze, requireSelection })
     return null
   }
 
@@ -124,6 +124,56 @@ describe('useScanFlow', () => {
     )
     expect(h.current.phase).toBe('error')
     expect(String(h.current.errorStatus?.message ?? '')).toContain('boom')
+  })
+
+  test('explicit role selection works for a single-player clip and survives a retry', async () => {
+    const h = await load(true)
+    h.scanVideoWithProgress.mockResolvedValueOnce({
+      ...scanResult,
+      player_count: 1,
+      players: [{ player_index: 7 }],
+    })
+    h.streamScanProgress.mockImplementationOnce(async function* () {
+      yield { total: 1, current: 1, complete: true, error: null }
+    })
+    await act(async () => {
+      await h.current.handleFileSelected(makeFile())
+    })
+    expect(h.current.phase).toBe('selecting')
+    expect(h.onAnalyze).not.toHaveBeenCalled()
+    await act(async () => {
+      await h.current.handlePlayerSelected(7, { sport: 'cricket', analysis_role: 'fast_bowler' })
+    })
+    expect(h.onAnalyze).toHaveBeenCalledWith(
+      expect.objectContaining({ sport: 'cricket', analysis_role: 'fast_bowler' }),
+      7,
+    )
+    expect(h.current.scanResult).toMatchObject({ sport: 'cricket', analysis_role: 'fast_bowler' })
+  })
+
+  test('multiple players share one scan and retain a replay group after failure', async () => {
+    const h = await load(true)
+    h.scanVideoWithProgress.mockResolvedValueOnce(scanResult)
+    h.streamScanProgress.mockImplementationOnce(async function* () {
+      yield { total: 1, current: 1, complete: true, error: null }
+    })
+    await act(async () => {
+      await h.current.handleFileSelected(makeFile())
+    })
+    h.onAnalyze.mockRejectedValueOnce(new Error('temporary failure'))
+    await act(async () => {
+      await h.current.handlePlayersSelected([1, 2, 2, 999], {
+        sport: 'football',
+        analysis_role: 'defender',
+      })
+    })
+    expect(h.current.scanResult.selected_player_indices).toEqual([1, 2])
+    expect(h.current.scanResult.analysis_group_id).toBeTruthy()
+    expect(h.onAnalyze).toHaveBeenCalledWith(
+      expect.objectContaining({ selected_player_indices: [1, 2], analysis_role: 'defender' }),
+      1,
+    )
+    expect(h.current.phase).toBe('error')
   })
 
   test('multi-player scan moves to selecting and uses active angle for analysis', async () => {

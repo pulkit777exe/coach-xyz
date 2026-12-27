@@ -32,7 +32,7 @@ def write(path: Path, save: Callable[[Path], object]) -> None:
                 log.warning("could not remove temporary cache file", exc_info=True)
 
 
-def prune() -> int:
+def prune(*, preview: bool = False) -> int:
     settings = config.settings
     cutoff = time.time() - settings.cache_ttl_s
     artifacts = []
@@ -46,11 +46,16 @@ def prune() -> int:
         artifacts.append((stat.st_mtime, stat.st_size, path))
     kept_bytes = 0
     removed = 0
-    for modified, size, path in sorted(artifacts, key=lambda item: item[0], reverse=True):
+    for modified, size, path in sorted(
+        artifacts, key=lambda item: item[0], reverse=True
+    ):
         if modified > cutoff and path.name.startswith(".writing-"):
             continue
         if modified > cutoff and kept_bytes + size <= settings.cache_max_bytes:
             kept_bytes += size
+            continue
+        if preview:
+            removed += 1
             continue
         try:
             path.unlink(missing_ok=True)
@@ -58,6 +63,6 @@ def prune() -> int:
             log.warning("could not evict analysis cache: %s", path.name, exc_info=True)
         else:
             removed += 1
-    if removed:
+    if removed and not preview:
         log.info("evicted %d analysis cache files", removed)
     return removed

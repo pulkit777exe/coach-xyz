@@ -76,11 +76,11 @@ const ROW_CLASS =
 export default function SidebarSearch({
   auth0Id,
   role = null,
-  shortcut = "always",
+  shortcut = 'always',
 }: {
   auth0Id: string
   role?: NavRole | null
-  shortcut?: "always" | "desktop" | "mobile"
+  shortcut?: 'always' | 'desktop' | 'mobile'
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -235,9 +235,17 @@ export default function SidebarSearch({
 
   return (
     <>
-      <button type="button" onClick={() => setOpenState(true)} aria-label="Search pages and players" title="Search pages and players" className={TRIGGER_CLASS}>
+      <button
+        type="button"
+        onClick={() => setOpenState(true)}
+        aria-label="Search pages and players"
+        title="Search pages and players"
+        className={TRIGGER_CLASS}
+      >
         <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="workspace-sidebar-label min-w-0 flex-1 truncate text-left">Quick search</span>
+        <span className="workspace-sidebar-label min-w-0 flex-1 truncate text-left">
+          Quick search
+        </span>
         <kbd className={`workspace-sidebar-label ${KBD_CHIP_CLASS}`}>Ctrl+K</kbd>
       </button>
 

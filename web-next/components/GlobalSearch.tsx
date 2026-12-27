@@ -54,7 +54,13 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
   )
 }
 
-export default function GlobalSearch({ sub, keyboardShortcut = true }: { sub: string | null; keyboardShortcut?: boolean }) {
+export default function GlobalSearch({
+  sub,
+  keyboardShortcut = true,
+}: {
+  sub: string | null
+  keyboardShortcut?: boolean
+}) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')

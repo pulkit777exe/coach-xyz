@@ -21,7 +21,9 @@ export default async function SignupPage() {
       <div className="w-full max-w-[360px] py-8 text-body leading-5 text-foreground-strong">
         <div className="mb-6 flex items-center justify-center gap-2">
           <BrandMark className="size-7 shrink-0" />
-          <span className="text-[22px] font-medium tracking-tight">Coach<span className="font-pixel-circle">XYZ</span></span>
+          <span className="text-[22px] font-medium tracking-tight">
+            Coach<span className="font-pixel-circle">XYZ</span>
+          </span>
         </div>
         <h1 className="text-center text-lead font-medium leading-tight tracking-[-0.025em]">
           Create your coaching workspace
@@ -51,9 +53,14 @@ export default async function SignupPage() {
         </div>
         <p className="mt-6 text-center text-caption leading-5 text-muted-foreground">
           By continuing you agree to our{' '}
-          <Link href="/terms" className="text-link hover:underline">Terms</Link>
-          {' '}and{' '}
-          <Link href="/privacy" className="text-link hover:underline">Privacy</Link>.
+          <Link href="/terms" className="text-link hover:underline">
+            Terms
+          </Link>{' '}
+          and{' '}
+          <Link href="/privacy" className="text-link hover:underline">
+            Privacy
+          </Link>
+          .
         </p>
       </div>
     </main>

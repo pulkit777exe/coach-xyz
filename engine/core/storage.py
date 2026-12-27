@@ -48,6 +48,9 @@ class Local:
     def exists(self, key: str) -> bool:
         return self.path(key).is_file()
 
+    def size(self, key: str) -> int:
+        return self.path(key).stat().st_size
+
     def delete(self, key: str) -> None:
         self.path(key).unlink(missing_ok=True)
 
@@ -70,7 +73,7 @@ class Local:
             raise FileNotFoundError(key)
         return "file", str(p)
 
-    def upload_slot(self, key: str, mime: str) -> dict:
+    def upload_slot(self, key: str, mime: str, max_bytes: int) -> dict:
         return {"mode": "multipart", "scan_url": "/scan"}
 
 
@@ -98,6 +101,11 @@ class S3(Local):
         except Exception:  # noqa: BLE001
             return False
 
+    def size(self, key: str) -> int:
+        return int(
+            self.client.head_object(Bucket=self.bucket, Key=key)["ContentLength"]
+        )
+
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
@@ -123,13 +131,17 @@ class S3(Local):
         )
         return "url", url
 
-    def upload_slot(self, key: str, mime: str) -> dict:
+    def upload_slot(self, key: str, mime: str, max_bytes: int) -> dict:
         post = self.client.generate_presigned_post(
             Bucket=self.bucket,
             Key=key,
             Fields={"Content-Type": mime},
             Conditions=[
-                ["content-length-range", 1, config.settings.max_upload_bytes],
+                [
+                    "content-length-range",
+                    1,
+                    min(max_bytes, config.settings.max_upload_bytes),
+                ],
                 {"Content-Type": mime},
             ],
             ExpiresIn=3600,

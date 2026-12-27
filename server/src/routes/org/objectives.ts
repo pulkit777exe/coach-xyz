@@ -5,7 +5,7 @@ import {
   listObjectives,
   setObjectiveStatus,
 } from '../../lib/orgObjectives'
-import { isDate } from '../../lib/orgValidate'
+import { isCalendarDate } from '../../lib/orgValidate'
 import { getStudent } from '../../lib/orgRoster'
 import { auditOrg, authorizeOrg } from '../../lib/orgRoute'
 import { resolveCaller } from '../../lib/caller'
@@ -67,8 +67,13 @@ export default new Elysia()
     if (!title.trim()) {
       return badRequest(set, 'title is required')
     }
-    if (raw.due_on !== undefined && raw.due_on !== null && !isDate(raw.due_on)) {
+    if (raw.due_on !== undefined && raw.due_on !== null && !isCalendarDate(raw.due_on)) {
       return badRequest(set, 'due_on must be YYYY-MM-DD')
+    }
+    for (const key of ['team_id', 'student_id']) {
+      if (raw[key] !== undefined && raw[key] !== null && !pickId(raw[key])) {
+        return badRequest(set, `${key} must be a UUID or null`)
+      }
     }
     const teamId = pickId(raw.team_id)
     const studentId = pickId(raw.student_id)
@@ -79,10 +84,10 @@ export default new Elysia()
         set.status = 404
         return buildError('NOT_FOUND', 'Student not found', false)
       }
-      authTeamId = authTeamId ?? student.team_id
-      if (!authTeamId && student.team_id === null) {
-        // student has no team - only owner can scope this; pass null to fail-closed non-owner
+      if (teamId && teamId !== student.team_id) {
+        return badRequest(set, 'Student does not belong to the selected team')
       }
+      authTeamId = student.team_id
     }
     const auth = await authorizeOrg(request, auth0Id, 'player.manage', {
       teamId: authTeamId,

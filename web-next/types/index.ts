@@ -7,9 +7,16 @@ export type Player = {
   player_index: number
   confidence: number
   crop_base64: string
+  frame_timestamp?: number
+  first_seen?: number
+  last_seen?: number
 }
 
 export type ScanResult = {
+  sport?: string
+  analysis_role?: string
+  selected_player_indices?: number[]
+  analysis_group_id?: string
   session_token: string
   video_key: string
   /** Camera perspective this upload was scanned as (engine-normalized). */
@@ -318,6 +325,7 @@ export type AnalysisSummary = {
   schema_version?: number
   sport: string
   action_id?: string | null
+  analysis_role?: string | null
   sport_pack_version?: string | number | null
   player_name?: string
   session_date?: string | null

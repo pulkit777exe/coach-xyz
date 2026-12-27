@@ -65,7 +65,11 @@ export default function WorkspaceSidebar({
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="workspace-sidebar-toggle"
         >
-          {collapsed ? <PanelLeftOpen className="size-4" aria-hidden="true" /> : <PanelLeftClose className="size-4" aria-hidden="true" />}
+          {collapsed ? (
+            <PanelLeftOpen className="size-4" aria-hidden="true" />
+          ) : (
+            <PanelLeftClose className="size-4" aria-hidden="true" />
+          )}
         </button>
       </div>
       <div className="workspace-sidebar-scroll" id={contentId}>

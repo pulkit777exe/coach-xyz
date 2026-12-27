@@ -72,6 +72,21 @@ export type MyReports = {
   linked: boolean
 }
 
+export type PrivacyRequestKind = 'access' | 'correction' | 'deletion' | 'processing_preferences'
+export type PrivacyRequest = {
+  id: string
+  kind: PrivacyRequestKind
+  status: 'pending' | 'in_review' | 'completed' | 'declined'
+  created_at: string
+  updated_at: string
+}
+
+export const getPrivacyRequests = async () =>
+  queryJson<{ requests: PrivacyRequest[] }>(meUrl('/privacy/requests'))
+export const submitPrivacyRequest = async (kind: PrivacyRequestKind) =>
+  mutateJson<{ request: PrivacyRequest }>(meUrl('/privacy/requests'), 'POST', { kind })
+export const getPersonalExport = () => queryJson<Record<string, unknown>>(meUrl('/privacy/export'))
+
 const me = (path: string) => meUrl(path)
 
 export async function getMyOrgs(): Promise<MyOrgs> {
@@ -178,6 +193,9 @@ export type MeAnalyzeInput = {
   player_index?: number | null
   video_key?: string | null
   angle?: string | null
+  sport?: string
+  analysis_role?: string
+  idempotencyKey?: string
 }
 
 export async function startMyAnalysis(params: MeAnalyzeInput): Promise<{ job_id: string }> {
@@ -188,8 +206,10 @@ export async function startMyAnalysis(params: MeAnalyzeInput): Promise<{ job_id:
       player_index: params.player_index ?? null,
       video_key: params.video_key ?? null,
       angle: params.angle ?? null,
+      ...(params.sport ? { sport: params.sport } : {}),
+      ...(params.analysis_role ? { analysis_role: params.analysis_role } : {}),
     },
-    { timeoutMs: 30_000 },
+    { timeoutMs: 30_000, idempotencyKey: params.idempotencyKey },
   )
 }
 

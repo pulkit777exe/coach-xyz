@@ -13,6 +13,8 @@ import {
 import { toast } from 'sonner'
 
 import PlayerObjectiveFollowup from './PlayerObjectiveFollowup'
+import AnalysisRolePicker from '@/components/AnalysisRolePicker'
+import type { AnalysisSelection } from '@/lib/analysisRoles'
 import { Spinner } from '@/components/org/Spinner'
 import { Skeleton } from '@/components/9ui/ui/skeleton'
 import { ProgressBar } from '@/components/interior/progress-bar'
@@ -114,7 +116,9 @@ export default function PlayerHub() {
     if (state.status !== 'ready') return
     const hash = window.location.hash.slice(1)
     if (!hash) return
-    const frame = requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView({ block: 'start' }))
+    const frame = requestAnimationFrame(() =>
+      document.getElementById(hash)?.scrollIntoView({ block: 'start' }),
+    )
     return () => cancelAnimationFrame(frame)
   }, [state.status])
 
@@ -215,14 +219,14 @@ export default function PlayerHub() {
     {
       label: 'Analyses',
       value: String(analyses.analyses.length),
-      detail: analyses.analyses.length
+      detail: analyses.analyses[0]
         ? `Latest: ${formatDateShort(analyses.analyses[0].requested_at)}`
         : 'No analyses yet',
     },
     {
       label: 'Reports',
       value: String(reports.reports.length),
-      detail: reports.reports.length
+      detail: reports.reports[0]
         ? `Latest: ${formatDateShort(reports.reports[0].created_at)}`
         : 'No reports yet',
     },
@@ -253,10 +257,11 @@ export default function PlayerHub() {
       {/* KPI stat tiles */}
       <div className="my-8 grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card lg:grid-cols-5">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="border-b border-r border-border p-5 last:border-b-0 lg:border-b-0 lg:last:border-r-0">
-            <p className="mb-3 text-meta font-medium text-muted-foreground">
-              {kpi.label}
-            </p>
+          <div
+            key={kpi.label}
+            className="border-b border-r border-border p-5 last:border-b-0 lg:border-b-0 lg:last:border-r-0"
+          >
+            <p className="mb-3 text-meta font-medium text-muted-foreground">{kpi.label}</p>
             <p className="mb-1.5 truncate text-[28px] font-mono font-medium leading-none tabular-nums text-foreground">
               {kpi.value}
             </p>
@@ -320,7 +325,11 @@ export default function PlayerHub() {
       </Section>
 
       {/* Performance */}
-      <Section icon={<TrendingUpIcon className="size-4" />} title="Performance Trend" id="performance">
+      <Section
+        icon={<TrendingUpIcon className="size-4" />}
+        title="Performance Trend"
+        id="performance"
+      >
         {performance.points.length === 0 ? (
           <Empty>No performance data yet.</Empty>
         ) : (
@@ -400,7 +409,11 @@ export default function PlayerHub() {
       </Section>
 
       {/* Training objectives (set by your coach) */}
-      <Section icon={<ActivityIcon className="size-4" />} title="Training Objectives" id="objectives">
+      <Section
+        icon={<ActivityIcon className="size-4" />}
+        title="Training Objectives"
+        id="objectives"
+      >
         {objectives.objectives.length === 0 ? (
           <Empty>No objectives yet.</Empty>
         ) : (
@@ -521,6 +534,7 @@ function AnalyzeVideoCard({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [fileName, setFileName] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
+  const [selection, setSelection] = useState<AnalysisSelection>({})
 
   const startAnalysisImpl = useCallback(
     (scan: ScanResult, playerIndex: number) =>
@@ -529,6 +543,11 @@ function AnalyzeVideoCard({
         player_index: playerIndex,
         video_key: scan.video_key,
         angle: scan.angle ?? null,
+        sport: scan.sport,
+        analysis_role: scan.analysis_role,
+        idempotencyKey: scan.analysis_group_id
+          ? `${scan.analysis_group_id}:${playerIndex}`
+          : undefined,
       }),
     [],
   )
@@ -605,15 +624,18 @@ function AnalyzeVideoCard({
     return (
       <div>
         <p className="mb-3 text-body font-medium text-foreground">
-          Multiple players detected — who should we analyze?
+          Select the athlete and analysis focus.
         </p>
+        <div className="mb-4">
+          <AnalysisRolePicker selection={selection} onChange={setSelection} />
+        </div>
         <div className="flex flex-wrap gap-2">
           {scanPlayers.map((player) => (
             <Button
               key={player.player_index}
               variant="outline"
               size="sm"
-              onClick={() => send({ type: 'player', index: player.player_index })}
+              onClick={() => send({ type: 'player', index: player.player_index, selection })}
             >
               Player {player.player_index} · {formatConfidencePercent(player.confidence)}
             </Button>

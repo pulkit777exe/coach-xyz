@@ -1,10 +1,11 @@
 import { getSession } from '@/lib/session'
-import { getMyProfileCached } from '@/lib/serverData'
+import { getMyProfileCached, getMyOrgsCached } from '@/lib/serverData'
 import { redirect } from 'next/navigation'
 import SidebarProfileMenu from '@/components/SidebarProfileMenu'
 import MobileNavDrawer from '@/components/MobileNavDrawer'
 import WorkspaceSidebar from '@/components/WorkspaceSidebar'
 import PlayerSidebarNav from '@/components/player/PlayerSidebarNav'
+import OrgSwitcher from '@/components/org/OrgSwitcher'
 
 export default async function PlayerLayout({ children }: { children: React.ReactNode }) {
   let session
@@ -22,8 +23,19 @@ export default async function PlayerLayout({ children }: { children: React.React
   // Sidebar body — one source rendered twice: desktop aside + mobile drawer.
   // Nav-only: the app brand lives in the topbar; the mobile bar shows the
   // player's own name (personal workspace), never an app name.
-  const profile = await getMyProfileCached().catch(() => null)
-  const sidebarTop = <PlayerSidebarNav linked={Boolean(profile?.student)} />
+  const [profile, membership] = await Promise.all([
+    getMyProfileCached().catch(() => null),
+    getMyOrgsCached().catch(() => null),
+  ])
+  const playerOrgs = membership?.orgs.filter((org) => org.role === 'player') ?? []
+  const sidebarTop = (
+    <>
+      {playerOrgs.length > 1 ? (
+        <OrgSwitcher orgs={playerOrgs} currentAuth0Id={profile?.coach_auth0_id ?? ''} />
+      ) : null}
+      <PlayerSidebarNav linked={Boolean(profile?.student)} />
+    </>
+  )
 
   // Footer block — account menu (Notion opens it upward from here)
   const sidebarFooter = (
@@ -47,7 +59,12 @@ export default async function PlayerLayout({ children }: { children: React.React
         <MobileNavDrawer label={session.user.name ?? 'My hub'} footer={sidebarFooter}>
           {sidebarTop}
         </MobileNavDrawer>
-        <main id="main" tabIndex={-1} className="workspace-content flex-1 min-w-0 overflow-auto bg-background">
+        <main
+          key={profile?.coach_auth0_id ?? 'unlinked'}
+          id="main"
+          tabIndex={-1}
+          className="workspace-content flex-1 min-w-0 overflow-auto bg-background"
+        >
           {children}
         </main>
       </div>

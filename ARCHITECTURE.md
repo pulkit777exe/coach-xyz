@@ -3,7 +3,8 @@
 > **Current state (2026-11-06):** the application is **Redis-free**. Durable
 > jobs live in Postgres (`server_jobs`, `FOR UPDATE SKIP LOCKED`), the engine
 > keeps its own job/event/session state in SQLite, share tokens and AI-report
-> records are Postgres tables, and rate limits are in-process. See
+> records are Postgres tables, request-rate limits are in-process, and daily
+> organization and anonymous analysis quotas are reserved in Postgres. See
 > `docs/DURABLE_STATE.md` for the authoritative migration record. Sections
 > below were updated for that change; anything still describing Redis/BullMQ is
 > historical and should be treated as a bug in this document.
@@ -13,6 +14,19 @@
 Coach-XYZ is a sports video analysis platform that uses Google Gemini AI to analyze athlete technique. Users upload sports videos (basketball, football, cricket, tennis, baseball, hockey), the system detects players, sends frames to Gemini for biomechanical analysis, and returns an annotated video with performance feedback. The system is designed for zero-cost deployment on free-tier infrastructure.
 
 ---
+
+### Privacy and retention boundaries
+
+The self-scoped `/api/me/privacy` routes use the same verified identity guard as
+other account data. A bounded JSON export selects only basic personal records;
+organization-wide exports, media, and private notes require human review.
+Requests are stored in `privacy_requests` with a unique open request per account
+and request kind. Schema version 3 adds the new table and indexes.
+
+Scheduled server retention defaults to preview. Applying retention deletes or
+scrubs eligible rows in bounded batches and queues artifact cancellation where
+required. The engine uses persistent upload intents and tracks referenced
+objects. Backup and restoration are described in `docs/BACKUP_RESTORE.md`.
 
 ## 2. Tech Stack
 
@@ -57,7 +71,7 @@ Coach-XYZ is a sports video analysis platform that uses Google Gemini AI to anal
 | Queue | Postgres `server_jobs` (`FOR UPDATE SKIP LOCKED`) | `server/src/lib/serverJobsStore.ts` |
 | Job Storage (engine) | SQLite `jobs` table | `engine/core/db.py` |
 | Server Redis | **none** — removed | `docs/DURABLE_STATE.md` |
-| Database | Supabase PostgreSQL (DDL in code) | `server/src/lib/historyStore.ts:11` |
+| Database | Configured PostgreSQL (DDL in code; Neon in the current deployment guidance) | `server/src/lib/historyStore.ts:11` |
 | Video Storage | Local disk (default) or S3-compatible | `engine/core/storage.py:46-52` |
 | Deployment | Render (free tier) | `render.yaml` |
 | Frontend Hosting | Vercel | `web-next/vercel.json` |
@@ -180,7 +194,7 @@ coach-xyz/
 │   │   ├── utils.ts           # cn() class-name helper + capitalize
 │   │   └── __tests__/         # lib unit tests (21 files, 202 tests)
 │   ├── proxy.ts               # Next 16 Auth0 middleware (passthrough)
-│   ├── next.config.ts         # Security headers + /api/download rewrite
+│   ├── next.config.ts         # Security headers
 │   └── types/index.ts         # Shared type definitions
 │
 ├── server/                    # Middleware server (Bun + Elysia)
@@ -346,7 +360,7 @@ coach-xyz/
 - `share_tokens` (Postgres): time-limited public links, pruned on write and filtered on read.
 - `ai_report_jobs` (Postgres): report job records and status; no TTL expiry.
 
-### Supabase Tables (CONFIRMED — `server/src/lib/historyStore.ts`, all DDL in code)
+### PostgreSQL tables (DDL in `server/src/lib/dbSchema.ts`)
 
 Level 1 — pipeline + org core:
 
@@ -448,7 +462,7 @@ Level 1 — pipeline + org core:
 7. Engine records the scan session in SQLite (`sessions` table)
     → engine/core/sessions.py, engine/core/db.py
 
-8. Server persists to Supabase (historyStore.ts) + returns session_token
+8. Server persists scan metadata to PostgreSQL (historyStore.ts) + returns session_token
     → server/src/routes/scan.ts
 
 9. [Optional] Frontend subscribes to scan progress via SSE
@@ -481,8 +495,8 @@ Level 1 — pipeline + org core:
    `ANALYSIS_DRAIN_BATCH`, default 4)
     → server/src/lib/workerLifecycle.ts
 
-6. The worker calls Engine POST /analyze (12 min timeout; stuck jobs reclaimed
-   or failed at 13 min)
+6. The worker submits Engine POST /jobs (202) and monitors status with a renewable claim.
+   Claims with no heartbeat for 13 minutes can be reclaimed.
     → server/src/lib/workerJobs.ts
 
 7. Engine runs the staged pipeline
@@ -507,7 +521,7 @@ Level 1 — pipeline + org core:
 ### Flow 3: Download Result (CONFIRMED)
 
 ```
-1. Frontend GET /api/download/:jobId (via next.config.ts rewrite, ?attribution= token)
+1. Frontend GET /api/download/:jobId (session-aware Next.js streaming handler)
    → web-next/lib/scan.ts getDownloadUrl
    → server/src/routes/download.ts
 
@@ -543,7 +557,7 @@ Two server paths, both proxying to the engine's Gemini chat:
    → engine/main.py:953 (SSE token stream with final `done` event)
 3. Client gets the stream; background parser saves the full assistant reply on completion
 
-**Auth-scoped chat** (`/api/auth/user/:auth0Id/analyses/:jobId/chat` — GET/POST, server/src/routes/auth.ts) persists messages to Supabase `chat_messages` and falls back to a keyword-based `generateSimpleResponse` when the engine is down.
+**Auth-scoped chat** (`/api/auth/user/:auth0Id/analyses/:jobId/chat` — GET/POST, server/src/routes/auth.ts) persists messages to PostgreSQL `chat_messages` and falls back to a keyword-based `generateSimpleResponse` when the engine is down.
 
 ### Flow 5: Findings, Clips, Share, Notifications, AI Reports
 
@@ -566,10 +580,10 @@ The system uses Auth0 for user authentication. The beta-code gate described in e
 - **Session check:** `getSession()` from `lib/session.ts` (React.cache wrapper over `auth0.getSession`) called in every protected server component; deduplicated within a single request so layout + generateMetadata + page call the JWT verify once
 - **Protected routes:** `/dashboard/*`, `/player`, `/account` — redirect to `/auth/login` when session absent
 - **User identity:** `session.user.sub` (Auth0 subject claim, e.g. `google-oauth2|123` or `github|456`)
-- **User sync:** On account page load, `POST /api/auth/sync` upserts the user into the `users` Supabase table. New accounts default to `role = 'coach'` (first account is a coach); when the login email matches a student row, the account is auto-linked (`students.account_auth0_id` set) and its role flips to `player`.
+- **User sync:** On account page load, `POST /api/auth/sync` upserts the user into the PostgreSQL `coach_users` table. New accounts default to `role = 'coach'`. A verified email matching one eligible student row auto-links that student and sets the account role to `player`. Ambiguous links require a verified invitation.
 - **Social providers:** Google and GitHub are configured in the Auth0 tenant dashboard (confirmed by CSP `img-src` allowing `*.googleusercontent.com` and `*.githubusercontent.com` in `web-next/next.config.ts`)
 - **Logout:** `/auth/logout` (Auth0 SDK route)
-- **`auth0_id` attribution on capability routes:** capability-token routes can't transit the identity proxy (uploads/SSE), so scan/analyze attribution uses a **signed attestation token** instead of a raw client header. The web app fetches `GET /api/me/attribution/mint` (self-scoped, behind serviceGuard) which returns a short-lived HMAC-SHA256 token binding the **verified session sub** (`sub.exp.exp-hmac`, TTL 10 min, keyed by `SERVICE_TOKEN`, `server/src/lib/attribution.ts`). Browser-direct scan (`POST /api/scan-video`), analyze (`POST /api/analyze-video`), status (`GET /api/job-status/:jobId`), chat (`POST /api/chat`, `/api/chat/stream`) and conversation (`GET /api/conversation/:jobId`) send it as `x-attribution`; the server verifies and stores the embedded sub in `video_conversations.auth0_id` / `analysis_history.auth0_id`. Downloads (`<video src>`/`<a href>` cannot carry headers) send the same token as `?attribution=` (`getAuthorizedDownloadUrl`), verified identically. A raw `x-auth0-id` header is never trusted — there is nothing to spoof.
+- **`auth0_id` attribution on capability routes:** capability-token routes can't transit the identity proxy (uploads/SSE), so scan/analyze attribution uses a **signed attestation token** instead of a raw client header. The web app fetches `GET /api/me/attribution/mint` (self-scoped, behind serviceGuard) which returns a short-lived HMAC-SHA256 token binding the **verified session sub** (`sub.exp.exp-hmac`, TTL 10 min, keyed by `SERVICE_TOKEN`, `server/src/lib/attribution.ts`). Browser-direct scan (`POST /api/scan-video`), analyze (`POST /api/analyze-video`), status (`GET /api/job-status/:jobId`), chat (`POST /api/chat`, `/api/chat/stream`) and conversation (`GET /api/conversation/:jobId`) send it as `x-attribution`; the server verifies and stores the embedded sub in `video_conversations.auth0_id` / `analysis_history.auth0_id`. Downloads use a same-origin session-aware stream handler; legacy short-lived query tokens are still accepted for older links. A raw `x-auth0-id` header is never trusted — there is nothing to spoof.
 
 ### Identity Boundary (service-to-service, two-faces)
 
@@ -578,7 +592,7 @@ The backend never trusts a client-supplied auth0Id. The Next app is the identity
 - **Guard** (`server/src/lib/serviceGuard.ts`): an Elysia `onBeforeHandle` plugin applied to `auth.ts`/`org/*`/`members.ts`/`teams.ts`/`email.ts`/`share.ts`/`notifications.ts`/`aiReports.ts`/`me.ts` (plus `verifyOrgRole`/`orgRoleGuard` for org-role gating). When `SERVICE_TOKEN` is set on the server it requires `x-service-token` to match and `x-verified-auth0-id` to equal the path `:auth0Id` (or `body.sub` for `/api/auth/sync`, or be present for self-scoped `/api/me/*`; cross-account `/api/auth/user/*` reads additionally require an active coach+ org membership resolved server-side). Returns 403 otherwise. When `SERVICE_TOKEN` is unset the guard is inert (local dev back-compat) and logs a one-time warning.
 - **Proxy** (`web-next/app/api/service/[[...path]]/route.ts`): same-origin handler for an allowlist only — `api/auth/sync`, `api/org/:auth0Id/...`, `api/email/:auth0Id/...`, `api/auth/user/:auth0Id/...`, self-scoped `api/me/*`, and the static-vocab `api/sports/:sport/positions` (`lib/serviceProxy.ts`). Reads the Auth0 session (401 otherwise), rejects a verified sub that doesn't match the path resource owner, then injects `x-service-token` + `x-verified-auth0-id` before forwarding.
 - **Client routing** (`web-next/lib` entity facades over the data core — `scan.ts`/`chat.ts`/`library.ts`/`user.ts` for user-library flows, `lib/org.ts` for org flows, `IDENTITY_BASE` now in `lib/data/transport.ts`): client components call the proxy via facades/`lib/org`; RSC pages call React.cache'd fetchers in `lib/serverData.ts`. Middleware (`proxy.ts`, Auth0 passthrough) and route handlers keep using raw `auth0`/data-core paths.
-- **Out of scope of the proxy:** capability-token routes (`/api/scan-video`, `/api/scan-intent`, `/api/scan-from-key`, `/api/scan-progress/:sessionToken`, `/api/analyze-video`, `/api/job-status/:jobId`, `/api/download/:jobId` (via rewrite), `/api/chat`, `/api/chat/stream`, `/api/conversation/:jobId`) stay browser→server so video uploads and SSE streams never transit Vercel. Downloads use a next.config rewrite. These routes never trust a raw `auth0_id` — attribution comes from the signed `x-attribution` token minted at `/api/me/attribution/mint` (see §6 Auth0).
+- **Out of scope of the proxy:** capability-token routes (`/api/scan-video`, `/api/scan-intent`, `/api/scan-from-key`, `/api/scan-progress/:sessionToken`, `/api/analyze-video`, `/api/job-status/:jobId`, `/api/chat`, `/api/chat/stream`, `/api/conversation/:jobId`) stay browser→server so video uploads and SSE streams never transit Vercel. Downloads use a separate session-aware route handler with range forwarding. These routes never trust a raw `auth0_id` — attribution comes from the signed `x-attribution` token minted at `/api/me/attribution/mint` (see §6 Auth0).
 
 ### Roles (account + org)
 
@@ -652,16 +666,16 @@ Player data endpoints resolve one linked student via `students.account_auth0_id`
 - **Key env:** `GEMINI_API_KEY` (optional — without it, or when quota is exhausted, analysis still completes from pose measurements)
 - **Models:** `GEMINI_MODELS` (default `gemini-3.8-flash,gemini-3.8-flash-lite`, `engine/core/config.py`; the server/frontend send `DEFAULT_MODEL = gemini-3.8-flash`)
 - **Usage:** Video analysis with structured JSON output (Pydantic schema validation in `llm.structured`; no numeric score is ever written by the model)
-- **Timeouts:** analysis worker call 12 min (`server/src/lib/workerJobs.ts`); engine Gemini calls use `GEMINI_TIMEOUT_S` (default 240s) with model-level backoff; conversational calls stream with SSE comment heartbeats on `/chat/stream` during token gaps. Prompts carry `UNTRUSTED-USER-CONTENT` / `ORG-DATA` delimiters (`core/prompts.py`); every summary is stamped with engine/prompt/sport-pack provenance.
+- **Timeouts:** analysis job submission 30 seconds with subsequent status monitoring and a configurable idle watchdog (`server/src/lib/workerJobs.ts`); engine Gemini calls use `GEMINI_TIMEOUT_S` (default 240s) with model-level backoff; conversational calls stream with SSE comment heartbeats on `/chat/stream` during token gaps. Prompts carry `UNTRUSTED-USER-CONTENT` / `ORG-DATA` delimiters (`core/prompts.py`); every summary is stamped with engine/prompt/sport-pack provenance.
 
 ### Postgres Job Queue + Engine SQLite (CONFIRMED)
 
 - **Server queue:** `server_jobs` table, claimed with `FOR UPDATE SKIP LOCKED` by the bounded drain loop in `server/src/lib/workerLifecycle.ts`; no Redis/BullMQ.
 - **Engine state:** one SQLite file under `DATA_DIR` holds jobs, the event log and scan sessions (`engine/core/db.py`); the engine owns retry/resume for its own work.
-- **Ephemeral state:** rate limits are in-process (`server/src/lib/ratelimit.ts`); share tokens and AI-report records are Postgres tables.
+- **Rate limits and quotas:** request counters and fixed anonymous scan/intent capacities are in-process (`server/src/lib/ratelimit.ts`). Postgres reserves daily analysis capacity in the same transaction as history and queue creation, including the shared anonymous budget. Share tokens, privacy review requests and AI-report records are durable rows.
 - **Env vars:** none for Redis. The only durable dependency is `DATABASE_URL` (server) plus the engine's `DATA_DIR` volume.
 
-### Supabase PostgreSQL (CONFIRMED)
+### Configured PostgreSQL
 
 - **Client:** `server/src/lib/historyStore.ts` — Bun's `SQL` client (max 5, idle 300s)
 - **Env var:** `DATABASE_URL`
@@ -726,7 +740,7 @@ Player data endpoints resolve one linked student via `students.account_auth0_id`
 - **Queue drain** (`server/src/lib/workerLifecycle.ts`): boots with the process, drains immediately on every wake, and stops while asleep. Postgres `server_jobs` is the durable queue, so queued work waits rather than disappearing.
 - **Stuck recovery at boot:** a job interrupted by a spin-down is reclaimed before the first drain; the 10-minute sweep remains the ongoing safety net.
 - **Notifications** (`web-next/lib/notifications.ts`): the SSE stream pauses on hidden/inactive tabs and reconnects (with a snapshot reconcile) on visibility or input, so an abandoned tab does not keep waking the API.
-- **Engine:** the production engine is on a paid starter plan and stays up on its own (persistent disk); the staging engine is Free and loses local SQLite/media on spin-down (`STORAGE_BACKEND=s3` covers objects only). Sessions evict on TTL, stuck jobs are reclaimed/failed at 13 min, retention prunes daily.
+- **Engine:** the production engine is on a paid starter plan and stays up on its own (persistent disk); the staging engine is Free and loses local SQLite/media on spin-down (`STORAGE_BACKEND=s3` covers objects only). Sessions expire on TTL, exhausted job claims reconcile with the engine before failure, and the server defaults to retention preview. Engine artifact cleanup tracks local and S3 objects separately.
 - **Neon:** the 1-second queue claim loop (plus the 15-second cancellation sweep) keeps the Postgres compute active while the server is awake; once the server sleeps, Neon can suspend after its idle window.
 
 ### Graceful Shutdown (CONFIRMED — `server/src/lib/workerLifecycle.ts`)
@@ -865,7 +879,7 @@ None documented. Person detection is centralized in `core/people.py` and pose ex
 | FastAPI 0.162.0 | `engine/requirements.txt:1` |
 | google-genai 2.33.0 | `engine/requirements.txt:4` |
 | Worker concurrency default: 1 | `server/src/lib/workerJobs.ts` (`WORKER_CONCURRENCY`, default 1) |
-| Worker timeout: 12 min | engine analyze call in `server/src/lib/engine.ts` |
+| Worker submission timeout: 30 seconds | engine job creation in `server/src/lib/engine.ts` |
 | Stuck job recovery: 13 min | `server/src/lib/workerJobs.ts` (`STUCK_TIMEOUT_MS`, 10-min sweep) |
 | Session TTL: 2 hours | `engine/core/sessions.py` (`SESSION_TTL=7200`, max 10 sessions) |
 | Durable queue | `server/src/lib/serverJobsStore.ts` (`server_jobs`, `FOR UPDATE SKIP LOCKED`) |

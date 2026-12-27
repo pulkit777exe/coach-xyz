@@ -35,6 +35,8 @@ export function readAnalysisListEntry(row: unknown): AnalysisListEntry | null {
   }
 }
 
-export function readAnalysisListEntries(rows: readonly unknown[] | null | undefined): AnalysisListEntry[] {
+export function readAnalysisListEntries(
+  rows: readonly unknown[] | null | undefined,
+): AnalysisListEntry[] {
   return (rows ?? []).map(readAnalysisListEntry).filter((a): a is AnalysisListEntry => a !== null)
 }

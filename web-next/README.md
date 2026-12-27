@@ -66,7 +66,7 @@ Import primitives from `@/components/9ui/ui/*`; there are no barrel imports.
 The pipeline subscribes to `GET /api/job-events/:jobId` for live analysis state (with a
 strictly bounded status reconciliation only when the stream is unavailable), streams
 scan/chat/report/notification progress over SSE, and proxies video downloads through
-`next.config.ts` `/api/download/:path*` rewrite.
+`app/api/download/[jobId]/route.ts` with a session-aware streaming handler.
 
 `lib/permissions.ts` mirrors the server matrix purely to hide affordances the server
 would reject — the server is the enforcement point. See

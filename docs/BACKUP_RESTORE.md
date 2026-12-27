@@ -4,14 +4,13 @@
 
 | Data | Store | Backup mechanism |
 |---|---|---|
-| `analysis_history`, `findings`, `clips`, `player_events`, `chat_messages`, objectives/plans, seasons/matches, wellness, subscriptions, `audit_logs`, org tables, users | Supabase PostgreSQL (`DATABASE_URL`) | Supabase automated daily backups + point-in-time recovery (project dashboard → Database → Backups) |
-| Engine jobs, server jobs, share tokens, AI-report jobs, rate limits | Postgres (`server_jobs`, `share_tokens`, `ai_report_jobs`) + bounded in-memory limiter | Jobs are durable rows; rate-limit counters are per-instance and intentionally ephemeral |
-| Source uploads, rendered videos | Engine local disk (`LOCAL_STORAGE_DIR`) | Ephemeral (session TTL / retention sweep); re-uploadable from the coach's originals |
+| `analysis_history`, `findings`, `clips`, `player_events`, `chat_messages`, objectives/plans, seasons/matches, wellness, subscriptions, `audit_logs`, org tables, users | Configured PostgreSQL (`DATABASE_URL`) | Provider-plan-dependent backups and point-in-time recovery; confirm availability and retention with the operator |
+| Server jobs, share tokens, AI-report jobs, privacy requests, daily analysis quotas | PostgreSQL (`server_jobs`, `share_tokens`, `ai_report_jobs`, `privacy_requests`, `usage_records`) | Durable rows; short request-rate counters are instance-local |
+| Engine job/session state, source uploads, rendered videos | Engine SQLite and local persistent disk or S3-compatible object storage | Separate storage backup and restore; database backups do not cover engine media |
 
 ## Restore testing (do this quarterly — an untested backup is not a backup)
 
-1. Supabase: restore the latest backup to a **new preview branch** (dashboard
-   → Backups → Restore → new branch, or `supabase db branch`).
+1. Restore the latest managed PostgreSQL backup to a **new isolated database or branch** using the configured provider’s backup interface.
 2. Point a local server at the branch (`DATABASE_URL=<branch>`) and run:
    `cd server && bun test` — the DB-gated notification tests exercise live reads.
 3. Spot-check: coach dashboard history, one analysis detail, findings trends.
@@ -30,21 +29,57 @@ recorded result here.
 
 ## Retention
 
-- Analyses + findings + clips + player events + chat prune after `RETENTION_DAYS` (default 365, min
-  30) via the server's daily sweep (`pruneRetention` in `historyStore.ts`/`analyses.ts`,
-  scheduled in `queue.ts`).
-- Engine uploads die with their session (2h TTL / 10-session cap); rendered
-  videos expire with the engine job record (2h TTL).
-- A coach deleting an analysis (`DELETE analyses/:jobId`) removes history +
-  findings + chat immediately and fails the engine job.
+The server defaults to `RETENTION_MODE=preview`. Scheduled cleanup logs
+`retention_result` with the policy, mode and candidate count. `disabled` skips
+the policies and `apply` changes at most `RETENTION_BATCH_SIZE` rows per policy
+per invocation (default 500). Expired share links still fail access checks
+while their records await cleanup. Audit cleanup additionally requires
+`AUDIT_PRUNE_ENABLED=true`.
+
+Before switching to apply:
+
+1. Record the effective retention settings and inspect the preview counts.
+2. Export the database using an authorized, encrypted backup location. Restore
+   to an isolated database and verify application reads and row counts.
+3. Verify the engine's storage backup and confirm its object lifecycle matches
+   the intended policy. Database backups alone cannot restore video files.
+4. Enable apply with a small batch size. Check each policy's result and the
+   cancellation backlog before increasing the batch size.
+5. If unexpected candidates appear, switch to disabled, investigate and restore
+   affected data through the verified recovery procedure.
+
+Analysis history retention protects active jobs and queues engine artifact
+deletion. A cancellation stays pending until the engine confirms the operation.
+The engine has its own `ENGINE_RETENTION_MODE` (default apply to preserve the
+existing disk lifecycle, also accepts preview or disabled). The engine's scan
+session TTL defaults to six hours from session creation. Result retention
+defaults to 30 days. Retired raw objects remain until the last engine job
+reference disappears. Analysis summaries can outlive the media.
+
 
 ## What this does NOT cover (explicit gaps)
 
-- Cross-region copies: Supabase single-region until the workload justifies it.
+- Cross-region copies and backup geography require verification against the configured provider.
 - Rate-limit counters: in-process per instance; a restart resets them. Raise
   `*_RATE_LIMIT` or add a shared `RateLimitBackend` for multi-instance deploys.
 - In-flight job rows: `server_jobs` is durable, but a job lost mid-engine-call is
   re-claimed by `reclaimStuckJobs` (attempts left) or failed by `failStuckJobs`;
   the analysis is reproducible from the source video.
-- Object storage with versioning (§10 buckets) — arrives with the signed-URL
-  upload migration (Phase 4 follow-up).
+- Object storage versioning and hosted recovery — direct S3-compatible uploads are implemented and tested locally; verify provider retention and recovery settings.
+
+### Local retention regression, 2026-12-26
+
+A fresh PostgreSQL 16 container exercised all ten server retention policies
+using synthetic rows. A custom-format dump was restored into a separate
+database in the same disposable container. Restored checks returned one
+protected active analysis and two pending cancellation rows. Managed-provider
+backups and S3 object restoration need a separate hosted rehearsal.
+
+
+### Schema version 3 restore, 2026-12-27
+
+A fresh PostgreSQL 16 synthetic fixture database was exported in custom
+format and restored to a second database. The restored metadata reported
+schema version 3, nine analysis history rows, and one synthetic privacy
+request. The backup and restore commands used only the local test container.
+This does not establish managed-provider backup recovery or object restoration.

@@ -9,11 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { getJobStatus } from './scan'
 import { createShareToken } from './aiReports'
-import {
-  COLD_START_MAX_FAILURES,
-  startJobPolling,
-  type JobPollingController,
-} from './jobPolling'
+import { COLD_START_MAX_FAILURES, startJobPolling, type JobPollingController } from './jobPolling'
 import { useAuthorizedMediaUrl } from './useAuthorizedMediaUrl'
 import type { CoachAIError } from '@/lib/data/errors'
 import type { JobStatus } from '@/types'

@@ -1,6 +1,6 @@
 import type { SQL } from 'bun'
 
-import { withHistoryStore } from './historyStore'
+import { withHistoryStore, withHistoryStoreOrThrow, withTransaction } from './historyStore'
 export type UserRecord = {
   id: string
   auth0_id: string
@@ -25,11 +25,11 @@ export type UserRecord = {
 const linkPlayerToStudent = async (db: SQL, sub: string, email: string): Promise<boolean> => {
   const matches = await db<{ id: string }[]>`
     select id from students
-    where email = ${email}
+    where lower(trim(email)) = lower(trim(${email}))
       and (account_auth0_id is null or account_auth0_id = ${sub})
-    limit 1;
+    limit 2 for update;
   `
-  if (!matches?.[0]) return false
+  if (matches.length !== 1 || !matches[0]) return false
 
   await db`
     update students set account_auth0_id = ${sub}, updated_at = now()
@@ -46,17 +46,26 @@ export const upsertUser = async (user: {
   sub: string
   email?: string
   name?: string
-  nickname?: string
-  picture?: string
+  nickname?: string | null
+  picture?: string | null
   email_verified?: boolean
 }): Promise<UserRecord | null> => {
-  return withHistoryStore(async (db) => {
+  return withTransaction(async (db) => {
+    // Serialize provider and verified-email linking across simultaneous callbacks.
+    await db`select pg_advisory_xact_lock(hashtext(${'user:' + user.sub}));`
+    if (user.email)
+      await db`select pg_advisory_xact_lock(hashtext(${'email:' + user.email.trim().toLowerCase()}));`
     // Check if a user with this auth0_id already exists
     const existingById = await db<UserRecord[]>`
-      select * from coach_users where auth0_id = ${user.sub} limit 1;
+      select * from coach_users where auth0_id = ${user.sub} or ${user.sub} = any(linked_auth0_ids)
+      order by (auth0_id = ${user.sub}) desc limit 1;
     `
     if (existingById?.[0]) {
       // Existing user — update profile fields
+      const existing = existingById[0]
+      // A linked provider may refresh its own session without overwriting the
+      // primary account's email or verification state.
+      if (existing.auth0_id !== user.sub) return existing
       const rows = await db<UserRecord[]>`
         update coach_users set
           email = ${user.email || existingById[0].email},
@@ -72,19 +81,20 @@ export const upsertUser = async (user: {
     }
 
     // No existing user with this auth0_id — check if email matches an existing account
-    if (user.email) {
+    if (user.email && user.email_verified === true) {
       const existingByEmail = await db<UserRecord[]>`
-        select * from coach_users where email = ${user.email} limit 1;
+        select * from coach_users
+        where lower(trim(email)) = lower(trim(${user.email})) and email_verified = true
+        limit 2;
       `
-      if (existingByEmail?.[0]) {
+      if (existingByEmail.length === 1 && existingByEmail[0]) {
         // Found existing account by email — link the new provider
         // only when this login was email-verified. Unverified emails
         // can't takeover an existing account. Never downgrade a
         // verified flag to unverified.
-        const mergedLinked = user.email_verified
-          ? [...(existingByEmail[0].linked_auth0_ids || []), user.sub]
-          : existingByEmail[0].linked_auth0_ids
-        const uniqueLinked = [...new Set(mergedLinked)]
+        const uniqueLinked = [
+          ...new Set([...(existingByEmail[0].linked_auth0_ids || []), user.sub]),
+        ]
         const rows = await db<UserRecord[]>`
           update coach_users set
             linked_auth0_ids = ${uniqueLinked},
@@ -124,9 +134,10 @@ export const upsertUser = async (user: {
 }
 
 export const getUserByAuth0Id = async (auth0Id: string): Promise<UserRecord | null> => {
-  return withHistoryStore(async (db) => {
+  return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<UserRecord[]>`
-      select * from coach_users where auth0_id = ${auth0Id} limit 1;
+      select * from coach_users where auth0_id = ${auth0Id} or ${auth0Id} = any(linked_auth0_ids)
+      order by (auth0_id = ${auth0Id}) desc limit 1;
     `
     return rows?.[0] ?? null
   })

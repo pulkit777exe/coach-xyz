@@ -26,6 +26,8 @@ class Lock:
     signature: np.ndarray | None = None
     box: tuple[float, float, float, float] | None = None
     at: float = 0.0
+    first_seen: float | None = None
+    last_seen: float | None = None
 
     @classmethod
     def from_player(cls, player: dict | None) -> "Lock":
@@ -37,6 +39,8 @@ class Lock:
             signature=np.array(sig, dtype=np.float32) if sig else None,
             box=(b["x_min"], b["y_min"], b["x_max"], b["y_max"]) if b else None,
             at=float(player.get("frame_timestamp", 0.0)),
+            first_seen=player.get("first_seen"),
+            last_seen=player.get("last_seen"),
         )
 
 
@@ -303,7 +307,17 @@ def _find(
             return size * p.conf
         return 0.65 * look + 0.35 * place + 0.05 * p.conf
 
-    best = max(found, key=score)
+    ranked = sorted(found, key=score, reverse=True)
+    best = ranked[0]
+    if (
+        lock.box is not None
+        and hint is None
+        and len(ranked) > 1
+        and score(best) - score(ranked[1]) < 0.06
+    ):
+        # Do not select between equally plausible athletes before an anchor or
+        # after tracking was lost. A missing interval is safer than switching.
+        return None
     if lock.signature is not None:
         sim = people.similarity(people.signature(frame, best.box), lock.signature)
         if sim < reacquire_threshold and (
@@ -386,6 +400,20 @@ def track_athlete(
             size = (w, h)
             t = i / fps
             last_t = t
+            # Candidate discovery gives an observed interval. Do not transfer
+            # identity into unrelated footage preceding or following that interval.
+            if (
+                lock.first_seen is not None and t < max(0.0, lock.first_seen - 0.75)
+            ) or (lock.last_seen is not None and t > lock.last_seen + 0.75):
+                times.append(t)
+                lms.append(nan_lm)
+                boxes.append(np.full(4, np.nan))
+                confs.append(0.0)
+                n += 1
+                if n % 10 == 0:
+                    cancelled()
+                    progress(min(1.0, i / total))
+                continue
             if n % MOTION_EVERY == 0:
                 try:
                     small_w = 160

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { getSession } from '@/lib/session'
-import { getMyOrgsCached, syncUser } from '@/lib/serverData'
+import { getMyOrgsCached, getUserProfile } from '@/lib/serverData'
 import { redirect } from 'next/navigation'
 import UserAvatar from '@/components/UserAvatar'
 import PageHeader from '@/components/org/PageHeader'
@@ -38,24 +38,8 @@ export default async function AccountPage() {
 
   const provider = parseProvider(session.user.sub)
 
-  // The profile sync and the memberships read are INDEPENDENT — both need only the
-  // session, already resolved above — so they run together rather than as two sequential
-  // round trips.
-  //
-  // Each keeps its own handler rather than sharing one `try`, because the two failures are
-  // NOT equivalent: a failed sync shows an error on the page, while a failed orgs read
-  // hides the Organizations card. Folding them into one `Promise.allSettled` would make
-  // that distinction a per-promise branch instead of what it is — two separate concerns
-  // that degrade independently.
   const [synced, memberships] = await Promise.allSettled([
-    syncUser({
-      sub: session.user.sub,
-      email: session.user.email,
-      name: session.user.name,
-      nickname: session.user.nickname,
-      picture: session.user.picture,
-      email_verified: session.user.email_verified,
-    }),
+    getUserProfile(session.user.sub),
     getMyOrgsCached(),
   ])
 

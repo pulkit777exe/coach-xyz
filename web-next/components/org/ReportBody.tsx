@@ -28,7 +28,7 @@ export default function ReportBody({
     return false
   }
 
-  const order = TYPE_ORDER[report.report_type] ?? TYPE_ORDER.progress
+  const order = TYPE_ORDER[report.report_type] ?? TYPE_ORDER.progress ?? []
 
   if (!c) {
     return <p className="text-muted-foreground text-body">This report has no content.</p>

@@ -27,6 +27,7 @@ import StatusPill, { type StatusTone } from '@/components/org/StatusPill'
 import EmptyState from '@/components/org/EmptyState'
 import DefRow from '@/components/org/DefRow'
 import MemberRow from '@/components/org/MemberRow'
+import WorkspaceNameForm from '@/components/org/WorkspaceNameForm'
 
 export const metadata: Metadata = {
   title: 'Organization | CoachXYZ',
@@ -173,6 +174,9 @@ export default async function OrgPage() {
               </div>
             </div>
           </div>
+          {role === 'owner' ? (
+            <WorkspaceNameForm key={auth0Id} auth0Id={auth0Id} initialName={displayName} />
+          ) : null}
           <div className="mt-5 border-t border-border pt-1">
             <DefRow label="Organization ID" value={auth0Id} mono />
             <DefRow

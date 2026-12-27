@@ -213,3 +213,229 @@ def load(name: str | None) -> Pack:
         aggregation=str(raw.get("aggregation") or "disabled_until_validated"),
         fallback=dict(raw.get("fallback") or {}),
     )
+
+
+# Role profiles specify observable movement, with provisional metrics and no
+# invented scoring ranges. Existing primary-action packs retain their defaults.
+ROLE_PROFILES = {
+    "football": {
+        "attacker": (
+            "Attacker",
+            "ankle_speed",
+            ["shot", "run", "receive", "pass"],
+            "legs",
+        ),
+        "midfielder": (
+            "Midfielder",
+            "ankle_speed",
+            ["pass", "receive", "support_run"],
+            "legs",
+        ),
+        "defender": (
+            "Defender",
+            "ankle_speed",
+            ["closeout", "recovery_run", "marking", "challenge"],
+            "legs",
+        ),
+        "goalkeeper": (
+            "Goalkeeper",
+            "wrist_speed",
+            ["collection", "save_attempt", "distribution"],
+            "arms",
+        ),
+        "off_ball": (
+            "Off-ball player",
+            "ankle_speed",
+            ["support_run", "change_direction", "positioning"],
+            "legs",
+        ),
+    },
+    "basketball": {
+        "ball_handler": (
+            "Ball handler",
+            "wrist_speed",
+            ["dribble", "pass", "receive"],
+            "arms",
+        ),
+        "shooter": ("Shooter", "wrist_rise", ["shot", "layup", "release"], "arms"),
+        "defender": (
+            "Defender",
+            "ankle_speed",
+            ["closeout", "slide", "recovery"],
+            "legs",
+        ),
+        "off_ball": (
+            "Off-ball player",
+            "ankle_speed",
+            ["cut", "screen", "spacing"],
+            "legs",
+        ),
+        "rebounder": (
+            "Rebounder",
+            "wrist_rise",
+            ["box_out", "rebound_attempt", "jump"],
+            "arms",
+        ),
+    },
+    "cricket": {
+        "batter": (
+            "Batter",
+            "wrist_speed",
+            ["drive", "pull", "sweep", "cut", "defensive"],
+            "arms",
+        ),
+        "fast_bowler": (
+            "Fast bowler",
+            "wrist_speed",
+            ["run_up", "delivery", "follow_through"],
+            "arms",
+        ),
+        "spin_bowler": (
+            "Spin bowler",
+            "wrist_speed",
+            ["approach", "delivery", "follow_through"],
+            "arms",
+        ),
+        "fielder": ("Fielder", "wrist_speed", ["pickup", "throw", "fielding"], "arms"),
+        "catcher": ("Catcher", "wrist_speed", ["prepare", "catch_attempt"], "arms"),
+        "wicketkeeper": (
+            "Wicketkeeper",
+            "wrist_speed",
+            ["collection", "footwork", "stumping_attempt"],
+            "arms",
+        ),
+    },
+    "tennis": {
+        "server": ("Server", "wrist_rise", ["serve", "recovery"], "arms"),
+        "receiver": (
+            "Receiver",
+            "ankle_speed",
+            ["split_step", "return", "recovery"],
+            "legs",
+        ),
+        "baseline": (
+            "Baseline player",
+            "wrist_speed",
+            ["groundstroke", "recovery"],
+            "arms",
+        ),
+        "net_player": ("Net player", "wrist_speed", ["volley", "approach"], "arms"),
+    },
+    "baseball": {
+        "batter": ("Batter", "wrist_speed", ["swing", "warmup"], "arms"),
+        "pitcher": (
+            "Pitcher",
+            "wrist_speed",
+            ["delivery", "throw", "follow_through"],
+            "arms",
+        ),
+        "fielder": (
+            "Fielder",
+            "wrist_speed",
+            ["pickup", "throw", "catch_attempt"],
+            "arms",
+        ),
+        "catcher": (
+            "Catcher",
+            "wrist_speed",
+            ["receiving", "throw", "blocking"],
+            "arms",
+        ),
+    },
+    "hockey": {
+        "attacker": (
+            "Attacker",
+            "wrist_speed",
+            ["shot", "pass", "stick_control"],
+            "arms",
+        ),
+        "defender": (
+            "Defender",
+            "ankle_speed",
+            ["recovery", "marking", "challenge"],
+            "legs",
+        ),
+        "goalkeeper": (
+            "Goalkeeper",
+            "wrist_speed",
+            ["save_attempt", "positioning", "clearance"],
+            "arms",
+        ),
+    },
+}
+
+
+@lru_cache(maxsize=64)
+def load_for_role(name: str | None, role: str | None) -> Pack:
+    if not role:
+        return load(name)
+    from dataclasses import replace
+
+    pack = load(name)
+    profile = ROLE_PROFILES.get(pack.name, {}).get(role)
+    if profile is None:
+        raise ValueError("Unsupported analysis role for this sport")
+    label, signal, event_types, limbs = profile
+    components = [
+        ("trunk_lean", "Image-plane trunk lean", "trunk_lean_deg"),
+        ("knee_flexion", "Image-plane knee angle", "knee_angle"),
+    ]
+    if limbs == "arms":
+        components.extend(
+            [
+                ("arm_extension", "Image-plane elbow angle", "elbow_angle"),
+                ("shoulder_position", "Image-plane shoulder angle", "shoulder_angle"),
+            ]
+        )
+    criteria = [
+        Criterion(
+            key=key,
+            label=title,
+            metric=metric,
+            ideal=None,
+            acceptable=None,
+            weight=0,
+            look_for=f"Observe {title.lower()} during visible {label.lower()} actions.",
+            implementation_note="Descriptive image-plane measurement; role-specific target range has not been validated.",
+            evidence_type="conditional",
+            validation_status="proposed",
+        )
+        for key, title, metric in components
+    ]
+    key_metrics = [
+        MetricDef("stance_width", "Stance width", "stance_width", "torso lengths"),
+        MetricDef("trunk_lean", "Trunk lean", "trunk_lean", "deg"),
+        MetricDef(
+            "limb_speed",
+            "Image-plane wrist movement"
+            if limbs == "arms"
+            else "Image-plane ankle movement",
+            "wrist_speed_peak" if limbs == "arms" else "ankle_speed_peak",
+            "torso lengths/s",
+        ),
+    ]
+    checksum = hashlib.sha256(
+        json.dumps([pack.checksum, role, profile, components]).encode()
+    ).hexdigest()
+    return replace(
+        pack,
+        signal=signal,
+        min_gap_s=1.2,
+        floor=0.45 if signal == "wrist_rise" else 2.5,
+        event_types=[*event_types, "other"],
+        positive=[],
+        negative=[],
+        neutral=["unknown"],
+        criteria=criteria,
+        key_metrics=key_metrics,
+        roles={"primary": label, "opponent": "Nearby player"},
+        action_id=f"{pack.name}_{role}",
+        checksum=checksum,
+        coaching_note=f"Review the selected athlete as {label}. Confirm only visible role-specific actions. "
+        "Do not infer ball possession, successful outcomes, or unseen technical details.",
+        scope_note="Role-specific observations and descriptive measurements. Technique score ranges are not validated.",
+        paper_criteria=[],
+        phases=[],
+        objects=[],
+        fallback={},
+    )

@@ -60,45 +60,52 @@ export type ImportRow = {
  * single-student POST route.  Returns either the cleaned input object
  * or a string error reason.
  */
+export const isCalendarDate = (value: unknown): value is string => {
+  if (!isDate(value) || value.startsWith('0000')) return false
+  const date = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
 export function validateStudentRow(
-  row: ImportRow,
+  value: unknown,
 ): { ok: true; cleaned: Record<string, unknown> } | { ok: false; reason: string } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, reason: 'Row must be an object' }
+  }
+  const row = value as Record<string, unknown>
   const name = typeof row.full_name === 'string' ? row.full_name.trim() : ''
   if (!name) return { ok: false, reason: 'full_name is required' }
+  if (name.includes('\0')) return { ok: false, reason: 'full_name contains an invalid character' }
 
   const cleaned: Record<string, unknown> = { full_name: name }
-
-  if (row.email !== undefined && row.email !== '') {
-    cleaned.email = row.email
-  }
-  if (row.phone !== undefined && row.phone !== '') {
-    cleaned.phone = row.phone
-  }
-  if (row.sport !== undefined && row.sport !== '') {
-    cleaned.sport = row.sport
-  }
-  if (row.position !== undefined && row.position !== '') {
-    cleaned.position = row.position
-  }
-  if (row.gender !== undefined && row.gender !== '') {
-    cleaned.gender = row.gender
-  }
-  if (row.guardian_name !== undefined && row.guardian_name !== '') {
-    cleaned.guardian_name = row.guardian_name
-  }
-  if (row.guardian_phone !== undefined && row.guardian_phone !== '') {
-    cleaned.guardian_phone = row.guardian_phone
-  }
-  if (row.notes !== undefined && row.notes !== '') {
-    cleaned.notes = row.notes
+  for (const key of [
+    'email',
+    'phone',
+    'sport',
+    'position',
+    'gender',
+    'guardian_name',
+    'guardian_phone',
+    'notes',
+  ]) {
+    const field = row[key]
+    if (field === undefined || field === '') continue
+    if (typeof field !== 'string') return { ok: false, reason: `${key} must be text` }
+    if (field.includes('\0')) return { ok: false, reason: `${key} contains an invalid character` }
+    if (field.trim()) cleaned[key] = field.trim()
   }
 
   // jersey_number — must be numeric if provided
   if (row.jersey_number !== undefined && row.jersey_number !== '') {
     const num =
       typeof row.jersey_number === 'number' ? row.jersey_number : Number(row.jersey_number)
-    if (!Number.isFinite(num)) {
-      return { ok: false, reason: 'jersey_number must be a number' }
+    if (
+      (typeof row.jersey_number !== 'string' && typeof row.jersey_number !== 'number') ||
+      !Number.isInteger(num) ||
+      num < 0 ||
+      num > 2147483647
+    ) {
+      return { ok: false, reason: 'jersey_number must be a number (non-negative whole integer)' }
     }
     cleaned.jersey_number = num
   }
@@ -116,7 +123,7 @@ export function validateStudentRow(
 
   // date_of_birth — YYYY-MM-DD if provided
   if (row.date_of_birth !== undefined && row.date_of_birth !== '') {
-    if (!isDate(row.date_of_birth)) {
+    if (!isCalendarDate(row.date_of_birth)) {
       return { ok: false, reason: 'date_of_birth must be YYYY-MM-DD' }
     }
     cleaned.date_of_birth = row.date_of_birth
@@ -124,7 +131,7 @@ export function validateStudentRow(
 
   // joined_on — YYYY-MM-DD if provided
   if (row.joined_on !== undefined && row.joined_on !== '') {
-    if (!isDate(row.joined_on)) {
+    if (!isCalendarDate(row.joined_on)) {
       return { ok: false, reason: 'joined_on must be YYYY-MM-DD' }
     }
     cleaned.joined_on = row.joined_on
@@ -186,7 +193,9 @@ export function computeMetricTrends(series: TrendInputPoint[]): MetricTrend[] {
     const values = points.map((p) => p.metric_value)
     const latest = values[values.length - 1] ?? null
     const avg = values.length > 0 ? round2(values.reduce((s, v) => s + v, 0) / values.length) : null
-    const change = values.length >= 2 ? round2(values[values.length - 1] - values[0]) : null
+    const first = values[0]
+    const change =
+      first !== undefined && latest !== null && values.length >= 2 ? round2(latest - first) : null
 
     trends.push({ metric_key, points, latest, avg, change })
   }

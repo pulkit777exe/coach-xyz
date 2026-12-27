@@ -280,8 +280,16 @@ describe('abort + job_id single source (postJob)', () => {
     })
 
     await postJob('http://localhost:3000/api/analyze-video', {}, { transport: t })
-    await postJob('http://localhost:3000/api/analyze-video', {}, { transport: t, idempotencyKey: 'retry-1' })
-    await postJob('http://localhost:3000/api/analyze-video', {}, { transport: t, idempotencyKey: 'retry-1' })
+    await postJob(
+      'http://localhost:3000/api/analyze-video',
+      {},
+      { transport: t, idempotencyKey: 'retry-1' },
+    )
+    await postJob(
+      'http://localhost:3000/api/analyze-video',
+      {},
+      { transport: t, idempotencyKey: 'retry-1' },
+    )
 
     expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
     expect(keys.slice(1)).toEqual(['retry-1', 'retry-1'])

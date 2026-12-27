@@ -103,6 +103,30 @@ export async function checkScanLimit(ip: string): Promise<RateLimitResult> {
   return checkLimit({ key: `rl:scan:${ip}`, limit, windowSec: 60 })
 }
 
+// Fixed global buckets are separate from per-client LRU entries so IP churn
+// cannot evict the shared anonymous capacity limit.
+const anonymousWindows = new Map<'scan' | 'intent', { count: number; resetAt: number }>()
+export async function checkAnonymousScanCapacity(
+  kind: 'scan' | 'intent',
+): Promise<RateLimitResult> {
+  const limit =
+    kind === 'scan'
+      ? envInt('ANON_GLOBAL_SCAN_RATE_LIMIT', 20, 1, 100000)
+      : envInt('ANON_GLOBAL_INTENT_RATE_LIMIT', 60, 1, 100000)
+  const now = Date.now()
+  let window = anonymousWindows.get(kind)
+  if (!window || now >= window.resetAt) {
+    window = { count: 0, resetAt: now + 60_000 }
+    anonymousWindows.set(kind, window)
+  }
+  window.count++
+  return {
+    allowed: window.count <= limit,
+    remaining: Math.max(0, limit - window.count),
+    reset: window.resetAt,
+  }
+}
+
 /** Per-IP cap on cheap scan intent creation. Separate from scan limit so
  *  presigned uploads are not double-counted, but intent spam is bounded. */
 export async function checkScanIntentLimit(ip: string): Promise<RateLimitResult> {

@@ -159,6 +159,8 @@ const EXEMPT: Record<string, string> = {
   // exists for RSC PAGES; a route handler is not one.
   'app/api/service/[[...path]]/route.ts':
     'the service proxy itself: it is the layer the wrappers call through',
+  'app/api/download/[jobId]/route.ts':
+    'media route handler verifies the session and forwards the upstream stream',
 }
 
 const isExempt = (path: string): boolean => path in EXEMPT
@@ -206,7 +208,7 @@ describe('the RSC data-access rule holds across app/', () => {
       expect(reason.length).toBeGreaterThan(20)
       expect(files.some((f) => f.path === path)).toBe(true)
     }
-    expect(Object.keys(EXEMPT).length).toBe(2)
+    expect(Object.keys(EXEMPT).length).toBe(3)
   })
 
   test('the watch list covers every module serverData wraps — derived, not remembered', () => {
@@ -224,7 +226,7 @@ describe('the RSC data-access rule holds across app/', () => {
       join(import.meta.dirname, '..', '..', 'lib', 'serverData.ts'),
       'utf8',
     )
-    const NOT_FETCHERS = new Set(['orgContext', 'orgCookie', 'session'])
+    const NOT_FETCHERS = new Set(['orgContext', 'orgCookie', 'session', 'errors'])
     const wrapped = [...source.matchAll(/from\s*['"]\.\/([A-Za-z0-9_]+)['"]/g)]
       .map((m) => m[1])
       .filter((name) => !NOT_FETCHERS.has(name))

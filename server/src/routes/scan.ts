@@ -10,6 +10,7 @@ import {
 import { badRequest, buildError, isCoachAIError } from '../lib/errors'
 import { readRequestMeta } from '../lib/requestMeta'
 import {
+  checkAnonymousScanCapacity as defaultCheckAnonymousScanCapacity,
   checkScanIntentLimit as defaultCheckScanIntentLimit,
   checkScanLimit as defaultCheckScanLimit,
   checkScanProgressLimit as defaultCheckScanProgressLimit,
@@ -26,7 +27,7 @@ import { listMembershipsForUser as defaultListMembershipsForUser } from '../lib/
 import { serviceGuardEnabled } from '../lib/serviceGuard'
 import { MULTIPART_OVERHEAD_BYTES, anonScanUploadMaxBytes, scanUploadMaxBytes } from '../lib/limits'
 import { capStream } from '../lib/uploadStream'
-import { probeMultipartFile } from '../lib/multipartProbe'
+import { prepareMultipartVideo, probeMultipartFile } from '../lib/multipartProbe'
 import { envInt } from '../lib/env'
 import type { ScanResult } from '../types'
 import { verifyJobAccess as defaultVerifyJobAccess } from '../lib/jobAccess'
@@ -63,6 +64,7 @@ export type ScanRouteDeps = {
   requestUploadIntent?: typeof defaultRequestUploadIntent
   scanFromKey?: typeof defaultScanFromKey
   requestIdFrom?: typeof defaultRequestIdFrom
+  checkAnonymousScanCapacity?: typeof defaultCheckAnonymousScanCapacity
   checkScanIntentLimit?: typeof defaultCheckScanIntentLimit
   checkScanLimit?: typeof defaultCheckScanLimit
   checkScanProgressLimit?: typeof defaultCheckScanProgressLimit
@@ -82,6 +84,8 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
   const requestUploadIntent = deps.requestUploadIntent ?? defaultRequestUploadIntent
   const scanFromKey = deps.scanFromKey ?? defaultScanFromKey
   const requestIdFrom = deps.requestIdFrom ?? defaultRequestIdFrom
+  const checkAnonymousScanCapacity =
+    deps.checkAnonymousScanCapacity ?? defaultCheckAnonymousScanCapacity
   const checkScanIntentLimit = deps.checkScanIntentLimit ?? defaultCheckScanIntentLimit
   const checkScanLimit = deps.checkScanLimit ?? defaultCheckScanLimit
   const checkScanProgressLimit = deps.checkScanProgressLimit ?? defaultCheckScanProgressLimit
@@ -101,6 +105,23 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
   const uploadCapFor = (request: Request): number => {
     const caller = verifyAttributionToken(request.headers.get('x-attribution'))
     return caller || !serviceGuardEnabled() ? scanUploadMaxBytes() : anonScanUploadMaxBytes()
+  }
+
+  const scanRateFor = async (request: Request, kind: 'scan' | 'intent') => {
+    const result = await (kind === 'scan' ? checkScanLimit : checkScanIntentLimit)(
+      capabilityLimitKey(request),
+    )
+    if (
+      !result.allowed ||
+      verifyAttributionToken(request.headers.get('x-attribution')) ||
+      !serviceGuardEnabled()
+    ) {
+      return result
+    }
+    const capacity = await checkAnonymousScanCapacity(kind)
+    return capacity.allowed
+      ? { ...result, remaining: Math.min(result.remaining, capacity.remaining) }
+      : capacity
   }
 
   /** Best-effort org attribution for uploads (primary membership, else the sub). */
@@ -150,7 +171,7 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
           // Key by verified sub when the caller sent a signed attribution
           // token — unlike X-Forwarded-For, the sub cannot be spoofed.
           const gate = await gateRateLimit(request, set, {
-            check: () => checkScanLimit(capabilityLimitKey(request)),
+            check: () => scanRateFor(request, 'scan'),
             deniedMessage: 'Too many scan requests. Wait a minute before trying again.',
           })
           if (!gate.proceed) {
@@ -192,12 +213,17 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
             // Count real bytes: a chunked upload (no Content-Length) still
             // cannot exceed the caller's cap.
             const capped = capStream(source, maxBytes + MULTIPART_OVERHEAD_BYTES)
-            const probed = probeMultipartFile(capped.stream, contentType)
             try {
+              const validated = await prepareMultipartVideo(capped.stream, contentType)
+              if (!validated) return badRequest(set, 'A valid multipart video file is required.')
+              const probed = probeMultipartFile(validated, contentType)
               const result = await scanUploadStream(
                 probed.stream,
                 contentType,
                 requestIdFrom(request),
+                undefined,
+                maxBytes,
+                request.signal,
               )
               const fileMeta = await probed.metadata.catch(() => ({
                 fileName: null,
@@ -212,19 +238,28 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
                 intentKey && intentKey.length <= 512
                   ? await getVideoByStorageKey(intentKey).catch(() => null)
                   : null
-              await persistScanResult(
-                request,
-                result,
-                {
-                  name: registered?.file_name || fileMeta.fileName || 'upload',
-                  type: registered?.mime_type || fileMeta.mimeType || 'video/mp4',
-                  size:
-                    typeof registered?.size_bytes === 'number'
-                      ? registered.size_bytes
-                      : fileMeta.sizeBytes,
-                },
-                registered?.storage_key,
-              )
+              const caller = verifyAttributionToken(request.headers.get('x-attribution'))
+              const matched =
+                registered &&
+                registered.uploaded_by === caller &&
+                (registered.session_token === result.session_token ||
+                  registered.file_name === fileMeta.fileName)
+                  ? registered
+                  : null
+              await registerVideo({
+                orgAuth0Id: await resolveUploadOrg(request),
+                storageKey: result.video_key,
+                sessionToken: result.session_token,
+                fileName: fileMeta.fileName || matched?.file_name || 'upload',
+                mimeType: fileMeta.mimeType || matched?.mime_type || 'video/mp4',
+                sizeBytes: fileMeta.sizeBytes,
+                uploadedBy: caller,
+              }).catch(() => null)
+              await persistScanResult(request, result, {
+                name: fileMeta.fileName || matched?.file_name || 'upload',
+                type: fileMeta.mimeType || matched?.mime_type || 'video/mp4',
+                size: fileMeta.sizeBytes || matched?.size_bytes || 0,
+              })
 
               set.status = 200
               return result
@@ -258,7 +293,7 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
         // /api/scan-from-key (and /api/scan-video for multipart). Avoid
         // double-counting presigned scans, but still bound intent spam.
         const gate = await gateRateLimit(request, set, {
-          check: () => checkScanIntentLimit(capabilityLimitKey(request)),
+          check: () => scanRateFor(request, 'intent'),
           deniedMessage: 'Too many upload requests. Wait a minute before trying again.',
         })
         if (!gate.proceed) {
@@ -281,7 +316,7 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
         if (typeof mimeType !== 'string' || !mimeType.startsWith('video/')) {
           return badRequest(set, 'Please upload a video file.')
         }
-        if (typeof sizeBytes !== 'number' || !Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+        if (typeof sizeBytes !== 'number' || !Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) {
           return badRequest(set, 'size_bytes must be a positive number.')
         }
         const intentMaxBytes = uploadCapFor(request)
@@ -303,6 +338,7 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
               filename,
               mime_type: mimeType,
               size_bytes: sizeBytes,
+              max_upload_bytes: intentMaxBytes,
               session_token: sessionToken,
               angle,
             },
@@ -331,7 +367,7 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
       // shape (raw/…) so result keys and arbitrary paths are rejected.
       .post('/api/scan-from-key', async ({ request, set, body: rawBody }) => {
         const gate = await gateRateLimit(request, set, {
-          check: () => checkScanLimit(capabilityLimitKey(request)),
+          check: () => scanRateFor(request, 'scan'),
           deniedMessage: 'Too many scan requests. Wait a minute before trying again.',
         })
         if (!gate.proceed) {
@@ -356,16 +392,35 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
         const sessionToken = typeof body.session_token === 'string' ? body.session_token : null
         const angle = typeof body.angle === 'string' ? body.angle : null
 
-        try {
-          const result = await scanFromKey(
-            { storage_key: storageKey, session_token: sessionToken, angle },
-            requestIdFrom(request),
+        if (!acquireUploadSlot()) {
+          set.status = 503
+          return buildError(
+            'QUEUE_UNAVAILABLE',
+            'Server is busy processing uploads. Try again shortly.',
+            true,
           )
+        }
+        try {
           const registered = await getVideoByStorageKey(storageKey).catch(() => null)
+          const caller = verifyAttributionToken(request.headers.get('x-attribution'))
+          if (registered?.uploaded_by && registered.uploaded_by !== caller) {
+            set.status = 403
+            return buildError('FORBIDDEN', 'Upload is owned by another account.', false)
+          }
+          const result = await scanFromKey(
+            {
+              storage_key: storageKey,
+              session_token: sessionToken,
+              angle,
+              max_upload_bytes: uploadCapFor(request),
+            },
+            requestIdFrom(request),
+            request.signal,
+          )
           await persistScanResult(request, result, {
             name: registered?.file_name || 'direct-upload',
             type: registered?.mime_type || 'video/mp4',
-            size: typeof registered?.size_bytes === 'number' ? registered.size_bytes : 0,
+            size: result.file_size_bytes ?? registered?.size_bytes ?? 0,
           })
           set.status = 200
           return result
@@ -374,6 +429,8 @@ export const scanRoute = (deps: ScanRouteDeps = {}) => {
             logType: 'scan_from_key_error',
             unknownMessage: 'Video scan failed. Please try again.',
           })
+        } finally {
+          releaseUploadSlot()
         }
       })
       .get('/api/scan-progress/:sessionToken', async ({ params, request, set }) => {

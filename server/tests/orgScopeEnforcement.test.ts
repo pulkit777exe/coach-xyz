@@ -9,7 +9,7 @@ describe('org scope enforcement (source contracts)', () => {
     const src = read('src/lib/orgInsights.ts')
     expect(src).not.toContain('_scope')
     expect(src).toContain('export type OrgReadScope')
-    expect(src).toContain("scope.teamIds.filter")
+    expect(src).toContain('scope.teamIds.filter')
     // empty scope returns safe defaults
     expect(src).toContain('if (scoped && (scopeParam?.length ?? 0) === 0) return EMPTY_OVERVIEW')
     expect(src).toContain('if (scoped && (scopeParam?.length ?? 0) === 0) return EMPTY_SEARCH')
@@ -22,7 +22,7 @@ describe('org scope enforcement (source contracts)', () => {
   test('orgAnalysisQueries enforces scope', () => {
     const src = read('src/lib/orgAnalysisQueries.ts')
     expect(src).not.toContain('_scope')
-    expect(src).toContain("type OrgReadScope")
+    expect(src).toContain('type OrgReadScope')
     expect(src).toContain('if (scoped && (scopeParam?.length ?? 0) === 0) return []')
     // both queries filtered
     expect(src.match(/and \(\n\s+not \$\{scoped\}/g)?.length ?? 0).toBeGreaterThanOrEqual(2)
@@ -36,7 +36,9 @@ describe('org scope enforcement (source contracts)', () => {
     expect(src).toContain('scope?: OrgReadScope')
     expect(src).toContain('and (not ${scoped} or team_id = any(${scopeParam}::uuid[]))')
     // listMatches
-    expect(src).toContain('const scoped = opts.scopeTeamIds !== undefined && opts.scopeTeamIds !== null')
+    expect(src).toContain(
+      'const scoped = opts.scopeTeamIds !== undefined && opts.scopeTeamIds !== null',
+    )
     expect(src).toContain('if (scoped && scopeIds.length === 0) return []')
   })
 
@@ -44,10 +46,14 @@ describe('org scope enforcement (source contracts)', () => {
     const src = read('src/lib/orgObjectives.ts')
     // listObjectives must not ignore scopeTeamIds
     expect(src).toContain('export const listObjectives = async (')
-    expect(src).toContain("const scoped = opts.scopeTeamIds !== undefined && opts.scopeTeamIds !== null")
+    expect(src).toContain(
+      'const scoped = opts.scopeTeamIds !== undefined && opts.scopeTeamIds !== null',
+    )
     // should have scope filter in objectives query
     expect(src).toContain('or team_id = any(${scopeParam}::uuid[])')
-    expect(src).toContain("select id from students where auth0_id = ${auth0Id} and team_id = any(${scopeParam}::uuid[])")
+    expect(src).toContain(
+      'select id from students where auth0_id = ${auth0Id} and team_id = any(${scopeParam}::uuid[])',
+    )
     // short-circuit
     expect(src).toMatch(/listObjectives[\s\S]*?if \(scoped && scopeIds.length === 0\) return \[\]/)
   })
@@ -68,7 +74,9 @@ describe('org scope enforcement (source contracts)', () => {
       'src/lib/orgObjectives.ts',
     ]) {
       const src = read(p)
-      expect(src).toContain("import { withHistoryStoreOrThrow } from './historyStore'")
+      expect(src).toMatch(
+        /import\s*\{[^}]*\bwithHistoryStoreOrThrow\b[^}]*\}\s*from '\.\/historyStore'/,
+      )
       expect(src).not.toContain('orgStore')
       expect(src).not.toContain('withHistoryStoreOrNull')
     }

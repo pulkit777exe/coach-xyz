@@ -57,19 +57,25 @@ describe('WorkspaceSidebar collapse', () => {
     document.body.appendChild(container)
     const root = createRoot(container)
     try {
-      await act(async () => root.render(
-        <WorkspaceSidebar label="Academy" footer={<span>Account</span>}>
-          <DashboardNav role="owner" />
-        </WorkspaceSidebar>,
-      ))
-      const collapse = container.querySelector<HTMLButtonElement>('button[aria-label="Collapse sidebar"]')
+      await act(async () =>
+        root.render(
+          <WorkspaceSidebar label="Academy" footer={<span>Account</span>}>
+            <DashboardNav role="owner" />
+          </WorkspaceSidebar>,
+        ),
+      )
+      const collapse = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Collapse sidebar"]',
+      )
       expect(collapse).not.toBeNull()
       await act(async () => collapse?.click())
       expect(container.querySelector('aside')?.dataset.collapsed).toBe('true')
       expect(localStorage.getItem('coachxyz-sidebar-collapsed')).toBe('true')
       const link = container.querySelector('a[href="/dashboard/new-analysis"]')
       expect(link?.getAttribute('aria-label')).toBe('New analysis')
-      await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Expand sidebar"]')?.click())
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>('button[aria-label="Expand sidebar"]')?.click(),
+      )
       expect(container.querySelector('aside')?.dataset.collapsed).toBe('false')
       expect(localStorage.getItem('coachxyz-sidebar-collapsed')).toBe('false')
     } finally {

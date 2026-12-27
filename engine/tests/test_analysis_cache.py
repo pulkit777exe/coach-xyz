@@ -36,6 +36,8 @@ def test_cache_prunes_expired_files_and_enforces_the_size_budget(monkeypatch):
     older = cached("older.json", now - 20)
     latest = cached("latest.json", now - 2)
 
+    assert analysis_cache.prune(preview=True) == 2
+    assert expired.is_file() and older.is_file() and latest.is_file()
     assert analysis_cache.prune() == 2
     assert latest.is_file()
     assert not older.exists()

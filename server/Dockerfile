@@ -1,9 +1,9 @@
-FROM oven/bun:1
+FROM docker.io/oven/bun:1
 
 WORKDIR /app
 
 COPY --chown=bun:bun package.json bun.lock* ./
-RUN if [ -f bun.lock ]; then bun install --frozen-lockfile; else bun install; fi
+RUN bun install --production --frozen-lockfile
 
 COPY --chown=bun:bun tsconfig.json ./
 COPY --chown=bun:bun src ./src

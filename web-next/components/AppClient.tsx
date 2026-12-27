@@ -102,6 +102,7 @@ export default function AppClient({
     uploadProgress,
     handleFileSelected,
     handlePlayerSelected,
+    handlePlayersSelected,
     handleAddAngle,
     handleAngleChange,
     handleRetry,
@@ -143,6 +144,7 @@ export default function AppClient({
           onAngleChange={handleAngleChange}
           onAddAngle={handleAddAngle}
           onSelect={handlePlayerSelected}
+          onSelectMany={auth0Id ? handlePlayersSelected : undefined}
         />
       )
 

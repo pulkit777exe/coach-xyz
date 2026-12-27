@@ -59,6 +59,7 @@ export default function OrgPill({
   if (!orgs.length) return null
 
   const current = orgs.find((o) => o.org_auth0_id === currentAuth0Id) ?? orgs[0]
+  if (!current) return null
   const label = current.display_name ?? 'Organization'
   const multi = orgs.length > 1
 

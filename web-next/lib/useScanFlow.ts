@@ -5,6 +5,7 @@ import { scanVideoWithProgress, streamScanProgress } from '@/lib/scan'
 import type { CoachAIError } from '@/types'
 import { clientError, engineError, toCoachAIError } from '@/lib/errors'
 import type { ScanResult, UploadProgress } from '@/types'
+import type { AnalysisSelection } from './analysisRoles'
 import { ANON_MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES } from '@/lib/uploadLimits'
 
 // ── Shared scan flow ─────────────────────────────────────────────────────────
@@ -20,6 +21,7 @@ export type ScanPhase = 'idle' | 'uploading' | 'scanning' | 'selecting' | 'analy
 
 export interface ScanFlowOptions {
   auth0Id: string | null
+  requireSelection?: boolean
   /** Kick off analysis for a scanned perspective + player. Rejections are
    * reported back to this module (error state) AND rethrown so callers can
    * react (their own error/toast handling). */
@@ -37,7 +39,8 @@ export interface ScanFlow {
   handleFileSelected: (file: File) => void
   handleAddAngle: (file: File, angle: string) => void
   handleAngleChange: (angle: string) => void
-  handlePlayerSelected: (playerIndex: number) => void
+  handlePlayerSelected: (playerIndex: number, selection?: AnalysisSelection) => void
+  handlePlayersSelected: (playerIndices: number[], selection?: AnalysisSelection) => void
   reset: () => void
   revive: () => void
 }
@@ -51,7 +54,11 @@ const tooLargeError = (maxBytes: number): CoachAIError =>
     `File size must be less than ${Math.round(maxBytes / (1024 * 1024))}MB.`,
   )
 
-export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
+export function useScanFlow({
+  auth0Id,
+  onAnalyze,
+  requireSelection = false,
+}: ScanFlowOptions): ScanFlow {
   const [phase, setPhase] = useState<ScanPhase>('idle')
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null)
   const [scanResult, setScanResult] = useState<ScanResult | null>(null)
@@ -236,7 +243,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         setActiveAngle(result.angle ?? 'primary')
         setUploadProgress(null)
 
-        if (result.player_count === 1) {
+        if (result.player_count === 1 && !requireSelection) {
           const playerIdx = result.players[0]?.player_index ?? 1
           await beginAnalyze(result, playerIdx)
         } else {
@@ -246,7 +253,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         fail(e)
       }
     },
-    [auth0Id, runScan, beginAnalyze, fail],
+    [auth0Id, runScan, beginAnalyze, fail, requireSelection],
   )
 
   const handleAddAngle = useCallback(
@@ -285,18 +292,33 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
     setSelectedPlayerIndex(null)
   }, [])
 
-  const handlePlayerSelected = useCallback(
-    async (playerIndex: number) => {
-      const active = angleScans.find((s) => (s.angle ?? 'primary') === activeAngle) ?? scanResult
+  const handlePlayersSelected = useCallback(
+    async (playerIndices: number[], selection?: AnalysisSelection) => {
+      const active =
+        angleScans.find((scan) => (scan.angle ?? 'primary') === activeAngle) ?? scanResult
       if (!active) return
+      const valid = new Set(active.players.map((player) => player.player_index))
+      const indices = [...new Set(playerIndices)].filter((index) => valid.has(index))
+      if (!indices[0]) return
       try {
-        await beginAnalyze(active, playerIndex)
+        const selectedScan = {
+          ...active,
+          ...selection,
+          selected_player_indices: indices,
+          analysis_group_id: crypto.randomUUID(),
+        }
+        setScanResult(selectedScan)
+        await beginAnalyze(selectedScan, indices[0])
       } catch {
-        // Error state already recorded by beginAnalyze; callers that passed
-        // onAnalyze observe the rejection through their own handling.
+        // beginAnalyze records the error and preserves the selections for replay.
       }
     },
     [angleScans, activeAngle, scanResult, beginAnalyze],
+  )
+
+  const handlePlayerSelected = useCallback(
+    (index: number, selection?: AnalysisSelection) => handlePlayersSelected([index], selection),
+    [handlePlayersSelected],
   )
 
   const reset = useCallback(() => {
@@ -333,6 +355,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
     handleAddAngle,
     handleAngleChange,
     handlePlayerSelected,
+    handlePlayersSelected,
     reset,
     revive,
   }

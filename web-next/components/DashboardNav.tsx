@@ -45,7 +45,13 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: null,
     items: [
-      { href: '/dashboard/new-analysis', label: 'New analysis', icon: Sparkles, exact: true, roles: ANALYZE_NAV_ROLES },
+      {
+        href: '/dashboard/new-analysis',
+        label: 'New analysis',
+        icon: Sparkles,
+        exact: true,
+        roles: ANALYZE_NAV_ROLES,
+      },
       { href: '/dashboard', label: 'Home', icon: House, exact: true },
     ],
   },
@@ -125,7 +131,9 @@ export default function DashboardNav({ role = null }: { role?: NavRole | null })
     <nav aria-label="Workspace pages" className="workspace-sidebar-nav">
       {groups.map((group) => (
         <div key={group.label ?? 'home'} className="workspace-sidebar-group">
-          {group.label && <p className="workspace-sidebar-section-label font-mono">{group.label}</p>}
+          {group.label && (
+            <p className="workspace-sidebar-section-label font-mono">{group.label}</p>
+          )}
           <div className="flex flex-col">
             {group.items.map(({ href, label, icon: Icon, exact, badge }) => {
               const isActive = exact
@@ -148,7 +156,11 @@ export default function DashboardNav({ role = null }: { role?: NavRole | null })
                   <Icon
                     className={cn(
                       'size-[18px] shrink-0',
-                      isPrimary ? 'text-current' : isActive ? 'text-foreground' : 'text-muted-foreground',
+                      isPrimary
+                        ? 'text-current'
+                        : isActive
+                          ? 'text-foreground'
+                          : 'text-muted-foreground',
                     )}
                   />
                   <span className="workspace-sidebar-label min-w-0 flex-1 truncate">{label}</span>

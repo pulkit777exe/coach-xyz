@@ -13,7 +13,7 @@ import { auditOrg, authorizeOrg } from '../lib/orgRoute'
 import { checkAiReportLimit } from '../lib/ratelimit'
 import { REPORT_TYPES } from '../lib/orgEnums'
 import type { ReportType } from '../lib/orgEnums'
-import { isDate, defaultReportTitle } from '../lib/orgValidate'
+import { isCalendarDate, defaultReportTitle } from '../lib/orgValidate'
 import { buildReportContent, getAiReportJob } from '../lib/aiReportData'
 import type { AiReportJob } from '../lib/aiReportData'
 import { getReport } from '../lib/orgReports'
@@ -50,10 +50,10 @@ export function validateAiReportBody(
   ) {
     return { ok: false, error: badRequest('student_id must be a non-empty string') }
   }
-  if (b.period_start !== undefined && b.period_start !== null && !isDate(b.period_start)) {
+  if (b.period_start !== undefined && b.period_start !== null && !isCalendarDate(b.period_start)) {
     return { ok: false, error: badRequest('period_start must be YYYY-MM-DD') }
   }
-  if (b.period_end !== undefined && b.period_end !== null && !isDate(b.period_end)) {
+  if (b.period_end !== undefined && b.period_end !== null && !isCalendarDate(b.period_end)) {
     return { ok: false, error: badRequest('period_end must be YYYY-MM-DD') }
   }
   if (
@@ -72,8 +72,8 @@ export function validateAiReportBody(
           ? (b.student_id as string).trim()
           : null,
       report_type: reportType as ReportType,
-      period_start: isDate(b.period_start) ? (b.period_start as string) : null,
-      period_end: isDate(b.period_end) ? (b.period_end as string) : null,
+      period_start: isCalendarDate(b.period_start) ? (b.period_start as string) : null,
+      period_end: isCalendarDate(b.period_end) ? (b.period_end as string) : null,
       title:
         typeof b.title === 'string' && (b.title as string).trim()
           ? (b.title as string).trim()

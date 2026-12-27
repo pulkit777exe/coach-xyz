@@ -3,7 +3,7 @@
 // or Supabase. Importing the lifecycle module is side-effect free when the
 // Upstash env is unset (queues stay null, workers start only via bootWorkers).
 
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import {
   STUCK_SWEEP_INITIAL_DELAY_MS,
   STUCK_SWEEP_INTERVAL_MS,
@@ -11,10 +11,7 @@ import {
   RETENTION_SWEEP_INTERVAL_MS,
   bootWorkerRuntime,
   classifyProcessorError,
-  createIdempotentBoot,
   extractUnrecoverableCode,
-  getAnalysisWorkerConcurrency,
-  getReportWorkerConcurrency,
   handleAnalysisFailure,
   handleReportFailure,
   isTerminalJobState,
@@ -87,6 +84,33 @@ describe('runAnalysisProcessor retry mapping', () => {
     await expect(
       runAnalysisProcessor(analysisData(), async () => 'processing', deps),
     ).rejects.toThrow('Engine result is not available yet.')
+  })
+
+  test('accepted analysis polls through progress and a temporary disconnect without resubmitting', async () => {
+    const pending = {
+      status: 'found' as const,
+      data: { state: 'analyzing', complete: false, progress: 25 },
+    }
+    const terminal = {
+      status: 'found' as const,
+      data: { state: 'completed', complete: true, progress: 100 },
+    }
+    const getEngineJobStatus = mock()
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce({ status: 'transient_error' })
+      .mockResolvedValueOnce(terminal)
+    const analyzeVideo = mock(async () => {})
+    const persistAnalysisStatus = mock(async () => {})
+    await runAnalysisProcessor(analysisData(), async () => 'processing', {
+      analyzeVideo,
+      getEngineJobStatus,
+      persistAnalysisStatus,
+      getJob: async () => null,
+      wait: async () => {},
+    })
+    expect(analyzeVideo).toHaveBeenCalledTimes(1)
+    expect(getEngineJobStatus).toHaveBeenCalledTimes(3)
+    expect(persistAnalysisStatus).toHaveBeenCalledTimes(1)
   })
 
   test('non-retryable engine failure throws UnrecoverableError CODE: message', async () => {

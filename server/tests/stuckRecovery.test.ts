@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { DurableJob } from '../src/lib/serverJobsStore'
 import { reconcileExhaustedClaim, type ExhaustedClaimDeps } from '../src/lib/stuckRecovery'
-import type { AnalysisPayload } from '../src/lib/workerLifecycle'
 
 const makeJob = (overrides: Partial<DurableJob> = {}): DurableJob => ({
   kind: 'analysis',
@@ -12,7 +11,7 @@ const makeJob = (overrides: Partial<DurableJob> = {}): DurableJob => ({
     session_token: 'tok-1',
     player_index: 1,
     video_key: null,
-  } as AnalysisPayload,
+  },
   priority: 0,
   status: 'processing',
   attempts: 3,
@@ -58,15 +57,22 @@ describe('reconcileExhaustedClaim', () => {
           progress: 100,
           complete: true,
           video_ready: true,
-          summary: { form_score: 88 },
+          summary: {
+            sport: 'football',
+            form_score: 88,
+            overall_rating: null,
+            top_tips: [],
+            summary: 'Fixture',
+            strengths: [],
+            shot_events: [],
+          },
           error: null,
           error_code: null,
           retryable: false,
           created_at: null,
         },
       }),
-      getJob: async () =>
-        ({ server_job_id: 'srv-1', model: 'gemini-3.8-flash' }) as never,
+      getJob: async () => ({ server_job_id: 'srv-1', model: 'gemini-3.8-flash' }) as never,
     })
 
     const outcome = await reconcileExhaustedClaim(makeJob(), d)

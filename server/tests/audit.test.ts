@@ -25,7 +25,7 @@ describe('AUDIT_ACTIONS', () => {
       'utf8',
     )
     const filter = /const ACTION_GROUPS = \[([\s\S]*?)\] as const/.exec(source)?.[1] ?? ''
-    expect([...filter.matchAll(/'([^']+)'/g)].map((entry) => entry[1])).toEqual(AUDIT_ACTIONS)
+    expect([...filter.matchAll(/'([^']+)'/g)].map((entry) => entry[1])).toEqual([...AUDIT_ACTIONS])
   })
 })
 

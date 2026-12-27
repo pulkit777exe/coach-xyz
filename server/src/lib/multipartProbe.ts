@@ -56,6 +56,107 @@ function concat(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out
 }
 
+const MAX_PREFIX_BYTES = 256 * 1024
+const HEADER_SEPARATOR = new TextEncoder().encode('\r\n\r\n')
+
+type VideoHeader =
+  | { status: 'incomplete' | 'invalid' }
+  | { status: 'valid'; fileName: string; mimeType: string; bodyStart: number }
+
+/** Find the named video part through bounded leading form metadata. */
+function videoHeader(prefix: Uint8Array, boundary: string): VideoHeader {
+  const encoder = new TextEncoder()
+  const first = encoder.encode(`--${boundary}\r\n`)
+  const following = encoder.encode(`\r\n--${boundary}`)
+  if (prefix.length < first.length) return { status: 'incomplete' }
+  if (findBytes(prefix, first) !== 0) return { status: 'invalid' }
+  let start = first.length
+  while (start < prefix.length) {
+    const end = findBytes(prefix, HEADER_SEPARATOR, start)
+    if (end < 0) return { status: 'incomplete' }
+    const headers = textDecoder.decode(prefix.subarray(start, end))
+    const bodyStart = end + HEADER_SEPARATOR.length
+    const name = /(?:^|;)\s*name\s*=\s*(?:"([^"]+)"|([^;\r\n]+))/im.exec(headers)
+    if ((name?.[1] ?? name?.[2]?.trim()) === 'video') {
+      const fileName = parseDispositionFilename(headers)
+      const mimeType = parsePartContentType(headers)?.toLowerCase()
+      const unknownVideoType =
+        mimeType === 'application/octet-stream' &&
+        /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(fileName ?? '')
+      if (!fileName || !mimeType || !(mimeType.startsWith('video/') || unknownVideoType)) {
+        return { status: 'invalid' }
+      }
+      return { status: 'valid', fileName, mimeType, bodyStart }
+    }
+    const boundaryAt = findBytes(prefix, following, bodyStart)
+    if (boundaryAt < 0) return { status: 'incomplete' }
+    const next = boundaryAt + following.length
+    if (prefix.length < next + 2) return { status: 'incomplete' }
+    if (prefix[next] !== 13 || prefix[next + 1] !== 10) return { status: 'invalid' }
+    start = next + 2
+  }
+  return { status: 'incomplete' }
+}
+
+/** Validate the multipart headers before opening an engine request. Replay
+ * the original chunks byte-for-byte; the upload remains a streaming body. */
+export async function prepareMultipartVideo(
+  source: ReadableStream<Uint8Array>,
+  contentType: string,
+): Promise<ReadableStream<Uint8Array> | null> {
+  const boundary = parseBoundary(contentType)
+  const reader = source.getReader()
+  const buffered: Uint8Array[] = []
+  let prefix: Uint8Array = new Uint8Array(0)
+  let accepted = false
+  try {
+    if (!boundary || boundary.length > 70) return null
+    while (prefix.length < MAX_PREFIX_BYTES) {
+      const { value, done } = await reader.read()
+      if (done) return null
+      buffered.push(value)
+      prefix = concat(prefix, value.subarray(0, MAX_PREFIX_BYTES - prefix.length))
+      const header = videoHeader(prefix, boundary)
+      if (header.status === 'invalid') return null
+      if (header.status === 'valid') {
+        accepted = true
+        return new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            const chunk = buffered.shift()
+            if (chunk) {
+              controller.enqueue(chunk)
+              return
+            }
+            try {
+              const next = await reader.read()
+              if (next.done) {
+                reader.releaseLock()
+                controller.close()
+              } else controller.enqueue(next.value)
+            } catch (error) {
+              reader.releaseLock()
+              controller.error(error)
+            }
+          },
+          async cancel(reason) {
+            try {
+              await reader.cancel(reason)
+            } finally {
+              reader.releaseLock()
+            }
+          },
+        })
+      }
+    }
+    return null
+  } finally {
+    if (!accepted) {
+      void reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
+  }
+}
+
 export function probeMultipartFile(
   source: ReadableStream<Uint8Array>,
   contentType: string,
@@ -82,44 +183,27 @@ export function probeMultipartFile(
   let sizeBytes = 0
   let tail: Uint8Array = new Uint8Array(0)
 
-  const headerSep = new TextEncoder().encode('\r\n\r\n')
-
   const processChunk = (chunk: Uint8Array): void => {
     if (state === 'done' || !boundaryNeedle) return
 
     if (state === 'headers') {
-      headerBuf = concat(headerBuf, chunk)
-      // Prevent unbounded header buffering.
-      if (headerBuf.length > 256 * 1024) {
-        state = 'done'
-        settle({ fileName, mimeType, sizeBytes })
-        return
-      }
-      const sepIdx = findBytes(headerBuf, headerSep)
-      if (sepIdx < 0) return
-      const headerText = textDecoder.decode(headerBuf.slice(0, sepIdx))
-      // Find the part that has a filename.
-      const parts = headerText.split(/\r\n--/)
-      let found = false
-      for (const part of parts) {
-        const fn = parseDispositionFilename(part)
-        if (fn) {
-          fileName = fn
-          mimeType = parsePartContentType(part)
-          found = true
-          break
+      const combined = concat(headerBuf, chunk)
+      const inspected = combined.subarray(0, MAX_PREFIX_BYTES)
+      const header = videoHeader(inspected, boundary ?? '')
+      if (header.status !== 'valid') {
+        if (header.status === 'invalid' || inspected.length === MAX_PREFIX_BYTES) {
+          state = 'done'
+          settle({ fileName, mimeType, sizeBytes })
+        } else {
+          headerBuf = inspected
         }
-      }
-      const bodyStart = sepIdx + headerSep.length
-      const rest = headerBuf.slice(bodyStart)
-      headerBuf = new Uint8Array(0)
-      if (!found) {
-        // No file part found in the first header block; give up.
-        state = 'done'
-        settle({ fileName: null, mimeType: null, sizeBytes: 0 })
         return
       }
+      fileName = header.fileName
+      mimeType = header.mimeType
+      headerBuf = new Uint8Array(0)
       state = 'body'
+      const rest = combined.subarray(header.bodyStart)
       if (rest.length > 0) processChunk(rest)
       return
     }

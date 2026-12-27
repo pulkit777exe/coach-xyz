@@ -39,7 +39,7 @@ export class UnrecoverableError extends Error {
 // Job priority (higher number = sooner)
 export const JOB_PRIORITY = 0
 
-/** Stuck recovery: jobs active >13min (1 min buffer over the 12 min engine timeout). */
+/** Stuck recovery: reclaim a worker claim after 13 minutes without renewal. */
 export const STUCK_TIMEOUT_MS = 13 * 60 * 1000
 export const STUCK_SWEEP_INTERVAL_MS = 10 * 60 * 1000
 export const STUCK_SWEEP_INITIAL_DELAY_MS = 30_000
@@ -63,6 +63,8 @@ export interface AnalysisPayload {
   player_index: number | null
   video_key: string | null
   angle?: string | null
+  sport?: string | null
+  analysis_role?: string | null
   owner_ids?: string[]
   /** Queue priority (higher = sooner). Signed-in flows outrank anonymous. */
   priority?: number
@@ -120,7 +122,7 @@ export function classifyProcessorError(
 export function extractUnrecoverableCode(failedReason: string | null | undefined): string | null {
   if (!failedReason) return null
   const match = failedReason.match(/^(?:UnrecoverableError:\s*)?([A-Z][A-Z_0-9]+):/)
-  return match ? match[1] : null
+  return match?.[1] ?? null
 }
 
 /** Mark the engine job failed when retries are exhausted OR the error is unrecoverable. */
@@ -141,6 +143,7 @@ export interface AnalysisProcessorDeps {
   getEngineJobStatus: typeof getEngineJobStatus
   getJob: typeof getJob
   persistAnalysisStatus: typeof persistAnalysisStatus
+  wait?: (ms: number) => Promise<void>
 }
 
 /** Analysis job-kind adapter: idempotency → engine call → completion persist. */
@@ -154,11 +157,29 @@ export async function runAnalysisProcessor(
     return { ok: true, skipped: 'already_terminal' }
   }
 
-  const { engine_job_id, source_job_id, session_token, player_index, video_key, angle } = data
+  const {
+    engine_job_id,
+    source_job_id,
+    session_token,
+    player_index,
+    video_key,
+    angle,
+    sport,
+    analysis_role,
+  } = data
 
   try {
     await deps.analyzeVideo(
-      { engine_job_id, source_job_id, session_token, player_index, video_key, angle },
+      {
+        engine_job_id,
+        source_job_id,
+        session_token,
+        player_index,
+        video_key,
+        angle,
+        ...(sport ? { sport } : {}),
+        ...(analysis_role ? { analysis_role } : {}),
+      },
       data.server_job_id,
     )
   } catch (error) {
@@ -169,14 +190,44 @@ export async function runAnalysisProcessor(
     throw mapped.error
   }
 
-  // A successful engine call only completes the queue job once history is saved.
-  const statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
-  if (statusResult.status !== 'found' || !statusResult.data.complete) {
-    throw new Error('Engine result is not available yet.')
+  // The create request returns immediately. The engine owns computation,
+  // while this worker keeps its durable claim alive and monitors completion.
+  const wait =
+    deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  let statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
+  let transientFailures = 0
+  let lastProgress = -1
+  let lastAdvance = Date.now()
+  while (
+    statusResult.status === 'transient_error' ||
+    (statusResult.status === 'found' && !statusResult.data.complete)
+  ) {
+    if (isTerminalJobState(await getState())) return { ok: true, skipped: 'already_terminal' }
+    transientFailures = statusResult.status === 'transient_error' ? transientFailures + 1 : 0
+    if (statusResult.status === 'found' && (statusResult.data.progress ?? 0) !== lastProgress) {
+      lastProgress = statusResult.data.progress ?? 0
+      lastAdvance = Date.now()
+    }
+    if (Date.now() - lastAdvance > envInt('ANALYSIS_IDLE_TIMEOUT_MS', 900_000, 60_000, 7_200_000)) {
+      throw new Error('Engine analysis has stopped advancing.')
+    }
+    if (transientFailures >= 5) throw new Error('Engine status is temporarily unavailable.')
+    await wait(transientFailures ? Math.min(30_000, 2_000 * 2 ** transientFailures) : 3_000)
+    statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
   }
+  if (statusResult.status !== 'found') throw new Error('Engine result is not available yet.')
   const engineStatus = statusResult.data
   if (engineStatus.error || engineStatus.state === 'failed') {
-    throw new UnrecoverableError(engineStatus.error ?? 'Engine analysis failed.')
+    const code = engineStatus.error_code ?? 'ANALYSIS_FAILED'
+    const message = engineStatus.error ?? 'Engine analysis failed.'
+    if (engineStatus.retryable && code !== 'CANCELLED' && code !== 'ANALYSIS_CANCELLED') {
+      throw Object.assign(new Error(message), {
+        code,
+        layer: 'engine',
+        retryable: true,
+      } satisfies Omit<CoachAIError, 'message'>)
+    }
+    throw new UnrecoverableError(`${code}: ${message}`, code)
   }
 
   const serverJob = await deps.getJob(data.server_job_id)

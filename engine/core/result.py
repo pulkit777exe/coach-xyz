@@ -604,12 +604,46 @@ def build(
     session_metrics = metrics.session_metrics(
         track, confirmed_events, pack
     ) + metrics.matchup_metrics(confirmed_events, pack)
+    if params.get("analysis_role"):
+        session_metrics += metrics.observed_role_metrics(track, pack)
     professional = performance.build(
         pack, confirmed_events, session_metrics, consistency, stats
     )
     text = _session_text(
         confirmed_events, stats, pack, judgement, session_metrics, professional
     )
+    if params.get("analysis_role") and not confirmed_events:
+        observed = [
+            metric
+            for metric in session_metrics
+            if metric["key"].startswith("observed_")
+        ]
+        text["text"] = (
+            f"Selected focus: {pack.primary_role}. No role-specific action was confirmed."
+        )
+        if observed:
+            text["text"] += (
+                " Visible pose samples provide descriptive movement measurements."
+            )
+            action = pack.event_types[0].replace("_", " ")
+            text["focus_areas"] = [
+                "Review the selected movement with a coach before drawing a technique conclusion."
+            ]
+            text["priority_drill"] = f"Controlled {action} practice"
+            text["drill_cards"] = [
+                {
+                    "title": text["priority_drill"],
+                    "why": "A general role-based practice suggestion; no technique fault was established by this clip.",
+                    "cue": "Repeat the movement at a comfortable pace and keep the full body visible.",
+                    "reps": "3 controlled repetitions",
+                    "success_criteria": "Coach can see and compare the complete movement in each repetition.",
+                }
+            ]
+        else:
+            text["focus_areas"] = [
+                "Capture the selected player closer, with the full body in frame."
+            ]
+
     try:
         raw_drill_cards = getattr(judgement, "drill_cards", None) or []
         if not isinstance(raw_drill_cards, list):
@@ -672,6 +706,13 @@ def build(
                 affected_criteria=affected[:8],
             ).to_dict()
         )
+    selected = params.get("player") or {}
+    if (
+        selected.get("first_seen") is not None
+        and selected.get("last_seen") is not None
+        and (selected["first_seen"] > 1 or selected["last_seen"] < media.duration - 1)
+    ):
+        issues.append("subject_interval_limited")
     if track.coverage < 0.5:
         issues.append("low_track_coverage")
         failures_list.append(
@@ -692,9 +733,26 @@ def build(
                 mean_confidence=round(mean_conf, 2),
             ).to_dict()
         )
+    heights = track.box[track.valid, 3] - track.box[track.valid, 1]
+    valid_heights = heights[np.isfinite(heights) & (heights > 0)]
+    median_height = float(np.median(valid_heights)) if len(valid_heights) else None
+    if median_height is not None and median_height < measure.MIN_SUBJECT_HEIGHT_PX:
+        issues.append("small_athlete_in_frame")
+        failures_list.append(
+            failures.failure(
+                "F13_INSUFFICIENT_COVERAGE",
+                "measure",
+                "The selected athlete occupies too few original pixels for reliable joint measurements.",
+                median_height_px=round(median_height, 1),
+            ).to_dict()
+        )
     if not events:
         issues.append("no_events")
-    if confirmed_events and not scored:
+    if (
+        confirmed_events
+        and not scored
+        and any(c.ideal is not None for c in pack.criteria)
+    ):
         issues.append("no_measurable_events")
         issues.append("insufficient_measurement_coverage")
         failures_list.append(
@@ -707,6 +765,7 @@ def build(
         )
     if (
         composite.get("coverage") is not None
+        and any(c.ideal is not None for c in pack.criteria)
         and composite["coverage"] < measure.MIN_MEASURED_COVERAGE
     ):
         issues.append("insufficient_measurement_coverage")
@@ -744,6 +803,7 @@ def build(
         "schema_version": SCHEMA_VERSION,
         "job_id": job_id,
         "sport": pack.name,
+        "analysis_role": params.get("analysis_role"),
         "action_id": pack.action_id or None,
         "sport_pack_version": pack.pack_version or str(pack.version),
         "job_status": failures.status_for("completed", degraded, failures_list),
@@ -764,6 +824,9 @@ def build(
         "athlete": {
             "track_coverage": round(track.coverage, 2),
             "mean_confidence": round(mean_conf, 2),
+            "median_height_px": round(median_height, 1)
+            if median_height is not None
+            else None,
             "longest_gap_s": round(track.longest_gap_s, 2),
         },
         "movement_map": movement.build(

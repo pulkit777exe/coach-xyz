@@ -56,7 +56,9 @@ describe('event detection counts and labels', () => {
   it('reads event_detection counts from a JSON string summary_json', () => {
     expect(
       getEventDetectionCounts({
-        summary_json: JSON.stringify({ event_detection: { confirmed: 2, candidate: 1, uncertain: 0 } }),
+        summary_json: JSON.stringify({
+          event_detection: { confirmed: 2, candidate: 1, uncertain: 0 },
+        }),
       }),
     ).toEqual({ confirmed: 2, candidate: 1, uncertain: 0 })
   })

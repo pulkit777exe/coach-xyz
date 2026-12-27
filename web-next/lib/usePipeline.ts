@@ -1,5 +1,7 @@
 'use client'
 
+import type { AnalysisSelection } from './analysisRoles'
+
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { startAnalysis, getJobStatus } from '@/lib/scan'
@@ -17,7 +19,8 @@ import type { PipelineState, ScanResult, JobStatus, UploadProgress } from '@/typ
 
 export interface PipelineActions {
   handleFileSelected: (file: File) => void
-  handlePlayerSelected: (playerIndex: number) => void
+  handlePlayerSelected: (playerIndex: number, selection?: AnalysisSelection) => void
+  handlePlayersSelected: (playerIndices: number[], selection?: AnalysisSelection) => void
   /** Upload another camera perspective into the current session. */
   handleAddAngle: (file: File, angle: string) => void
   /** Switch the selecting view between scanned perspectives. */
@@ -61,7 +64,7 @@ export interface Pipeline extends PipelineActions {
 /** Single poll config for every job-status consumer in this pipeline. */
 export const PIPELINE_POLL = {
   intervalMs: 2000,
-  timeoutMs: 12 * 60 * 1000,
+  timeoutMs: 60 * 60 * 1000,
   maxFailures: COLD_START_MAX_FAILURES,
 } as const
 
@@ -130,7 +133,7 @@ export type PipelineEvent =
   | { type: 'file'; file: File }
   | { type: 'addAngle'; file: File; angle: string }
   | { type: 'angleChange'; angle: string }
-  | { type: 'player'; index: number }
+  | { type: 'player'; index: number; selection?: AnalysisSelection }
   | { type: 'retry' }
   | { type: 'reset' }
   | { type: 'chat' }
@@ -340,27 +343,57 @@ export function usePipeline(
         player_index: playerIndex,
         video_key: scan.video_key,
         angle: scan.angle ?? null,
+        sport: scan.sport,
+        analysis_role: scan.analysis_role,
+        idempotencyKey: scan.analysis_group_id
+          ? `${scan.analysis_group_id}:${playerIndex}`
+          : undefined,
         auth0Id,
       }),
     [auth0Id],
   )
   const startAnalysisImpl = overrides?.startAnalysisImpl ?? defaultStartAnalysis
 
-  /** Kick off analysis for one scanned perspective + player. */
+  const enqueueSelectedAnalyses = useCallback(
+    async (scan: ScanResult, playerIndex: number) => {
+      const indices = scan.selected_player_indices ?? [playerIndex]
+      let firstJob: { job_id: string } | null = null
+      for (const index of indices) {
+        try {
+          const result = await startAnalysisImpl(scan, index)
+          firstJob ??= result
+        } catch (error) {
+          if (firstJob) {
+            const failure = toCoachAIError(error)
+            throw {
+              ...failure,
+              message: `Some analyses were queued and are available in history. ${failure.retryable ? 'Retry to complete the selection. ' : ''}${failure.message}`,
+            }
+          }
+          throw error
+        }
+      }
+      if (!firstJob) throw new Error('No athlete selected.')
+      return firstJob
+    },
+    [startAnalysisImpl],
+  )
+
+  /** Queue each selected athlete against the same stored clip. */
   const startAnalysisForScan = useCallback(
     async (scan: ScanResult, playerIndex: number) => {
-      const { job_id } = await startAnalysisImpl(scan, playerIndex)
+      const { job_id } = await enqueueSelectedAnalyses(scan, playerIndex)
       setJobId(job_id)
       startPolling(job_id)
       navigateToAnalysis(job_id)
     },
-    [startAnalysisImpl, startPolling, navigateToAnalysis],
+    [enqueueSelectedAnalyses, startPolling, navigateToAnalysis],
   )
 
   // ── Shared scan flow ───────────────────────────────────────────────────
   // Scan-phase state (upload → SSE → select → angles) lives in useScanFlow;
   // this hook owns job-phase state (polling, resume, retry, navigation).
-  const flow = useScanFlow({ auth0Id, onAnalyze: startAnalysisForScan })
+  const flow = useScanFlow({ auth0Id, onAnalyze: startAnalysisForScan, requireSelection: true })
 
   // Derived pipeline state: the poll loop owns analyzing/rendering/completed
   // (jobPhase set), otherwise the scan flow phase shows through. Scan errors
@@ -431,7 +464,7 @@ export function usePipeline(
         const gen = ++retryGenerationRef.current
         const scan = flow.scanResult
         const playerIndex = flow.selectedPlayerIndex
-        startAnalysisImpl(scan, playerIndex)
+        enqueueSelectedAnalyses(scan, playerIndex)
           .then(({ job_id }) => {
             // Don't start polling if pipeline was reset or another retry started
             if (!shouldApplyRekickoff(gen, retryGenerationRef.current, pipelineStateRef.current)) {
@@ -469,7 +502,7 @@ export function usePipeline(
     errorStatus,
     stopPolling,
     startPolling,
-    startAnalysisImpl,
+    enqueueSelectedAnalyses,
     navigateToAnalysis,
     notifyErrorOnce,
   ])
@@ -517,7 +550,7 @@ export function usePipeline(
           flow.handleAngleChange(event.angle)
           break
         case 'player':
-          flow.handlePlayerSelected(event.index)
+          flow.handlePlayerSelected(event.index, event.selection)
           break
         case 'retry':
           handleRetry()
@@ -556,6 +589,7 @@ export function usePipeline(
     uploadProgress: flow.uploadProgress,
     handleFileSelected,
     handlePlayerSelected: flow.handlePlayerSelected,
+    handlePlayersSelected: flow.handlePlayersSelected,
     handleAddAngle,
     handleAngleChange: flow.handleAngleChange,
     handleRetry,

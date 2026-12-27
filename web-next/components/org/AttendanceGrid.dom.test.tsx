@@ -238,3 +238,23 @@ describe('AttendanceGrid — only the newest month read may answer', () => {
     expect(noise).toEqual([])
   })
 })
+
+test('attendance import validates scoped student IDs, dates and duplicate rows', async () => {
+  const { parseAttendanceImport } = await import('@/components/org/AttendanceGrid')
+  const header = 'student_id,session_date,status,note'
+  const roster = [ALICE]
+  expect(parseAttendanceImport(`${header}\ns1,2026-12-10,present,Training`, roster)).toEqual({
+    entries: [
+      { student_id: 's1', session_date: '2026-12-10', status: 'present', note: 'Training' },
+    ],
+    error: '',
+  })
+  for (const row of [
+    'foreign,2026-12-10,present,',
+    's1,2026-02-30,present,',
+    's1,2026-12-10,unknown,',
+    's1,2026-12-10,present,\ns1,2026-12-10,absent,',
+  ]) {
+    expect(parseAttendanceImport(`${header}\n${row}`, roster).error).toBeTruthy()
+  }
+})

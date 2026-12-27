@@ -252,6 +252,7 @@ export function subscribeNotifications(
     outerSignal.addEventListener('abort', forwardAbort, { once: true })
     isConnecting = true
     timedOut = false
+    let connectedAt: number | null = null
     connectionTimer = setTimeout(() => {
       timedOut = true
       attempt.abort()
@@ -263,7 +264,14 @@ export function subscribeNotifications(
         credentials: 'include',
       })
 
-      if (!res.ok || !res.body) return
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {})
+        if (res.status >= 500 || res.status === 429)
+          throw new Error('Notification stream unavailable')
+        return
+      }
+      if (!res.body) throw new Error('Notification stream has no body')
+      connectedAt = Date.now()
       if (connectionTimer) clearTimeout(connectionTimer)
       connectionTimer = null
       isStreaming = true
@@ -281,8 +289,9 @@ export function subscribeNotifications(
         idleMs: STREAM_IDLE_MS,
       })) {
         // Skip connected handshake and transport heartbeat.
+        if (!event || typeof event !== 'object') continue
         if ('type' in event && event.type === 'heartbeat') continue
-        if (!('id' in event)) continue
+        if (!('id' in event) || typeof event.id !== 'string') continue
 
         const n = event as AppNotification
         reconnectAttempt = 0
@@ -298,8 +307,12 @@ export function subscribeNotifications(
       isConnecting = false
       isStreaming = false
     }
-    if (!paused && !outerSignal.aborted && (!attempt.signal.aborted || timedOut)) {
-      scheduleReconnect()
+    if (!paused && !outerSignal.aborted) {
+      // A healthy idle stream is normally recycled by the platform's request
+      // duration limit. It should not exhaust the transient outage budget.
+      if (connectedAt !== null && Date.now() - connectedAt >= 30_000) reconnectAttempt = 0
+      if (attempt.signal.aborted && !timedOut) void connect()
+      else scheduleReconnect()
     }
   }
 
@@ -328,10 +341,7 @@ export function subscribeNotifications(
   }
 
   return () => {
-    clearReconnect()
-    clearConnectionTimers()
-    clearActivityTimer()
-    attemptController?.abort()
+    pause()
     window.removeEventListener('online', onOnline)
     document.removeEventListener('visibilitychange', onVisibilityChange)
     for (const event of ACTIVITY_EVENTS) {

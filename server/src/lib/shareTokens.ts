@@ -1,3 +1,4 @@
+import { retainRows } from './retention'
 // ── Share token store ────────────────────────────────────────────────────────
 // Time-limited tokens that let coaches share an analysis with players via a
 // public, unauthenticated GET /api/share/:token route. Tokens live in Postgres
@@ -174,8 +175,6 @@ const pgShareClient: KeyValueLike = {
     const createdMs = Date.parse(record.created_at)
     const expiresMs = Date.parse(record.expires_at)
     await withHistoryStore(async (db) => {
-      // Expired rows are dead weight; prune them on every write.
-      await db`delete from share_tokens where expires_at <= now();`
       await db`
         insert into share_tokens (token, token_hash, auth0_id, server_job_id, created_at, expires_at)
         values (
@@ -271,12 +270,6 @@ export function createShareTokenStore(client: KeyValueLike = pgShareClient): Sha
 }
 
 /** Delete expired share tokens. Returns number pruned (0 when store disabled). */
-export const pruneExpiredShareTokens = async (): Promise<number> =>
-  (await withHistoryStore(async (db) => {
-    const rows = await db<{ token: string }[]>`
-      delete from share_tokens where expires_at <= now() returning token;
-    `
-    return rows?.length ?? 0
-  })) ?? 0
+export const pruneExpiredShareTokens = async (): Promise<number> => retainRows('share_tokens')
 
 export default createShareTokenStore()

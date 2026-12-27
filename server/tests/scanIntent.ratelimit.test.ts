@@ -26,13 +26,14 @@ function buildApp(overrides: Parameters<typeof scanRoute>[0] = {}) {
       }),
       requestUploadIntent: mock(async (body: Record<string, unknown>) => ({
         key: 'raw/test-user/abcd1234/0123456789abcdef0123456789abcdef.mp4',
-        upload: { method: 'PUT', url: 'https://storage.example/upload' },
-        session_token: (body.session_token as string | null) ?? null,
+        upload: { mode: 'presigned' as const, url: 'https://storage.example/upload', fields: {} },
+        angle: 'primary',
+        session_token: (body.session_token as string | null) ?? 'fixture-session',
         expires_at: new Date(Date.now() + 3600_000).toISOString(),
       })),
       requestIdFrom: () => 'req-test',
       verifyAttributionToken: () => null,
-      registerVideo: mock(async () => undefined),
+      registerVideo: mock(async () => null),
       listMembershipsForUser: mock(async () => []),
       ...overrides,
     }),
@@ -66,6 +67,25 @@ describe('POST /api/scan-intent rate limiting', () => {
     const body = (await res.json()) as { key?: string; upload?: { url?: string } }
     expect(body.key).toContain('raw/')
     expect(body.upload?.url).toBe('https://storage.example/upload')
+  })
+
+  test('shared anonymous capacity blocks rotating-IP intents without affecting attributed callers', async () => {
+    const previous = process.env.SERVICE_TOKEN
+    process.env.SERVICE_TOKEN = 'local-scan-rate-fixture'
+    try {
+      const shared = mock(async () => deny())
+      const { app } = buildApp({ checkAnonymousScanCapacity: shared })
+      expect((await app.handle(postIntent(validIntent))).status).toBe(429)
+      const { app: signed } = buildApp({
+        checkAnonymousScanCapacity: shared,
+        verifyAttributionToken: () => 'fixture|owner',
+      })
+      expect((await signed.handle(postIntent(validIntent))).status).toBe(200)
+      expect(shared).toHaveBeenCalledTimes(1)
+    } finally {
+      if (previous === undefined) delete process.env.SERVICE_TOKEN
+      else process.env.SERVICE_TOKEN = previous
+    }
   })
 
   test('denied intent returns 429 and does not consume scan bucket', async () => {

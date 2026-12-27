@@ -133,6 +133,7 @@ export default function DashboardAnalyzeClient({
     uploadProgress,
     handleFileSelected,
     handlePlayerSelected,
+    handlePlayersSelected,
     handleAddAngle,
     handleAngleChange,
     handleRetry,
@@ -145,13 +146,23 @@ export default function DashboardAnalyzeClient({
     auth0Id && students
       ? {
           startAnalysisImpl: (scan, index) =>
-            postJob(orgUrl(auth0Id, '/analyze'), {
-              session_token: scan.session_token,
-              player_index: index,
-              video_key: scan.video_key,
-              angle: scan.angle,
-              student_id: studentId,
-            }),
+            postJob(
+              orgUrl(auth0Id, '/analyze'),
+              {
+                session_token: scan.session_token,
+                player_index: index,
+                video_key: scan.video_key,
+                angle: scan.angle,
+                sport: scan.sport,
+                analysis_role: scan.analysis_role,
+                student_id: studentId,
+              },
+              {
+                idempotencyKey: scan.analysis_group_id
+                  ? `${scan.analysis_group_id}:${index}`
+                  : undefined,
+              },
+            ),
           navigate: (jobId) => router.push(`/dashboard/analysis/${encodeURIComponent(jobId)}`),
         }
       : undefined,
@@ -226,6 +237,7 @@ export default function DashboardAnalyzeClient({
           onAngleChange={handleAngleChange}
           onAddAngle={handleAddAngle}
           onSelect={handlePlayerSelected}
+          onSelectMany={students ? undefined : handlePlayersSelected}
         />
       )
 

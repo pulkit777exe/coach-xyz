@@ -63,7 +63,7 @@ export function buildError(code: string, overrideMessage?: string, retryable = t
 export function wrapEngineError(body: Partial<CoachAIError>): CoachAIError {
   return {
     code: body.code ?? 'ENGINE_ERROR',
-    message: body.message ?? FALLBACK_MESSAGES.ENGINE_UNAVAILABLE,
+    message: body.message ?? FALLBACK_MESSAGES.ENGINE_UNAVAILABLE ?? 'Engine unavailable.',
     layer: 'engine',
     retryable: body.retryable ?? true,
   }

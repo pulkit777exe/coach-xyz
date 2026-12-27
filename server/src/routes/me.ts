@@ -30,10 +30,101 @@ import { checkLimit } from '../lib/ratelimit'
 import { acceptInvite } from '../lib/invites'
 import { auditRoute } from '../lib/audit'
 import { logEvent } from '../lib/log'
-import { envInt } from '../lib/env'
+import {
+  exportPersonalData,
+  listPrivacyRequests,
+  submitPrivacyRequest,
+  PRIVACY_REQUEST_KINDS,
+  type PrivacyRequestKind,
+} from '../lib/privacy'
+import { boundedInt, envInt } from '../lib/env'
 
 export default new Elysia()
   .use(serviceGuard)
+
+  .get('/api/me/privacy/requests', async ({ request, set }) =>
+    withVerified(request, set, async (verified) => {
+      const account = await getUserByAuth0Id(verified)
+      if (!account) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Account unavailable', false)
+      }
+      return { requests: await listPrivacyRequests(account.auth0_id) }
+    }),
+  )
+  .post('/api/me/privacy/requests', async ({ request, body, set }) =>
+    withVerified(request, set, async (verified) => {
+      const account = await getUserByAuth0Id(verified)
+      if (!account) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Account unavailable', false)
+      }
+      const kind = (body as { kind?: unknown } | null)?.kind
+      if (!PRIVACY_REQUEST_KINDS.includes(kind as PrivacyRequestKind))
+        return badRequest(set, 'Unknown privacy request type')
+      const limit = await checkLimit({
+        key: `rl:privacy-request:${account.auth0_id}`,
+        limit: 10,
+        windowSec: 3600,
+      })
+      if (!limit.allowed) {
+        set.status = 429
+        return buildError('RATE_LIMITED', 'Too many privacy requests. Try again later.', true)
+      }
+      const result = await submitPrivacyRequest(account.auth0_id, kind as PrivacyRequestKind)
+      if (!result) {
+        set.status = 409
+        return buildError(
+          'REQUEST_FAILED',
+          'Request could not be recorded. Please try again.',
+          true,
+        )
+      }
+      if (result.created) {
+        auditRoute(
+          request,
+          account.auth0_id,
+          'settings.changed',
+          'privacy_request',
+          result.request.id,
+          { kind },
+        )
+      }
+      set.status = result.created ? 201 : 200
+      return { request: result.request }
+    }),
+  )
+  .get('/api/me/privacy/export', async ({ request, set }) =>
+    withVerified(request, set, async (verified) => {
+      const primary = await resolveAuth0Id(verified)
+      if (!primary) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Account unavailable', false)
+      }
+      const limit = await checkLimit({
+        key: `rl:privacy-export:${primary}`,
+        limit: 3,
+        windowSec: 3600,
+      })
+      if (!limit.allowed) {
+        set.status = 429
+        return buildError('RATE_LIMITED', 'Too many export requests. Try again later.', true)
+      }
+      const data = await exportPersonalData(verified)
+      if (!data) {
+        set.status = 404
+        return buildError('NOT_FOUND', 'Account unavailable', false)
+      }
+      auditRoute(request, primary, 'settings.changed', 'privacy_export', null)
+      return new Response(JSON.stringify(data, null, 2), {
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="coachxyz-personal-records.json"',
+          'Cache-Control': 'private, no-store',
+        },
+      })
+    }),
+  )
 
   // Org context: which orgs does the verified caller belong to (as owner or
   // member)? The web app uses the primary one to scope every /api/org|email and
@@ -53,7 +144,11 @@ export default new Elysia()
   // Own profile: user record + linked student (if any)
   .get('/api/me/profile', async ({ request, set }) => {
     return withVerified(request, set, async (verified) => {
-      const { accountAuth0Id, student, coachAuth0Id } = await resolvePlayerScope(verified)
+      const { accountAuth0Id, student, coachAuth0Id } = await resolvePlayerScope(
+        verified,
+        undefined,
+        request.headers.get('x-player-org'),
+      )
       const user = await getUserByAuth0Id(accountAuth0Id)
 
       set.status = 200
@@ -64,6 +159,8 @@ export default new Elysia()
   // Update own profile (name, nickname, picture)
   .put('/api/me/profile', async ({ body, request, set }) => {
     return withVerified(request, set, async (verified) => {
+      if (!body || typeof body !== 'object' || Array.isArray(body))
+        return badRequest(set, 'Invalid profile request body.')
       const { name, nickname, picture } = body as Record<string, unknown>
       if (
         (name !== undefined && name !== null && typeof name !== 'string') ||
@@ -202,7 +299,7 @@ export default new Elysia()
       { analyses: [], linked: false },
       async ({ student, coachAuth0Id }) => {
         const url = new URL(request.url)
-        const limit = Math.min(Number(url.searchParams.get('limit') || 50), 100)
+        const limit = boundedInt(url.searchParams.get('limit'), 50, 1, 100)
 
         const analyses = await getStudentAnalyses(coachAuth0Id, student.id, limit)
         // Player scope never carries wellness signals (§5) — strip injury_risk.
@@ -334,7 +431,11 @@ export default new Elysia()
       const videoKey = typeof videoKeyRaw === 'string' ? videoKeyRaw : null
       const angle = typeof angleRaw === 'string' ? angleRaw : null
 
-      const scope = await resolvePlayerScope(verified)
+      const scope = await resolvePlayerScope(
+        verified,
+        undefined,
+        request.headers.get('x-player-org'),
+      )
       const decision = decidePlayerAnalysis({
         verifiedAuth0Id: verified,
         playerScope: scope,
@@ -355,6 +456,8 @@ export default new Elysia()
             player_index: playerIndex,
             video_key: videoKey,
             angle,
+            sport: body.sport as string | null,
+            analysis_role: body.analysis_role as string | null,
           },
           roster: {
             coachAuth0Id: decision.coachAuth0Id,

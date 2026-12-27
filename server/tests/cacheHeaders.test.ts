@@ -25,11 +25,9 @@ describe('public GET cache headers', () => {
       new Response(JSON.stringify({ positions: [{ id: 'pg', label: 'PG' }] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
-      })) as typeof fetch
+      })) as unknown as typeof fetch
 
-    const res = await app.handle(
-      new Request('http://localhost/api/sports/basketball/positions'),
-    )
+    const res = await app.handle(new Request('http://localhost/api/sports/basketball/positions'))
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe(
       'public, max-age=3600, stale-while-revalidate=86400',
@@ -43,7 +41,7 @@ describe('public GET cache headers', () => {
   test('degraded sport vocabulary is cached only briefly', async () => {
     globalThis.fetch = (async () => {
       throw new Error('engine down')
-    }) as typeof fetch
+    }) as unknown as typeof fetch
 
     const res = await app.handle(new Request('http://localhost/api/sports/tennis/positions'))
     expect(res.headers.get('cache-control')).toBe('public, max-age=60')

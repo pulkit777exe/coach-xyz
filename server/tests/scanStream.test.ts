@@ -43,6 +43,8 @@ const buildApp = (overrides: Parameters<typeof scanRoute>[0] = {}) => {
         ({
           storage_key: 'raw/sess-1/primary/0123456789abcdef0123456789abcdef.mp4',
           file_name: 'clip.mp4',
+          session_token: 'sess-1',
+          uploaded_by: null,
           mime_type: 'video/mp4',
           size_bytes: 1234,
         }) as never,
@@ -52,11 +54,21 @@ const buildApp = (overrides: Parameters<typeof scanRoute>[0] = {}) => {
   return { app, forwarded, persisted }
 }
 
+const multipartHeader = new TextEncoder().encode(
+  '--x\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n',
+)
+const multipartTail = new TextEncoder().encode('\r\n--x--\r\n')
+const multipart = (bytes: number) => {
+  const body = new Uint8Array(bytes)
+  body.set(multipartHeader)
+  body.set(multipartTail, bytes - multipartTail.length)
+  return body
+}
 const upload = (bytes: number, path = '/api/scan-video'): Request =>
   new Request(`http://localhost${path}`, {
     method: 'POST',
     headers: { 'content-type': 'multipart/form-data; boundary=x' },
-    body: new Uint8Array(bytes),
+    body: multipart(bytes),
   })
 
 afterEach(() => {
@@ -76,7 +88,31 @@ describe('POST /api/scan-video (streamed)', () => {
 
     expect(res.status).toBe(200)
     expect(forwarded).toEqual([64 * 1024])
-    expect(persisted).toEqual([{ fileName: 'clip.mp4', fileSizeBytes: 1234 }])
+    expect(persisted).toEqual([
+      {
+        fileName: 'clip.mp4',
+        fileSizeBytes: 64 * 1024 - multipartHeader.length - multipartTail.length,
+      },
+    ])
+  })
+
+  test('rejects malformed or non-video multipart before forwarding to the engine', async () => {
+    process.env.SERVICE_TOKEN = 'test-token'
+    const { app, forwarded } = buildApp()
+    for (const body of [
+      'bad multipart',
+      '--x\r\nContent-Disposition: form-data; name="video"; filename="note.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--x--\r\n',
+    ]) {
+      const response = await app.handle(
+        new Request('http://localhost/api/scan-video', {
+          method: 'POST',
+          headers: { 'content-type': 'multipart/form-data; boundary=x' },
+          body,
+        }),
+      )
+      expect(response.status).toBe(400)
+    }
+    expect(forwarded).toEqual([])
   })
 
   test('anonymous uploads are capped tightly (declared length)', async () => {
@@ -96,7 +132,7 @@ describe('POST /api/scan-video (streamed)', () => {
     const { app } = buildApp()
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(new Uint8Array(1024 * 1024))
+        controller.enqueue(multipart(1024 * 1024))
         controller.enqueue(new Uint8Array(2 * 1024 * 1024))
         controller.close()
       },
@@ -138,7 +174,7 @@ describe('POST /api/scan-video (streamed)', () => {
 
     const boundary = 'BOUNDARY'
     const file = new Uint8Array([1, 2, 3, 4, 5, 6, 7])
-    const head = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="swing.mp4"\r\nContent-Type: video/mp4\r\n\r\n`
+    const head = `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="swing.mp4"\r\nContent-Type: video/mp4\r\n\r\n`
     const tail = `\r\n--${boundary}--\r\n`
     const enc = new TextEncoder()
     const body = new Uint8Array([...enc.encode(head), ...file, ...enc.encode(tail)])

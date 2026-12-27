@@ -1,3 +1,5 @@
+import { retentionBatchSize, retentionMode } from './retention'
+import { logEvent } from './log'
 import { stopAnalysisJob } from './serverJobsStore'
 import { removeAnalysisDerivedRows } from './analysisAggregate'
 // ── Analysis policy (quotas, tiers, usage, retention) ────────────────────────
@@ -13,6 +15,9 @@ import { withHistoryStore, withTransaction } from './historyStore'
 import { envInt } from './env'
 
 /** Daily per-org analysis cap (§17 precursor). */
+
+const ANONYMOUS_QUOTA_BUCKET = '__coachxyz_anonymous_global__'
+export const anonymousDailyAnalysisLimit = () => envInt('ANON_DAILY_ANALYSIS_LIMIT', 50, 1, 10000)
 
 export const orgDailyAnalysisLimit = (): number => envInt('ORG_DAILY_ANALYSIS_LIMIT', 50, 1, 10000)
 
@@ -52,27 +57,46 @@ export const checkOrgDailyQuota = async (
 
 export class AnalysisAdmissionError extends Error {
   constructor(
-    readonly reason: 'quota' | 'cooldown' | 'source_unavailable',
+    readonly reason: 'quota' | 'anonymous_quota' | 'cooldown' | 'source_unavailable',
     readonly retryAfterSec = 0,
   ) {
     super(reason)
   }
 }
 
+/** Serialize admission and the idempotency lookup within the same quota bucket. */
+export const lockAnalysisAdmission = async (tx: SQL, orgAuth0Id: string | null) => {
+  const bucket = orgAuth0Id ?? ANONYMOUS_QUOTA_BUCKET
+  await tx`select pg_advisory_xact_lock(hashtext('coachxyz_analysis_admission'), hashtext(${bucket}));`
+}
+
 /** Reserve a spot in the same transaction as the analysis and queue rows. */
 export const reserveAnalysisAdmission = async (
   tx: SQL,
-  orgAuth0Id: string,
+  orgAuth0Id: string | null,
   jobId: string,
   sourceJobId: string | null,
 ): Promise<boolean> => {
-  await tx`select pg_advisory_xact_lock(hashtext('coachxyz_analysis_admission'), hashtext(${orgAuth0Id}));`
+  const bucket = orgAuth0Id ?? ANONYMOUS_QUOTA_BUCKET
+  await lockAnalysisAdmission(tx, orgAuth0Id)
   const [existing] = await tx`select 1 from usage_records where analysis_job_id = ${jobId};`
   if (existing) return false
 
   const now = new Date()
-  const quota = await checkOrgDailyQuota(orgAuth0Id, tx, now)
-  if (!quota.allowed) throw new AnalysisAdmissionError('quota', quota.retryAfterSec)
+  const day = now.toISOString().slice(0, 10)
+  if (orgAuth0Id) {
+    const quota = await checkOrgDailyQuota(orgAuth0Id, tx, now)
+    if (!quota.allowed) throw new AnalysisAdmissionError('quota', quota.retryAfterSec)
+  } else {
+    const count = await countTodayOrgAnalyses(bucket, tx, day)
+    if (count !== null && count >= anonymousDailyAnalysisLimit()) {
+      const midnightUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
+      throw new AnalysisAdmissionError(
+        'anonymous_quota',
+        Math.max(1, Math.ceil((midnightUtc - now.getTime()) / 1000)),
+      )
+    }
+  }
 
   if (sourceJobId) {
     const [source] = await tx`
@@ -87,12 +111,11 @@ export const reserveAnalysisAdmission = async (
     }
   }
 
-  const day = now.toISOString().slice(0, 10)
   const kind = sourceJobId ? 'analysis_reanalyze' : 'analysis'
   await tx`
     insert into usage_records
       (org_auth0_id, kind, quantity, period_day, analysis_job_id, source_analysis_job_id)
-    values (${orgAuth0Id}, ${kind}, 1, ${day}::date, ${jobId}, ${sourceJobId});
+    values (${bucket}, ${kind}, 1, ${day}::date, ${jobId}, ${sourceJobId});
   `
   return true
 }
@@ -185,22 +208,35 @@ export const getRecentReanalysisJobId = async (
  */
 
 export const pruneRetention = async (): Promise<number> => {
+  const mode = retentionMode()
+  if (mode === 'disabled') return 0
   const days = retentionDays()
-  return (
-    (await withTransaction(async (tx) => {
-      const stale = await tx<{ server_job_id: string; engine_job_id: string }[]>`
-      select server_job_id, engine_job_id from analysis_history
-      where requested_at < now() - (${days} || ' days')::interval
-      for update skip locked;
+  const count = await withTransaction(async (tx) => {
+    const eligible = tx`requested_at < now() - (${days} * interval '1 day')
+      and complete
+      and not exists (select 1 from server_jobs j where j.kind = 'analysis'
+        and j.key = analysis_history.server_job_id and j.status in ('queued', 'processing'))
+      and not exists (select 1 from analysis_history child
+        where child.reanalyzed_from_job_id = analysis_history.server_job_id and not child.complete)`
+    if (mode === 'preview') {
+      const [row] = await tx<{ count: string }[]>`
+        select count(*) as count from analysis_history where ${eligible};
+      `
+      return Number(row?.count ?? 0)
+    }
+    const stale = await tx<{ server_job_id: string; engine_job_id: string }[]>`
+      select server_job_id, engine_job_id from analysis_history where ${eligible}
+      order by requested_at limit ${retentionBatchSize()} for update skip locked;
     `
-      if (!stale?.length) return 0
-      const ids = stale.map((r) => r.server_job_id)
-      for (const row of stale) {
-        await stopAnalysisJob(tx as unknown as SQL, row.server_job_id, row.engine_job_id, true)
-      }
-      await removeAnalysisDerivedRows(tx as unknown as SQL, ids)
-      await tx`delete from analysis_history where server_job_id = any(${ids});`
-      return ids.length
-    })) ?? 0
-  )
+    if (!stale.length) return 0
+    const ids = stale.map((row) => row.server_job_id)
+    for (const row of stale) {
+      await stopAnalysisJob(tx, row.server_job_id, row.engine_job_id, true)
+    }
+    await removeAnalysisDerivedRows(tx, ids)
+    await tx`delete from analysis_history where server_job_id = any(${ids});`
+    return ids.length
+  })
+  logEvent('info', 'retention_result', { policy: 'analysis_history', mode, count })
+  return mode === 'apply' ? count : 0
 }

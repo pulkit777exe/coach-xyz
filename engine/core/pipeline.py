@@ -221,7 +221,7 @@ def run(job_id: str, params: dict) -> dict:
             rep.check()
 
         sport_known = bool(params.get("sport"))
-        pack = sports.load(params.get("sport"))
+        pack = sports.load_for_role(params.get("sport"), params.get("analysis_role"))
 
         track_key = _digest(
             sha,

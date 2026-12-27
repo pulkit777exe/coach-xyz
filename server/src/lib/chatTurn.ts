@@ -196,10 +196,8 @@ export const keywordFallback = (
   return `${summary.summary || "Here's a summary of the analysis."} ${scoreText} Feel free to ask about specific events, tips, strengths, or drills.`
 }
 
-const normalizeEngineReply = (
-  value: EngineChatResult | string | null,
-): EngineChatResult | null => {
-  if (value == null) return null
+const normalizeEngineReply = (value: EngineChatResult | string | null): EngineChatResult | null => {
+  if (value === null || value === undefined) return null
   if (typeof value === 'string') {
     const reply = value.trim()
     return reply ? { reply } : null

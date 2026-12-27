@@ -48,7 +48,7 @@ export default async function DashboardPage() {
   const quickActions = dashboardQuickActions(role)
   const canReadAccountData = AUTH_USER_ALLOWED_MEMBER_ROLES.includes(role)
   const displayName = session.user.name ?? session.user.email ?? ''
-  const firstName = displayName.split('@')[0].split(' ')[0] || 'there'
+  const firstName = displayName.split('@')[0]?.split(' ')[0] || 'there'
 
   let stats: DashboardStats | null = null
   let analyses: DashboardAnalysis[] | null = null
@@ -147,6 +147,7 @@ export default async function DashboardPage() {
         subscriptionFailed={subscriptionFailed}
         showHistoryLink={showHistoryLink}
         quickActions={quickActions}
+        showWorkspaceSetup={teams?.length === 0 || overview?.student_count === 0}
       />
     )
   }

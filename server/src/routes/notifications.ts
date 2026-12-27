@@ -1,3 +1,4 @@
+import { boundedInt } from '../lib/env'
 import { Elysia } from 'elysia'
 
 import { buildError } from '../lib/errors'
@@ -8,7 +9,72 @@ import {
   markNotificationRead,
   markAllRead,
 } from '../lib/notificationsStore'
+import type { NotificationRow } from '../lib/notificationsStore'
 import { onNotification } from '../lib/notificationsEvents'
+
+export function notificationStream(
+  signal: AbortSignal,
+  subscribe: (send: (notification: NotificationRow) => void) => () => void,
+): ReadableStream<Uint8Array> {
+  let cleanup = () => {}
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        const encoder = new TextEncoder()
+        let closed = false
+        const resources: { heartbeat?: ReturnType<typeof setInterval>; unsubscribe?: () => void } =
+          {}
+        cleanup = () => {
+          if (closed) return
+          closed = true
+          resources.unsubscribe?.()
+          if (resources.heartbeat) clearInterval(resources.heartbeat)
+          signal.removeEventListener('abort', onAbort)
+        }
+        const onAbort = () => {
+          cleanup()
+          try {
+            controller.close()
+          } catch {
+            /* already closed */
+          }
+        }
+        const send = (data: string) => {
+          if (closed) return
+          // Bound pending events for a slow or disconnected client. Notification
+          // records are persisted and recoverable on the next snapshot.
+          if ((controller.desiredSize ?? 0) <= 0) {
+            onAbort()
+            return
+          }
+          try {
+            controller.enqueue(encoder.encode(data))
+          } catch {
+            cleanup()
+          }
+        }
+        if (signal.aborted) {
+          onAbort()
+          return
+        }
+        resources.unsubscribe = subscribe((notification) =>
+          send(`data: ${JSON.stringify(notification)}\n\n`),
+        )
+        if (closed) {
+          resources.unsubscribe()
+          return
+        }
+        resources.heartbeat = setInterval(() => send(': heartbeat\n\n'), 30_000)
+        signal.addEventListener('abort', onAbort, { once: true })
+        send('data: {"connected":true}\n\n')
+      },
+      cancel() {
+        cleanup()
+      },
+    },
+    { highWaterMark: 64 },
+  )
+}
 
 export default new Elysia()
   .use(serviceGuard)
@@ -22,7 +88,7 @@ export default new Elysia()
     }
 
     const url = new URL(request.url)
-    const limit = Math.min(Number(url.searchParams.get('limit') || 20), 100)
+    const limit = boundedInt(url.searchParams.get('limit'), 20, 1, 100)
     const unreadOnly = url.searchParams.get('unreadOnly') === '1'
 
     const [notifications, unread] = await Promise.all([
@@ -42,47 +108,9 @@ export default new Elysia()
       return buildError('FORBIDDEN', 'Missing verified identity', false)
     }
 
-    const stream = new ReadableStream({
-      start(controller) {
-        const encoder = new TextEncoder()
-
-        const send = (data: string) => {
-          try {
-            controller.enqueue(encoder.encode(`data: ${data}\n\n`))
-          } catch {
-            // stream closed
-          }
-        }
-
-        // Initial connected event
-        send(JSON.stringify({ connected: true }))
-
-        // Subscribe to new notifications
-        const unsub = onNotification(verified, (n) => {
-          send(JSON.stringify(n))
-        })
-
-        // Heartbeat every 30s
-        const heartbeat = setInterval(() => {
-          try {
-            controller.enqueue(encoder.encode(': heartbeat\n\n'))
-          } catch {
-            clearInterval(heartbeat)
-          }
-        }, 30_000)
-
-        // Cleanup on disconnect
-        request.signal.addEventListener('abort', () => {
-          unsub()
-          clearInterval(heartbeat)
-          try {
-            controller.close()
-          } catch {
-            /* already closed */
-          }
-        })
-      },
-    })
+    const stream = notificationStream(request.signal, (handler) =>
+      onNotification(verified, handler),
+    )
 
     return new Response(stream, {
       headers: {

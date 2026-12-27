@@ -21,11 +21,11 @@ export default async function LoginPage() {
       <div className="w-full max-w-[360px] py-8 text-body leading-5 text-foreground-strong">
         <div className="flex items-center justify-center gap-2">
           <BrandMark className="size-7 shrink-0" />
-          <span className="text-[22px] leading-6 font-medium tracking-tight">Coach<span className="font-pixel-circle">XYZ</span></span>
+          <span className="text-[22px] leading-6 font-medium tracking-tight">
+            Coach<span className="font-pixel-circle">XYZ</span>
+          </span>
         </div>
-        <h1 className="mt-6 text-center text-lead font-medium tracking-[-0.025em]">
-          Welcome back
-        </h1>
+        <h1 className="mt-6 text-center text-lead font-medium tracking-[-0.025em]">Welcome back</h1>
         <p className="mt-1.5 text-center text-body leading-5 text-muted-foreground">
           Log in to your coaching workspace.
         </p>
@@ -40,7 +40,10 @@ export default async function LoginPage() {
           </Button>
           <p className="mt-4 text-center text-meta text-muted-foreground">
             New to CoachXYZ?{' '}
-            <Link href="/signup" className="font-medium text-foreground underline underline-offset-4">
+            <Link
+              href="/signup"
+              className="font-medium text-foreground underline underline-offset-4"
+            >
               Create an account
             </Link>
           </p>

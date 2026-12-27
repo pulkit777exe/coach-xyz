@@ -111,14 +111,13 @@ export const listTeamMembers = async (teamId: string): Promise<TeamMember[]> => 
 
 /** Team ids a member belongs to (coach-side link). */
 export const listMemberTeamIds = async (memberAuth0Id: string): Promise<string[]> => {
-  const rows =
-    await withHistoryStoreOrThrow(async (db) => {
-      const ids = await db<{ team_id: string }[]>`
+  const rows = await withHistoryStoreOrThrow(async (db) => {
+    const ids = await db<{ team_id: string }[]>`
       select team_id from team_memberships
       where member_auth0_id = ${memberAuth0Id};
     `
-      return ids ?? []
-    })
+    return ids ?? []
+  })
   return rows.map((r) => r.team_id)
 }
 
@@ -127,14 +126,13 @@ export const listMemberTeamIds = async (memberAuth0Id: string): Promise<string[]
  * through `students.account_auth0_id`; the student's `team_id` is their team.
  */
 export const listPlayerTeamIds = async (accountAuth0Id: string): Promise<string[]> => {
-  const rows =
-    await withHistoryStoreOrThrow(async (db) => {
-      const ids = await db<{ team_id: string }[]>`
+  const rows = await withHistoryStoreOrThrow(async (db) => {
+    const ids = await db<{ team_id: string }[]>`
       select team_id from students
       where account_auth0_id = ${accountAuth0Id} and team_id is not null;
     `
-      return ids ?? []
-    })
+    return ids ?? []
+  })
   return rows.map((r) => r.team_id)
 }
 

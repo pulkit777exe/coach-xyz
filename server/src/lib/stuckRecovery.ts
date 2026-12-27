@@ -6,7 +6,7 @@
 // instead of losing it; if the engine is unreachable, leave the row recoverable.
 
 import { DEFAULT_MODEL } from '../types'
-import { getEngineJobStatus, type EngineStatusResult } from './engine'
+import { type EngineStatusResult } from './engine'
 import { persistAnalysisStatus } from './analyses'
 import { getJob } from './jobs'
 import { logEvent } from './log'

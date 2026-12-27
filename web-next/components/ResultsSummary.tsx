@@ -137,9 +137,10 @@ export default function ResultsSummary({
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-title font-semibold tracking-[-0.02em] text-foreground capitalize">
                     {sport} Analysis
+                    {summary.analysis_role ? ` · ${summary.analysis_role.replace(/_/g, ' ')}` : ''}
                   </h1>
                   <span className="rounded-[4px] border border-warning/40 bg-warning/10 px-2 py-0.5 text-meta font-medium text-warning">
-                    Experimental score
+                    {summary.analysis_role ? 'Observational assessment' : 'Experimental score'}
                   </span>
                   {rating && (
                     <span className="rounded-[4px] border border-border bg-accent/50 px-2 py-0.5 text-meta font-medium capitalize text-muted-foreground">

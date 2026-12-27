@@ -1,6 +1,7 @@
+import { retainRows } from './retention'
 import type { SQL } from 'bun'
 
-import { withHistoryStore } from './historyStore'
+import { withHistoryStore, withHistoryStoreOrThrow } from './historyStore'
 import { envInt } from './env'
 
 // ── Organization + video + event registries ────────────────────────────────
@@ -34,6 +35,19 @@ export const ensureOrg = async (
       returning auth0_id, name, created_by, created_at, updated_at;
     `
     return rows?.[0] ?? null
+  })
+}
+
+export async function renameOrg(orgAuth0Id: string, name: string): Promise<Organization> {
+  return withHistoryStoreOrThrow(async (db) => {
+    const [row] = await db<Organization[]>`
+      insert into organizations (auth0_id, name, created_by)
+      values (${orgAuth0Id}, ${name}, ${orgAuth0Id})
+      on conflict (auth0_id) do update set name = excluded.name, updated_at = now()
+      returning *;
+    `
+    if (!row) throw new Error('Organization could not be saved')
+    return row
   })
 }
 
@@ -123,25 +137,8 @@ export const getVideoByStorageKey = async (storageKey: string): Promise<VideoRec
 export const videoRegistryRetentionDays = (): number =>
   envInt('VIDEO_REGISTRY_RETENTION_DAYS', 90, 7, 3650)
 
-export const pruneVideos = async (days = videoRegistryRetentionDays()): Promise<number> => {
-  const retention = Math.max(1, Math.floor(days))
-  return (
-    (await withHistoryStore(async (db: SQL) => {
-      const rows = await db<{ count: string | number }[]>`
-      select count(*) as count
-      from (
-        delete from videos v
-        where v.created_at < now() - (${retention} * interval '1 day')
-          and not exists (
-            select 1 from analysis_history a where a.video_key = v.storage_key
-          )
-        returning 1
-      ) t;
-    `
-      return Number(rows?.[0]?.count ?? 0)
-    })) ?? 0
-  )
-}
+export const pruneVideos = async (days = videoRegistryRetentionDays()): Promise<number> =>
+  retainRows('videos', Math.max(1, Math.floor(days)))
 
 /**
  * A motion peak is a candidate, not a confirmed sports action. Older results

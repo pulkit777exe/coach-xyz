@@ -117,7 +117,9 @@ export default function MobileNavDrawer({
             <div className="flex min-w-0 items-center gap-2">
               <BrandMark className="size-8 shrink-0" />
               <div className="min-w-0">
-                <span className="block text-lead font-medium">Coach<span className="font-pixel-circle">XYZ</span></span>
+                <span className="block text-lead font-medium">
+                  Coach<span className="font-pixel-circle">XYZ</span>
+                </span>
                 <span className="block truncate text-caption text-muted-foreground">{label}</span>
               </div>
             </div>
@@ -130,7 +132,9 @@ export default function MobileNavDrawer({
               <X className="size-4" />
             </button>
           </div>
-          <div className="workspace-sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2">{children}</div>
+          <div className="workspace-sidebar-scroll min-h-0 flex-1 overflow-y-auto px-3 py-2">
+            {children}
+          </div>
           <div className="workspace-sidebar-footer shrink-0 px-3 py-2">{footer}</div>
         </div>
       </div>

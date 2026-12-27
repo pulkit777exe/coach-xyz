@@ -78,15 +78,17 @@ const hairline = 'border-border'
 
 export default function TermsPage() {
   return (
-    <main id="main" tabIndex={-1} className="landing-site bg-background text-foreground-strong antialiased">
+    <main
+      id="main"
+      tabIndex={-1}
+      className="landing-site bg-background text-foreground-strong antialiased"
+    >
       <section className={`border-b px-6 py-14 lg:px-8 ${hairline}`}>
         <div className="mx-auto max-w-[720px]">
           <p className="text-caption font-medium tracking-[0.08em] text-muted-foreground uppercase">
             Legal
           </p>
-          <h1 className="landing-heading mt-3">
-            Terms of Service
-          </h1>
+          <h1 className="landing-heading mt-3">Terms of Service</h1>
           <p className="mt-3 text-body leading-5 text-muted-foreground font-mono tabular-nums">
             Last updated: December 3, 2026
           </p>

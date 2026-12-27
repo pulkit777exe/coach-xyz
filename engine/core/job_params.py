@@ -28,6 +28,7 @@ class JobRequest(BaseModel):
     angle: str | None = None
     player_index: int | None = None
     sport: str | None = None
+    analysis_role: str | None = Field(default=None, max_length=40)
     render: bool = True
     callback_url: str | None = None
     meta: dict = Field(default_factory=dict)
@@ -66,6 +67,11 @@ def build_params(req: JobRequest) -> dict:
     if sport and sport not in allowed_sports:
         raise invalid(f"sport must be one of {', '.join((*sports.KNOWN, 'generic'))}")
 
+    analysis_role = (req.analysis_role or "").lower()
+    if analysis_role and analysis_role not in sports.ROLE_PROFILES.get(sport, {}):
+        raise invalid("analysis_role is not supported for the selected sport")
+    role_params = {"analysis_role": analysis_role} if analysis_role else {}
+
     if req.session_token:
         found = sessions.angle(req.session_token, requested_angle)
         if not found:
@@ -75,6 +81,8 @@ def build_params(req: JobRequest) -> dict:
                 status=404,
             )
         angle, entry = found
+        if req.angle and angle != requested_angle:
+            raise invalid("Requested camera angle was not scanned")
         if req.video_key is not None and req.video_key != entry["video_key"]:
             raise EngineError(
                 "SESSION_EXPIRED",
@@ -93,6 +101,7 @@ def build_params(req: JobRequest) -> dict:
         return {
             "angle": angle,
             "sport": sport,
+            **role_params,
             "render": req.render,
             "meta": req.meta,
             "player": player,
@@ -115,12 +124,21 @@ def build_params(req: JobRequest) -> dict:
                 status=404,
             )
         angle, entry = found
+        player = None
+        if req.player_index is not None:
+            player = next(
+                (p for p in entry["players"] if p["player_index"] == req.player_index),
+                None,
+            )
+            if player is None:
+                raise invalid("player_index was not found in this scan")
         return {
             "angle": angle,
             "sport": sport,
+            **role_params,
             "render": req.render,
             "meta": req.meta,
-            "player": None,
+            "player": player,
             "video_key": entry["video_key"],
             "sha256": req.sha256 or entry.get("sha256"),
         }

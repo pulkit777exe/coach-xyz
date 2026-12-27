@@ -7,6 +7,7 @@ import { Button } from '@/components/9ui/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/9ui/ui/card'
 import { acceptInvite } from '@/lib/meApi'
 import { setOrgCookie } from '@/lib/orgCookie'
+import { toCoachAIError } from '@/lib/errors'
 
 export default function AcceptInviteClient() {
   const searchParams = useSearchParams()
@@ -31,8 +32,12 @@ export default function AcceptInviteClient() {
       setState('done')
     } catch (e) {
       const status = (e as { status?: number } | null)?.status
-      const msg = e instanceof Error ? e.message : 'This invitation is invalid or expired.'
-      setNeedsAuth(status === 401 || /unauthorized|sign in|log in/i.test(msg))
+      const msg = e instanceof Error ? e.message : toCoachAIError(e).message
+      setNeedsAuth(
+        status === 401 ||
+          toCoachAIError(e).code === 'UNAUTHORIZED' ||
+          /unauthorized|sign in|log in/i.test(msg),
+      )
       setMessage(msg)
       setState('error')
     } finally {

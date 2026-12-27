@@ -22,6 +22,7 @@ from .errors import EngineError
 CORE = [11, 12, 23, 24, 25, 26]
 MAX_SIDE = 1280
 MIN_PEOPLE = 8
+MAX_SCAN_SUBJECTS = 24
 STRICT_HEIGHT = 0.06  # a person must fill this much of the frame to count as clear
 RELAXED_HEIGHT = 0.03
 
@@ -64,19 +65,25 @@ def _person(lm: np.ndarray, w: int, h: int, relaxed: bool = False) -> Person | N
     height = box[3] - box[1]
     width = box[2] - box[0]
     min_height = max(
-        20 if relaxed else 40, (RELAXED_HEIGHT if relaxed else STRICT_HEIGHT) * h
+        12 if relaxed else 40, (RELAXED_HEIGHT if relaxed else STRICT_HEIGHT) * h
     )
-    if height < min_height or width < (8 if relaxed else 12):
+    if height < min_height or width < (6 if relaxed else 12):
         return None
     return Person(lm=lm, box=box, conf=float(lm[CORE, 3].mean()))
 
 
 def _detect(detector, crop, x0, y0, w, h, max_people, relaxed=False) -> list[Person]:
     ch, cw = crop.shape[:2]
-    k = min(1.0, MAX_SIDE / max(ch, cw))
+    k = min(MAX_SIDE / max(ch, cw), max(1.0, min(2.0, 320 / max(1, min(ch, cw)))))
     small = (
-        cv2.resize(crop, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
-        if k < 1
+        cv2.resize(
+            crop,
+            None,
+            fx=k,
+            fy=k,
+            interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC,
+        )
+        if abs(k - 1.0) > 0.01
         else crop
     )
     found = []
@@ -120,11 +127,11 @@ def find_people(
     people = _detect(detector, frame, 0, 0, w, h, max_people)
     if not people:
         people = _detect(detector, frame, 0, 0, w, h, max_people, relaxed=True)
-    if len(people) < 2 and w >= 1280:
+    if len(people) < 2 and w >= 480:
         cut = int(w * 0.55)
         for x0, x1 in ((0, cut), (w - cut, w)):
             people += _detect(detector, frame[:, x0:x1], x0, 0, w, h, max_people)
-        if not people:
+        if len(people) < 2:
             for x0, x1 in ((0, cut), (w - cut, w)):
                 people += _detect(
                     detector, frame[:, x0:x1], x0, 0, w, h, max_people, relaxed=True
@@ -185,60 +192,188 @@ def _frame_score(people: list[Person], w: int, h: int) -> float:
     return best + 0.12 * extras
 
 
+@dataclass
+class ScanTrack:
+    first: float
+    last: float
+    last_person: Person
+    appearance: np.ndarray | None
+    best: dict
+    quality: float
+    sightings: int = 1
+    scene: int = 0
+
+
+def _observation(frame, person: Person, t: float, sig) -> dict:
+    return {
+        "confidence": round(person.conf, 2),
+        "crop_base64": _crop_b64(frame, person.box),
+        "bbox": dict(
+            zip(("x_min", "y_min", "x_max", "y_max"), map(int, person.box), strict=True)
+        ),
+        "frame_timestamp": round(t, 2),
+        "signature": sig.tolist() if sig is not None else None,
+    }
+
+
+def _associate(
+    tracks: list[ScanTrack],
+    detected: list[Person],
+    signatures: list,
+    t: float,
+    gap: float,
+    w: int,
+    h: int,
+    scene: int = 0,
+) -> dict[int, int]:
+    """Associate sampled detections using appearance and spatial continuity.
+    Ambiguous matches remain separate subjects so they can be manually chosen.
+    """
+    scores = []
+    for ti, track in enumerate(tracks):
+        if track.scene != scene or t - track.last > gap:
+            continue
+        for di, person in enumerate(detected):
+            appearance = similarity(track.appearance, signatures[di])
+            overlap = iou(track.last_person.box, person.box)
+            delta = (
+                person.box[:2]
+                + person.box[2:]
+                - track.last_person.box[:2]
+                - track.last_person.box[2:]
+            ) / 2
+            distance = float(np.linalg.norm(delta / [w, h]))
+            if distance > 0.35 or (appearance < 0.40 and overlap < 0.35):
+                continue
+            score = (
+                0.65 * appearance
+                + 0.25 * overlap
+                + 0.10 * max(0.0, 1 - distance / 0.35)
+            )
+            scores.append((score, ti, di))
+    matched, used = {}, set()
+    for score, ti, di in sorted(scores, reverse=True):
+        if ti in used or di in matched:
+            continue
+        alternatives = [
+            other
+            for other, t2, d2 in scores
+            if t2 != ti and d2 == di and t2 not in used
+        ]
+        if alternatives and max(alternatives) >= score - 0.035:
+            continue
+        matched[di] = ti
+        used.add(ti)
+    return matched
+
+
+def scene_signature(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    thumbnail = cv2.resize(frame, (64, 36), interpolation=cv2.INTER_AREA)
+    histogram = cv2.calcHist(
+        [thumbnail], [0, 1, 2], None, [8, 8, 8], [0, 256] * 3
+    ).flatten()
+    histogram /= max(1.0, float(histogram.sum()))
+    return thumbnail.astype(np.float32) / 255.0, histogram
+
+
+def scene_changed(previous, current) -> bool:
+    before, old_hist = previous
+    after, new_hist = current
+    difference = float(np.abs(before - after).mean())
+    similarity = float(np.minimum(old_hist, new_hist).sum())
+    return difference > 0.20 and similarity < 0.65
+
+
 def scan(
-    path: str, detector, progress=lambda done, total: None, samples: int = 24
+    path: str, detector, progress=lambda done, total: None, samples: int | None = None
 ) -> list[dict]:
-    """Sample the video and describe the people in the clearest frame, left to right."""
+    """Discover candidate athletes across the clip, anchored in observed frames."""
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise EngineError("VIDEO_DECODE_FAILED", "Could not read this video.")
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     duration = cap.get(cv2.CAP_PROP_FRAME_COUNT) / fps
-    count = max(1, min(samples, int(duration * 2) or 1))
+    budget = samples if samples is not None else min(96, max(24, int(duration / 4)))
+    count = max(1, min(budget, int(duration * 2) or 1))
     times = np.linspace(0.0, max(0.0, duration - 0.3), count)
-    best, best_score = None, -1.0
+    gap = max(2.5, duration / max(count, 1) * 3)
+    tracks: list[ScanTrack] = []
+    best_frame: list[tuple[int, dict]] = []
+    best_score = -1.0
+    scene = 0
+    previous_scene = None
     try:
-        for n, t in enumerate(times):
-            cap.set(cv2.CAP_PROP_POS_MSEC, float(t) * 1000)
+        for n, timestamp in enumerate(times):
+            t = float(timestamp)
+            cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
             ok, frame = cap.read()
             progress(n + 1, len(times))
             if not ok:
                 continue
-            people = find_people(detector, frame)
-            if not people:
+            current_scene = scene_signature(frame)
+            if previous_scene is not None and scene_changed(
+                previous_scene, current_scene
+            ):
+                scene += 1
+            previous_scene = current_scene
+            detected = find_people(detector, frame, max_people=16)
+            if not detected:
                 continue
-            score = _frame_score(people, frame.shape[1], frame.shape[0])
+            h, w = frame.shape[:2]
+            signatures = [signature(frame, person.box) for person in detected]
+            matches = _associate(tracks, detected, signatures, t, gap, w, h, scene)
+            frame_observations = []
+            for di, person in enumerate(detected):
+                sig = signatures[di]
+                quality = _quality(person, w, h)
+                observation = _observation(frame, person, t, sig)
+                if di in matches:
+                    ti = matches[di]
+                    track = tracks[ti]
+                    track.last = t
+                    track.last_person = person
+                    track.sightings += 1
+                    if quality > track.quality:
+                        track.best, track.quality = observation, quality
+                    if (
+                        track.appearance is not None
+                        and sig is not None
+                        and similarity(track.appearance, sig) > 0.6
+                    ):
+                        track.appearance = 0.8 * track.appearance + 0.2 * sig
+                else:
+                    ti = len(tracks)
+                    tracks.append(
+                        ScanTrack(t, t, person, sig, observation, quality, scene=scene)
+                    )
+                frame_observations.append((ti, observation))
+            score = _frame_score(detected, w, h)
             if score > best_score:
-                best, best_score = (frame.copy(), people, float(t)), score
+                best_frame, best_score = frame_observations, score
     finally:
         cap.release()
-    if best is None:
+    if not tracks:
         raise EngineError(
             "NO_PLAYERS_DETECTED",
-            "No players detected clearly in this video. "
-            "Try better lighting or a less crowded frame.",
+            "No players detected clearly in this video. Try better lighting or a less crowded frame.",
             retryable=True,
         )
-    frame, people, t = best
-    ranked = sorted(people, key=lambda p: -_quality(p, frame.shape[1], frame.shape[0]))[
-        :MIN_PEOPLE
+    # Retain the familiar left-to-right anchor frame, then include athletes
+    # who were visible only earlier or later in the clip.
+    ordered = sorted(best_frame, key=lambda item: item[1]["bbox"]["x_min"])
+    primary = {ti for ti, _ in ordered}
+    others = sorted(
+        (i for i in range(len(tracks)) if i not in primary),
+        key=lambda i: (tracks[i].sightings, tracks[i].quality),
+        reverse=True,
+    )
+    ordered.extend((ti, tracks[ti].best) for ti in others)
+    return [
+        {
+            **observation,
+            "player_index": index,
+            "first_seen": round(tracks[ti].first, 2),
+            "last_seen": round(tracks[ti].last, 2),
+        }
+        for index, (ti, observation) in enumerate(ordered[:MAX_SCAN_SUBJECTS], start=1)
     ]
-    out = []
-    for k, p in enumerate(sorted(ranked, key=lambda p: p.box[0] + p.box[2]), start=1):
-        sig = signature(frame, p.box)
-        out.append(
-            {
-                "player_index": k,
-                "confidence": round(p.conf, 2),
-                "crop_base64": _crop_b64(frame, p.box),
-                "bbox": {
-                    "x_min": int(p.box[0]),
-                    "y_min": int(p.box[1]),
-                    "x_max": int(p.box[2]),
-                    "y_max": int(p.box[3]),
-                },
-                "frame_timestamp": round(t, 2),
-                "signature": sig.tolist() if sig is not None else None,
-            }
-        )
-    return out

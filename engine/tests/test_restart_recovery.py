@@ -201,3 +201,30 @@ def test_webhook_retry_backoff_survives_restart(submitted, monkeypatch):
         assert dispatcher.tick() == 0
     finally:
         dispatcher.stop()
+
+
+def test_retention_preview_and_purge_preserve_active_jobs(monkeypatch):
+    monkeypatch.setattr(jobs, "submit", lambda _job_id: None)
+    for job_id, state in (
+        ("retention-old", "completed"),
+        ("retention-live", "running"),
+    ):
+        jobs.create(job_id, {})
+        db.run(
+            "UPDATE jobs SET state=?, finished_at=? WHERE id=?",
+            (state, time.time() - 100, job_id),
+        )
+        result = storage.backend().path(storage.result_key(job_id, "result.json"))
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text("{}")
+    monkeypatch.setattr("core.config.settings.result_ttl_s", 1)
+    assert jobs.purge(preview=True) == 1
+    assert jobs.get("retention-old") is not None
+    assert storage.backend().exists(storage.result_key("retention-old", "result.json"))
+    assert jobs.purge() == 1
+    assert jobs.get("retention-old") is None
+    assert not storage.backend().exists(
+        storage.result_key("retention-old", "result.json")
+    )
+    assert jobs.require("retention-live")["state"] == "running"
+    assert jobs.purge() == 0

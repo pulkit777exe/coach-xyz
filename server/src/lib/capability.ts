@@ -83,11 +83,13 @@ export const resolveDelegatedJobReader = async (
 ): Promise<string | null> => {
   const caller = resolveJobCaller(request, opts)
   if (!caller) return null
-  const [owner, scope] = await Promise.all([
-    (deps?.getAnalysisOwner ?? getAnalysisOwner)(serverJobId),
-    (deps?.resolvePlayerScope ?? resolvePlayerScope)(caller),
-  ]).catch(() => [null, null] as const)
+  const owner = await (deps?.getAnalysisOwner ?? getAnalysisOwner)(serverJobId).catch(() => null)
   if (!owner?.student_id || !owner.auth0_id) return null
+  const scope = await (deps?.resolvePlayerScope ?? resolvePlayerScope)(
+    caller,
+    undefined,
+    owner.auth0_id,
+  ).catch(() => null)
   if (scope?.student?.id === owner.student_id && scope.coachAuth0Id === owner.auth0_id)
     return caller
   const [staff, student] = await Promise.all([

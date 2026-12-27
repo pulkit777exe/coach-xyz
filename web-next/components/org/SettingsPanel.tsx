@@ -130,65 +130,59 @@ export default function SettingsPanel({
 
   return (
     <div className="settings-workspace flex h-[calc(100dvh-6.25rem)] flex-col bg-background md:h-[calc(100dvh-3.5rem)] lg:flex-row">
-          {/* Left nav — gray sidebar tone; chip row on mobile, column from md. */}
-          <nav
-            aria-label="Settings sections"
-            className="flex shrink-0 gap-1 overflow-x-auto border-b border-sidebar-border bg-sidebar px-2 py-2 lg:w-[210px] lg:flex-col lg:gap-0.5 lg:overflow-x-hidden lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-3 lg:py-5"
-          >
-            <p className="hidden px-2 pb-3 text-caption font-medium text-muted-foreground lg:block">Settings</p>
-            {sections.map((section) => {
-              const isActive = section.id === activeId
-              const Icon = SECTION_ICONS[section.icon]
-              return (
-                <a
-                  key={section.id}
-                  href={`#${section.id}`}
-                  aria-current={isActive ? 'true' : undefined}
-                  onClick={() => setActiveId(section.id)}
-                  className={cn(
-                    NAV_ITEM_CLASS,
-                    isActive ? NAV_ITEM_ACTIVE_CLASS : NAV_ITEM_IDLE_CLASS,
-                  )}
-                >
-                  <Icon className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate whitespace-nowrap">{section.label}</span>
-                </a>
-              )
-            })}
-          </nav>
-
-          {/* Right side — header with close affordance over scrollable content. */}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-6">
-              <div className="min-w-0">
-                <h1 className="truncate text-lead font-semibold leading-[1.4] tracking-[-0.01em] text-foreground">
-                  {title}
-                </h1>
-                {description ? (
-                  <p className="mt-0.5 text-meta leading-[1.5] text-muted-foreground">
-                    {description}
-                  </p>
-                ) : null}
-              </div>
-              <Link href={closeHref} aria-label="Close settings" className={CLOSE_BUTTON_CLASS}>
-                <X className="size-4" aria-hidden="true" />
-              </Link>
-            </header>
-
-            <div
-              ref={contentRef}
-              className="min-h-0 flex-1 overflow-y-auto px-5 py-8 md:px-8 md:py-12"
+      {/* Left nav — gray sidebar tone; chip row on mobile, column from md. */}
+      <nav
+        aria-label="Settings sections"
+        className="flex shrink-0 gap-1 overflow-x-auto border-b border-sidebar-border bg-sidebar px-2 py-2 lg:w-[210px] lg:flex-col lg:gap-0.5 lg:overflow-x-hidden lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-3 lg:py-5"
+      >
+        <p className="hidden px-2 pb-3 text-caption font-medium text-muted-foreground lg:block">
+          Settings
+        </p>
+        {sections.map((section) => {
+          const isActive = section.id === activeId
+          const Icon = SECTION_ICONS[section.icon]
+          return (
+            <a
+              key={section.id}
+              href={`#${section.id}`}
+              aria-current={isActive ? 'true' : undefined}
+              onClick={() => setActiveId(section.id)}
+              className={cn(NAV_ITEM_CLASS, isActive ? NAV_ITEM_ACTIVE_CLASS : NAV_ITEM_IDLE_CLASS)}
             >
-              {notice ? <div className="mx-auto mb-8 max-w-[700px]">{notice}</div> : null}
-              <div className="mx-auto max-w-[680px] space-y-11">
-                {sections.map((section) => (
-                  <section key={section.id} id={section.id}>
-                    {section.content}
-                  </section>
-                ))}
-              </div>
-            </div>
+              <Icon className="size-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate whitespace-nowrap">{section.label}</span>
+            </a>
+          )
+        })}
+      </nav>
+
+      {/* Right side — header with close affordance over scrollable content. */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-6">
+          <div className="min-w-0">
+            <h1 className="truncate text-lead font-semibold leading-[1.4] tracking-[-0.01em] text-foreground">
+              {title}
+            </h1>
+            {description ? (
+              <p className="mt-0.5 text-meta leading-[1.5] text-muted-foreground">{description}</p>
+            ) : null}
           </div>
+          <Link href={closeHref} aria-label="Close settings" className={CLOSE_BUTTON_CLASS}>
+            <X className="size-4" aria-hidden="true" />
+          </Link>
+        </header>
+
+        <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-8 md:px-8 md:py-12">
+          {notice ? <div className="mx-auto mb-8 max-w-[700px]">{notice}</div> : null}
+          <div className="mx-auto max-w-[680px] space-y-11">
+            {sections.map((section) => (
+              <section key={section.id} id={section.id}>
+                {section.content}
+              </section>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

@@ -1528,6 +1528,13 @@ add(
     },
   },
   {
+    id: 'components/org/WorkspaceNameForm.tsx',
+    render: async () => {
+      const { default: WorkspaceNameForm } = await import('@/components/org/WorkspaceNameForm')
+      return h(WorkspaceNameForm, { auth0Id: 'fixture', initialName: 'Academy' })
+    },
+  },
+  {
     id: 'components/org/WellnessSection.tsx',
     render: async () => {
       const { default: WellnessSection } = await import('@/components/org/WellnessSection')
@@ -1541,6 +1548,27 @@ add(
   {
     id: 'components/org/MemberRow.tsx',
     skip: 'internal presentational component',
+  },
+  {
+    id: 'components/org/PrivacySettings.tsx',
+    render: async () => {
+      const { default: PrivacySettings } = await import('@/components/org/PrivacySettings')
+      return h(PrivacySettings)
+    },
+  },
+  {
+    id: 'components/org/RecordsImportDialog.tsx',
+    render: async () => {
+      const { default: RecordsImportDialog } = await import('@/components/org/RecordsImportDialog')
+      return h(RecordsImportDialog, {
+        label: 'records',
+        headers: ['name'],
+        required: ['name'],
+        example: ['Sample'],
+        validate: () => null,
+        save: async () => {},
+      })
+    },
   },
   {
     id: 'components/org/StudentImportDialog.tsx',
@@ -2001,7 +2029,11 @@ add(
     id: 'components/WorkspaceSidebar.tsx',
     render: async () => {
       const { default: WorkspaceSidebar } = await import('@/components/WorkspaceSidebar')
-      return h(WorkspaceSidebar, { label: 'Academy', footer: h('span', null, 'Account'), children: h('a', { href: '/dashboard' }, 'Home') })
+      return h(WorkspaceSidebar, {
+        label: 'Academy',
+        footer: h('span', null, 'Account'),
+        children: h('a', { href: '/dashboard' }, 'Home'),
+      })
     },
   },
   {
@@ -2015,6 +2047,13 @@ add(
         footer: h('span', null, 'Signed in as Coach Kim'),
         children: h('a', { href: '/dashboard' }, 'Dashboard'),
       })
+    },
+  },
+  {
+    id: 'components/AnalysisRolePicker.tsx',
+    render: async () => {
+      const { default: AnalysisRolePicker } = await import('@/components/AnalysisRolePicker')
+      return h(AnalysisRolePicker, { selection: { sport: 'cricket' }, onChange: noop })
     },
   },
   {

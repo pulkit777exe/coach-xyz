@@ -48,9 +48,26 @@ def setup_logging() -> None:
 async def maintenance() -> None:
     while True:
         await asyncio.sleep(600)
-        for sweep in (sessions.expire, jobs.purge, sessions.purge_uploads, analysis_cache.prune):
+        mode = os.getenv("ENGINE_RETENTION_MODE", "apply")
+        if mode == "disabled":
+            continue
+        preview = mode != "apply"
+        for sweep in (
+            sessions.expire,
+            jobs.purge,
+            sessions.purge_uploads,
+            sessions.purge_upload_intents,
+            analysis_cache.prune,
+        ):
             try:
-                await asyncio.to_thread(sweep)
+                count = await asyncio.to_thread(sweep, preview=preview)
+                log.info(
+                    "maintenance %s.%s mode=%s count=%d",
+                    sweep.__module__,
+                    sweep.__name__,
+                    "preview" if preview else "apply",
+                    count,
+                )
             except Exception:
                 log.exception("maintenance failed: %s", sweep.__module__)
 
@@ -211,7 +228,8 @@ def health_deep():
     model_ready = pose.model_path().is_file()
     workspace_ready = (
         os.access(config.settings.data_dir, os.W_OK)
-        and shutil.disk_usage(config.settings.data_dir).free >= config.settings.max_upload_bytes
+        and shutil.disk_usage(config.settings.data_dir).free
+        >= config.settings.max_upload_bytes
     )
     ready = model_ready and workspace_ready
     return JSONResponse(

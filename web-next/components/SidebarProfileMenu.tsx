@@ -86,9 +86,14 @@ export default function SidebarProfileMenu({
           title={email ?? undefined}
         >
           <span className="block truncate font-medium">{name || email || 'Account'}</span>
-          <span className="block truncate text-caption text-muted-foreground">{variant === 'player' ? 'Player Hub' : 'Academy workspace'}</span>
+          <span className="block truncate text-caption text-muted-foreground">
+            {variant === 'player' ? 'Player Hub' : 'Academy workspace'}
+          </span>
         </span>
-        <ChevronUp className="workspace-sidebar-label size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <ChevronUp
+          className="workspace-sidebar-label size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className={MENU_CLASS}>
         {items.map((item) => (

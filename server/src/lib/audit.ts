@@ -1,3 +1,4 @@
+import { retainRows } from './retention'
 import { withHistoryStoreOrThrow, ensureInitialized } from './historyStore'
 import { SERVICE_HEADERS } from './serviceGuard'
 import { readRequestMeta } from './requestMeta'
@@ -190,17 +191,5 @@ export const listAuditLogs = async (orgAuth0Id: string, limit = 50): Promise<Aud
 
 export const AUDIT_RETENTION_DAYS = envInt('AUDIT_RETENTION_DAYS', 365, 30, 3650)
 
-export const pruneAuditLogs = async (retentionDays = AUDIT_RETENTION_DAYS): Promise<number> => {
-  const days = Math.max(1, Math.floor(retentionDays))
-  return withHistoryStoreOrThrow(async (db) => {
-    await ensureInitialized()
-    const rows = await db<{ count: string | number }[]>`
-      select count(*) as count from (
-        delete from audit_logs
-        where created_at < now() - (${days} || ' days')::interval
-        returning 1
-      ) t;
-    `
-    return Number(rows?.[0]?.count ?? 0)
-  })
-}
+export const pruneAuditLogs = async (days = AUDIT_RETENTION_DAYS): Promise<number> =>
+  retainRows('audit_logs', Math.max(1, Math.floor(days)))
