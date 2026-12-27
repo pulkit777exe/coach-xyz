@@ -16,9 +16,9 @@ Always run app commands from the app directory (see `AGENTS.md`: avoid bare `bun
 
 | Surface | CI / target | Notes |
 | --- | --- | --- |
-| web-next | **Node 22.x** (`actions/setup-node@v4`, `node-version: 22`), npm | CI uses `npm ci` and lockfile `web-next/package-lock.json`. |
-| server | **Bun** latest via `oven-sh/setup-bun@v2` | CI uses `bun install --frozen-lockfile`. |
-| engine | **Python 3.12** (`actions/setup-python@v5`) | Match `engine/Dockerfile` / CI; local 3.11+ may behave differently for version-specific issues. |
+| web-next | **Node 22.x** (`actions/setup-node v7.2.0`, `node-version: 22`), npm | CI uses `npm ci` and lockfile `web-next/package-lock.json`. |
+| server | **Bun** latest via `oven-sh/setup-bun v2.2.0` | CI uses `bun install --frozen-lockfile`. |
+| engine | **Python 3.12** (`actions/setup-python v7.1.0`) | Match `engine/Dockerfile` / CI; local 3.11+ may behave differently for version-specific issues. |
 
 In sandboxed environments without Node/npm, `bunx tsc` / `bunx eslint` / `bunx vitest run` / `bunx next build` can be useful smoke checks but are **not** npm/Node CI parity.
 
@@ -36,7 +36,7 @@ For full-stack/manual flows, server, web-next, and engine must agree on URLs/tok
 
 ## web-next (CI job `web-next`)
 
-**CI:** Ubuntu, Node 22, `npm ci`, `npm audit --audit-level=moderate`, `npm run type-check`, `npm run lint`, `npm test`, `npm run build`.
+**CI:** Ubuntu, Node 22, root tooling lockfile install, root audit and formatting check, web `npm ci`, `npm audit --audit-level=moderate`, `npm run type-check`, `npm run lint`, `npm test`, `npm run build`.
 
 **Local parity (from `web-next/`):**
 
