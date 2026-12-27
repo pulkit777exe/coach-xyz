@@ -21,7 +21,7 @@ import teamsRoute from './routes/teams'
 import notificationsRoute from './routes/notifications'
 import aiReportsRoute from './routes/aiReports'
 import shareRoute from './routes/share'
-import { healthRoute } from './routes/health'
+import { healthRoute, metricsRoute } from './routes/health'
 import { sportPositionsRoute } from './routes/sports'
 import { historyStoreEnabled, initializeHistoryStore, SchemaTooNewError } from './lib/historyStore'
 import { globalErrorHandler } from './lib/httpErrors'
@@ -31,6 +31,7 @@ import { ORG_MEMBER_ROLES } from './lib/orgMembers'
 import { checkDeclaredBody } from './lib/bodyLimits'
 import { maxNonUploadBodyBytes, maxRequestBodyBytes } from './lib/limits'
 import { envInt } from './lib/env'
+import { metricsPlugin } from './lib/httpMetrics'
 
 // Refuse to boot a production-configured instance without the identity
 // boundary (S6) — before wiring any routes.
@@ -164,7 +165,9 @@ const app = new Elysia({
       : "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   })
   .use(swaggerPlugin)
+  .use(metricsPlugin)
   .use(healthRoute)
+  .use(metricsRoute)
   .use(sportPositionsRoute)
   .use(scanRoute)
   .use(analyzeRoute)

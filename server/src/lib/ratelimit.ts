@@ -1,12 +1,13 @@
 import { readRequestMeta } from './requestMeta'
 import { envInt } from './env'
+import { withHistoryStore } from './historyStore'
+import { retainRows } from './retention'
 
-// Rate limiting with a bounded in-memory backend. The app previously used Redis
-// with an in-memory fallback when Redis was down; the fallback is now the
-// implementation — Postgres carries the durable state, in-memory counting
-// carries the ephemeral request-rate window. Limits are per instance; if the
-// app ever runs multi-instance, a shared store can replace InMemoryBackend
-// behind the same seam.
+// Rate limiting with a bounded in-memory backend by default and an optional
+// Postgres-backed shared window selected with RATE_LIMIT_BACKEND=postgres.
+// The shared backend makes limits hold across multiple instances; if Postgres
+// is unavailable, checkLimit falls back to the local in-memory bucket rather
+// than failing requests.
 
 interface RateLimitResult {
   allowed: boolean
@@ -67,6 +68,40 @@ const inMemoryBackend: RateLimitBackend = {
   },
 }
 
+const postgresBackend: RateLimitBackend = {
+  async rateLimitIncrement(key, limit, windowSec) {
+    const seconds = Math.max(1, Math.floor(windowSec))
+    const rows = await withHistoryStore(
+      (db) =>
+        db<{ count: number; reset_ms: number }[]>`
+          insert into rate_limit_buckets (key, count, window_starts_at, reset_at, updated_at)
+          values (${key}, 1, now(), now() + (${seconds} * interval '1 second'), now())
+          on conflict (key) do update set
+            count = case when rate_limit_buckets.reset_at <= now()
+                           then 1 else rate_limit_buckets.count + 1 end,
+            window_starts_at = case when rate_limit_buckets.reset_at <= now()
+                                     then now() else rate_limit_buckets.window_starts_at end,
+            reset_at = case when rate_limit_buckets.reset_at <= now()
+                             then now() + (${seconds} * interval '1 second')
+                             else rate_limit_buckets.reset_at end,
+            updated_at = now()
+          returning count, (extract(epoch from reset_at) * 1000)::double precision as reset_ms;
+        `,
+    )
+    const row = rows?.[0]
+    if (!row) throw new Error('RATE_LIMIT_STORE_UNAVAILABLE')
+    const current = Number(row.count)
+    const reset = Math.floor(Number(row.reset_ms))
+    return { allowed: current <= limit, current, reset }
+  },
+}
+
+const usesPostgresBackend = (): boolean =>
+  (process.env.RATE_LIMIT_BACKEND ?? '').trim().toLowerCase() === 'postgres'
+
+/** Delete expired shared buckets (called from the retention sweep). */
+export const pruneRateLimitBuckets = async (): Promise<number> => retainRows('rate_limit_buckets')
+
 interface RateLimitConfig {
   key: string
   limit: number
@@ -86,7 +121,7 @@ export async function checkLimit(config: RateLimitConfig): Promise<RateLimitResu
   // comparison below false and silently disable the bucket.
   const limit = Number.isFinite(config.limit) && config.limit > 0 ? Math.floor(config.limit) : 1
   try {
-    const backend = backendOverride ?? inMemoryBackend
+    const backend = backendOverride ?? (usesPostgresBackend() ? postgresBackend : inMemoryBackend)
     const result = await backend.rateLimitIncrement(key, limit, windowSec)
     return {
       allowed: result.allowed,

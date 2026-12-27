@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
-from . import config
+from . import config, stages
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -148,6 +148,8 @@ def build(
             "pipeline_version": config.PIPELINE_VERSION,
             "git_commit": git_commit(),
         },
+        "stages": stages.versions(),
+        "pipeline_contract": stages.contract()["hash"],
         "sport_pack": pack_manifest(pack),
         "models": {
             "pose": pose_model_manifest(),

@@ -630,25 +630,29 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
     const [oldClaim] = await claimDueJobs('ai_report', 1)
     expect(oldClaim?.key).toBe(key)
     await withHistoryStoreOrThrow(async (db) => {
-      await db`update server_jobs set started_at = now() - interval '1 hour' where key = ${key};`
+      await db`update server_jobs set started_at = now() - interval '1 hour', lease_expires_at = now() - interval '1 hour' where key = ${key};`
     })
-    await renewJobClaim('ai_report', key, oldClaim.attempts + 1)
+    await renewJobClaim('ai_report', key, oldClaim.attempts + 1, oldClaim.lease_token)
     expect((await reclaimStuckJobs('ai_report', 60_000)).map((job) => job.key)).toContain(key)
     await enqueueDurableJob('ai_report', key, { unexpected: true })
     const [newClaim] = await claimDueJobs('ai_report', 1)
     expect(newClaim?.key).toBe(key)
     expect(newClaim.payload).toEqual({ fixture: 'report' })
     expect(newClaim.attempts).toBe(oldClaim.attempts + 1)
-    expect(await failJob('ai_report', key, { message: 'late', attempt: oldClaim.attempts })).toBe(
-      'lease_lost',
-    )
-    expect(await completeJob('ai_report', key, oldClaim.attempts)).toBe(false)
+    expect(
+      await failJob('ai_report', key, {
+        message: 'late',
+        attempt: oldClaim.attempts,
+        leaseToken: oldClaim.lease_token,
+      }),
+    ).toBe('lease_lost')
+    expect(await completeJob('ai_report', key, oldClaim.attempts, oldClaim.lease_token)).toBe(false)
     await withHistoryStoreOrThrow(async (db) => {
-      await db`update server_jobs set started_at = now() - interval '1 hour' where key = ${key};`
+      await db`update server_jobs set started_at = now() - interval '1 hour', lease_expires_at = now() - interval '1 hour' where key = ${key};`
     })
-    await renewJobClaim('ai_report', key, newClaim.attempts)
+    await renewJobClaim('ai_report', key, newClaim.attempts, newClaim.lease_token)
     expect((await reclaimStuckJobs('ai_report', 60_000)).map((job) => job.key)).not.toContain(key)
-    expect(await completeJob('ai_report', key, newClaim.attempts)).toBe(true)
+    expect(await completeJob('ai_report', key, newClaim.attempts, newClaim.lease_token)).toBe(true)
   })
 
   test('deleting an analysis revokes history and leaves durable artifact cleanup', async () => {

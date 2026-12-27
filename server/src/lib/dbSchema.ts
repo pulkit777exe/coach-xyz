@@ -796,7 +796,7 @@ export const SCHEMA_LEVELS: readonly (readonly string[])[] = [
 // ── Schema version ──────────────────────────────────────────────────────────
 // Bump when SCHEMA_LEVELS gains a change. The stored version is a downgrade
 // guard: an older build refuses to run against a newer database.
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 5
 
 export type SchemaVersionVerdict = 'fresh' | 'upgrade' | 'current' | 'too-new'
 

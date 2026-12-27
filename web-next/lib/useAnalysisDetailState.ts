@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { getJobStatus } from './scan'
 import { createShareToken } from './aiReports'
 import { COLD_START_MAX_FAILURES, startJobPolling, type JobPollingController } from './jobPolling'
+import { subscribeReconnect } from './reconnect'
 import { useAuthorizedMediaUrl } from './useAuthorizedMediaUrl'
 import type { CoachAIError } from '@/lib/data/errors'
 import type { JobStatus } from '@/types'
@@ -130,6 +131,11 @@ export function useAnalysisDetailState(opts: {
   const refreshStatus = useCallback(() => {
     pollControllerRef.current?.refresh()
   }, [])
+
+  // Re-check as soon as the tab is visible / connectivity returns instead of
+  // waiting out the next backoff tick. refresh() is a no-op after the poll
+  // loop is stopped by completion.
+  useEffect(() => subscribeReconnect(refreshStatus), [refreshStatus])
 
   /** Reset share state and mark a load in flight (called with the modal open). */
   const beginShare = useCallback(() => {

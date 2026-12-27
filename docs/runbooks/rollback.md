@@ -2,7 +2,10 @@
 
 Use when a release is bad and rolling forward is slower than going back.
 Record the deployed revisions (web, server, engine) and the database schema
-version before you start.
+version before you start. Automatic Git deploys are disabled; releases are
+dispatched from `.github/workflows/deploy.yml` with an explicit SHA and
+environment approval. Platform rollback actions stay available in the Vercel
+and Render dashboards.
 
 ## What can be rolled back independently
 

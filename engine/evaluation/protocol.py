@@ -458,6 +458,44 @@ def phase_localization_metrics(
     }
 
 
+def abstention_report(
+    result: dict, annotations: Iterable[AnnotatedWindow]
+) -> dict:
+    """Summarize event-level abstentions and quality gates for a result.
+
+    A confirmed annotation may be matched by a confirmed event, downgraded to a
+    candidate/rejected event, or not matched at all. Quality issues and the
+    thresholds that produced them are surfaced so an evaluation reader can see
+    *why* the runtime withheld a conclusion.
+    """
+    annotations = list(annotations)
+    confirmed = [window for window in annotations if window.event_confirmed]
+    states = {"confirmed": 0, "candidate": 0, "rejected": 0, "none": 0}
+    for window in confirmed:
+        event = _event_for(result, window)
+        state = (event or {}).get("event_state")
+        if state in ("confirmed", "candidate", "rejected"):
+            states[state] += 1
+        else:
+            states["none"] += 1
+    abstained = states["candidate"] + states["rejected"] + states["none"]
+    raw_quality = result.get("quality")
+    quality = raw_quality if isinstance(raw_quality, dict) else {}
+    issues = quality.get("issues")
+    issues = [issue for issue in issues if isinstance(issue, str)] if isinstance(issues, list) else []
+    thresholds = quality.get("thresholds")
+    return {
+        "annotated_confirmed": len(confirmed),
+        "predicted_states": states,
+        "event_abstention_rate": (
+            round(abstained / len(confirmed), 3) if confirmed else None
+        ),
+        "quality_issues": issues,
+        "needs_review": bool(result.get("needs_review") or quality.get("needs_review")),
+        "thresholds": thresholds if isinstance(thresholds, dict) else None,
+    }
+
+
 def evaluate(
     result: dict,
     annotations: Iterable[AnnotatedWindow],
@@ -501,6 +539,7 @@ def evaluate(
         "phase_localization": phase_localization_metrics(
             result, annotations, iou_threshold=iou_threshold
         ),
+        "abstention": abstention_report(result, annotations),
         "notes": [
             "B0 is computed from training annotations only.",
             "Every variant receives the same annotated action windows.",

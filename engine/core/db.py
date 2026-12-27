@@ -54,6 +54,18 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at REAL NOT NULL,
     data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS job_artifacts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    storage_key TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    UNIQUE(job_id, name)
+);
+CREATE INDEX IF NOT EXISTS job_artifacts_job_id ON job_artifacts(job_id);
 """
 
 _local = threading.local()

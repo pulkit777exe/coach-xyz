@@ -15,6 +15,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(s, "env", "test")
     monkeypatch.setattr(s, "data_dir", tmp_path / "data")
     monkeypatch.setattr(s, "service_token", "")
+    monkeypatch.setattr(s, "sentry_dsn", "")
     monkeypatch.setattr(s, "storage_backend", "local")
     monkeypatch.setattr(s, "workers", 1)
     monkeypatch.setattr(s, "gemini_key", "test-key")

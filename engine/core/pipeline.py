@@ -22,6 +22,7 @@ import numpy as np
 
 from . import (
     analysis_cache,
+    artifacts,
     config,
     events,
     exports,
@@ -38,6 +39,7 @@ from . import (
     render,
     result,
     sports,
+    stages,
     storage,
     video,
 )
@@ -63,9 +65,20 @@ class Reporter:
             raise Cancelled()
 
     @contextmanager
-    def stage(self, name: str, lo: int, hi: int):
+    def stage(self, name: str, lo: int | None = None, hi: int | None = None):
+        spec = stages.get(name)
+        if spec is not None:
+            lo = spec.start if lo is None else lo
+            hi = spec.end if hi is None else hi
+        lo = 0 if lo is None else lo
+        hi = 100 if hi is None else hi
+        version = spec.version if spec is not None else "0"
         jobs.set_stage(self.job_id, name, lo)
-        events.emit(self.job_id, "stage.started", {"stage": name, "progress": lo})
+        events.emit(
+            self.job_id,
+            "stage.started",
+            {"stage": name, "progress": lo, "version": version},
+        )
         began = time.time()
 
         def tick(fraction: float) -> None:
@@ -86,7 +99,11 @@ class Reporter:
         events.emit(
             self.job_id,
             "stage.completed",
-            {"stage": name, "ms": int((time.time() - began) * 1000)},
+            {
+                "stage": name,
+                "ms": int((time.time() - began) * 1000),
+                "version": version,
+            },
         )
 
 
@@ -95,9 +112,7 @@ def _digest(*parts) -> str:
 
 
 def _publish(job_id: str, store, name: str, path: str, kind: str) -> None:
-    key = storage.result_key(job_id, name)
-    store.put(key, path)
-    events.emit(job_id, "artifact.ready", {"name": name, "kind": kind, "key": key})
+    artifacts.publish(job_id, store, name, path, kind)
 
 
 def _load_judgement(path: Path) -> Judgement | None:
@@ -208,7 +223,7 @@ def run(job_id: str, params: dict) -> dict:
         jobs.degrade(job_id, component, reason)
 
     with store.local_copy(params["video_key"]) as src:
-        with rep.stage("prepare", 0, 4):
+        with rep.stage("prepare"):
             media = video.probe(src)
             sha = video.sha256_file(src)
             if params.get("sha256") and params["sha256"] != sha:
@@ -231,7 +246,7 @@ def run(job_id: str, params: dict) -> dict:
             config.PIPELINE_VERSION,
         )
         track_file = cache / f"{track_key}.npz"
-        with rep.stage("track", 4, 52) as tick:
+        with rep.stage("track") as tick:
             track = None
             if track_file.is_file():
                 try:
@@ -257,7 +272,7 @@ def run(job_id: str, params: dict) -> dict:
                 identity_failures(getattr(track, "identity_events", []))
             )
 
-        with rep.stage("candidates", 52, 55):
+        with rep.stage("candidates"):
             cands = motion.candidates(track, pack)
             events.emit(
                 job_id, "candidates.found", {"count": len(cands)}, webhook=False
@@ -323,7 +338,7 @@ def run(job_id: str, params: dict) -> dict:
         )
         judge_file = cache / f"{judge_key}.json"
         pack_changed_after_judge = False
-        with rep.stage("judge", 55, 75):
+        with rep.stage("judge"):
             judgement = _load_judgement(judge_file)
             if judgement is None:
                 judgement = judge.review(
@@ -367,7 +382,7 @@ def run(job_id: str, params: dict) -> dict:
                     measured = None
             rep.check()
 
-        with rep.stage("result", 75, 80) as tick:
+        with rep.stage("result") as tick:
             matchups: dict[int, dict] = {}
             if cands:
                 matchup_key = _digest(
@@ -425,7 +440,7 @@ def run(job_id: str, params: dict) -> dict:
 
         if params.get("render", True):
             if out["events"]:
-                with rep.stage("render", 80, 96) as tick:
+                with rep.stage("render") as tick:
                     try:
                         video_path = str(work / "analysis.mp4")
                         thumbs = render.render(
@@ -455,7 +470,7 @@ def run(job_id: str, params: dict) -> dict:
                             else type(exc).__name__,
                         )
             else:
-                with rep.stage("render", 80, 96):
+                with rep.stage("render"):
                     issues = (out.get("quality") or {}).get("issues") or []
                     if "no_events" in issues:
                         reason = "No confirmed actions were detected in this clip."

@@ -1,8 +1,10 @@
 # Production hardening verification and rollout
 
-Status as of 2026-12-27: implemented locally on the production-hardening branch.
-Hosted CI, staging deployment, live provider integrations and approval remain
-release gates.
+Status as of 2026-12-27: the original hardening revision passed hosted CI.
+The subsequent schema 5 release includes versioned migrations, durable job
+leases, transactional outbox delivery, shared contracts, and artifact integrity
+verification. Isolated managed-database rehearsal has passed. Hosted staging
+application deployment, provider integrations and approval remain release gates.
 
 ## Local results
 
@@ -29,6 +31,31 @@ with upstream Auth0 dynamic dependency warnings. Repeating the Turbopack build
 was blocked by the execution environment's internal port-binding restriction.
 Hosted CI should confirm the default production build on the final revision.
 
+## Schema 5 release rehearsal
+
+- Local Node 22 full checks passed with 629 server unit tests and 1,009 web
+  tests. Python 3.14 passed 251 engine tests and Ruff; S3 integration is
+  exercised in the hosted CI database/media job.
+- Fresh disposable PostgreSQL 17: 32 academy, authorization, queue, privacy,
+  lease, outbox and rate-limit integration tests passed. The original
+  retention test and additional execution-history retention regression passed
+  separately.
+- The dedicated Neon `coachxyz-staging` project supplied a copied staging-only
+  release branch. On synthetic records, schema 3 initialized before the
+  upgrade. A recovery branch was created before applying schema 5. The
+  upgrade and a second initialization passed; both branches retained nine
+  analysis rows, 12 accounts, 13 membership rows and 12 queue rows. The
+  recovery branch retained schema 3 while the release branch reached schema 5.
+- A separate fresh database on the release branch passed the 32-test
+  managed-database suite plus the final execution-history retention regression, including the four-role HTTP journey. The longer
+  timeout accommodates remote database round trips. No production connection
+  string, user records or storage objects were used.
+- GitHub's deployment environments currently lack reviewer protection and
+  the three scoped deploy hooks have not been configured. The manual release
+  workflow now checks for configured reviewers before dispatching a protected
+  job. Provider dashboards must also have automatic production deployment
+  disabled before merging.
+
 ## Approval gates
 
 Before starting hosted staging, obtain explicit approval for the target
@@ -39,9 +66,9 @@ and product review completes.
 
 Staging should then verify:
 
-- Managed Postgres backup restore to a separate branch, schema version 3
-  initialization twice, existing account links, data counts, job queue
-  recovery, and tenant isolation.
+- Managed Postgres backup recovery to a separate branch, schema upgrade to
+  version 5 and repeat initialization, existing account links, data counts,
+  job queue recovery, and tenant isolation (synthetic staging branch passed).
 - Auth0 sign-in and invitation acceptance with owner, head coach, junior
   coach and athlete test accounts, including real callback and email
   verification behavior.
@@ -74,7 +101,7 @@ Staging should then verify:
    Keep retention deletion disabled or in preview until the operator approves
    the observed candidate counts. Monitor failures and cancellation backlog.
 5. For a failed rollout, stop new writes and drain or preserve queued work.
-   Prefer a schema-compatible corrective revision. Schema version 3's
+   Prefer a schema-compatible corrective revision. Schema version 5's
    downgrade guard intentionally rejects an older server against a newer DB.
    Returning to the old schema requires a separately approved restoration or
    forward migration with reconciliation of all intervening writes. A database
@@ -82,5 +109,5 @@ Staging should then verify:
 6. Rehearse the procedure on staging and record evidence before enabling
    destructive retention or claiming recovery guarantees.
 
-No hosted deployment, merge or production migration was performed during the
-local hardening work.
+No production deployment, merge or production migration was performed during
+these checks.

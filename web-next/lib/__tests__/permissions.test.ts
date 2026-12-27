@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { ORG_MEMBER_ROLES, type OrgMemberRole } from '@/lib/members'
+import { ORG_MEMBER_INVITE_ROLES, ORG_MEMBER_ROLES, type OrgMemberRole } from '@/lib/members'
 import {
   AUTH_USER_ALLOWED_MEMBER_ROLES,
   MEMBER_INVITE_ROLES,
@@ -213,5 +213,46 @@ describe('auth-user cross-account floor (dashboard stats + analyses)', () => {
       expect(hasPermission(role, 'analysis.read'), `role: ${role}`).toBe(true)
     }
     expect(AUTH_USER_ALLOWED_MEMBER_ROLES.includes('player')).toBe(false)
+  })
+})
+
+// Shared contract file at the repository root (contracts/README.md).
+const rolesContract = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, '../../../contracts/api/roles.v1.json'), 'utf8'),
+) as {
+  user_roles: string[]
+  org_member_roles: string[]
+  org_member_invite_roles: string[]
+  permissions: Permission[]
+  grants: string[]
+  role_permissions: Record<OrgMemberRole, Permission[]>
+  route_floors: {
+    report_send_roles: OrgMemberRole[]
+    team_delete_roles: OrgMemberRole[]
+    member_invite_roles: OrgMemberRole[]
+    auth_user_allowed_member_roles: OrgMemberRole[]
+  }
+}
+
+describe('shared roles contract (contracts/api/roles.v1.json)', () => {
+  test('org roles and invite roles match the shared contract', () => {
+    expect([...ORG_MEMBER_ROLES]).toEqual(rolesContract.org_member_roles)
+    expect([...ORG_MEMBER_INVITE_ROLES]).toEqual(rolesContract.org_member_invite_roles)
+  })
+
+  test('permission vocabulary and matrix match the shared contract', () => {
+    expect([...PERMISSIONS]).toEqual(rolesContract.permissions)
+    for (const role of ORG_MEMBER_ROLES) {
+      expect([...ROLE_PERMISSIONS[role]], role).toEqual(rolesContract.role_permissions[role])
+    }
+  })
+
+  test('route floors match the shared contract', () => {
+    expect([...REPORT_SEND_ROLES]).toEqual(rolesContract.route_floors.report_send_roles)
+    expect([...TEAM_DELETE_ROLES]).toEqual(rolesContract.route_floors.team_delete_roles)
+    expect([...MEMBER_INVITE_ROLES]).toEqual(rolesContract.route_floors.member_invite_roles)
+    expect([...AUTH_USER_ALLOWED_MEMBER_ROLES]).toEqual(
+      rolesContract.route_floors.auth_user_allowed_member_roles,
+    )
   })
 })

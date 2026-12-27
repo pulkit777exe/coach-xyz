@@ -99,9 +99,12 @@ export const requeueExhaustedClaim = async (job: DurableJob): Promise<boolean> =
       set status = 'queued',
           next_attempt_at = now(),
           max_attempts = greatest(max_attempts, ${job.attempts + 1}),
+          lease_token = null,
+          lease_expires_at = null,
           updated_at = now()
       where kind = 'analysis' and key = ${job.key} and status = 'processing'
         and attempts = ${job.attempts}
+        and lease_token is not distinct from ${job.lease_token ?? null}::text
       returning key;
     `,
   )
@@ -115,10 +118,13 @@ export const failExhaustedClaim = async (job: DurableJob, reason: string): Promi
       update server_jobs
       set status = 'failed',
           finished_at = now(),
+          lease_token = null,
+          lease_expires_at = null,
           last_error = ${reason.slice(0, 2000)},
           updated_at = now()
       where kind = 'analysis' and key = ${job.key} and status = 'processing'
         and attempts = ${job.attempts}
+        and lease_token is not distinct from ${job.lease_token ?? null}::text
       returning key;
     `,
   )
@@ -145,7 +151,8 @@ export async function recoverExhaustedAnalysisClaim(
   const payload = job.payload as unknown as AnalysisPayload
   const requeue = deps.requeueClaim ?? ((j: DurableJob) => requeueExhaustedClaim(j))
   const complete =
-    deps.completeClaim ?? ((j: DurableJob) => completeJob('analysis', j.key, j.attempts))
+    deps.completeClaim ??
+    ((j: DurableJob) => completeJob('analysis', j.key, j.attempts, j.lease_token))
   const fail = deps.failClaim ?? ((j: DurableJob, reason: string) => failExhaustedClaim(j, reason))
   let status: EngineStatusResult
   try {

@@ -102,9 +102,16 @@ class S3(Local):
             return False
 
     def size(self, key: str) -> int:
-        return int(
-            self.client.head_object(Bucket=self.bucket, Key=key)["ContentLength"]
-        )
+        from botocore.exceptions import ClientError
+
+        try:
+            return int(
+                self.client.head_object(Bucket=self.bucket, Key=key)["ContentLength"]
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                raise FileNotFoundError(key) from exc
+            raise
 
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)

@@ -206,6 +206,10 @@ def test_outputs_are_published_as_artifacts_and_the_video_plays(video, wait, tmp
         "analysis.mp4",
         "thumbs/event_1.jpg",
     } <= names
+    started = [
+        e["data"] for e in events.read("j2") if e["type"] == "stage.started"
+    ]
+    assert started and all(item.get("version") for item in started)
     path = storage.backend().path(storage.result_key("j2", "analysis.mp4"))
     probe = subprocess.run(
         [
@@ -245,6 +249,8 @@ def test_outputs_are_published_as_artifacts_and_the_video_plays(video, wait, tmp
         storage.backend().path(storage.result_key("j2", "manifest.json")).read_text()
     )
     assert manifest["sport_pack"]["sha256"] and manifest["prompt"]["hash"]
+    assert manifest["stages"]["track"] == "1"
+    assert len(manifest["pipeline_contract"]) == 64
 
 
 def test_research_mode_is_fail_closed_and_stamped_on_the_manifest(video, wait):

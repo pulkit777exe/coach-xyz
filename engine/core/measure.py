@@ -21,13 +21,15 @@ import numpy as np
 
 from . import evidence
 from . import geometry as g
+from .quality import (
+    MIN_MEASURED_COVERAGE,
+    MIN_SCORING_CONFIDENCE,
+    MIN_SUBJECT_HEIGHT_PX,
+)
 from .sports import Criterion, Pack
 from .track import Track
 
-MIN_MEASURED_COVERAGE = 0.65
-MIN_SCORING_CONFIDENCE = 0.5
 HALF_WINDOW = 2
-MIN_SUBJECT_HEIGHT_PX = 64  # conservative baseline, calibrate on annotated footage
 UNIT = "deg"
 
 

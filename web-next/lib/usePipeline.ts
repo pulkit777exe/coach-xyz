@@ -13,6 +13,8 @@ import {
   type JobPollingController,
 } from '@/lib/jobPolling'
 import { mapEngineStateToPipeline } from '@/lib/pipelineState'
+import { subscribeReconnect } from '@/lib/reconnect'
+import { cancelAnalysis as cancelAnalysisRequest } from '@/lib/library'
 import { useScanFlow } from '@/lib/useScanFlow'
 import type { ScanPhase } from '@/lib/useScanFlow'
 import type { PipelineState, ScanResult, JobStatus, UploadProgress } from '@/types'
@@ -26,6 +28,10 @@ export interface PipelineActions {
   /** Switch the selecting view between scanned perspectives. */
   handleAngleChange: (angle: string) => void
   handleRetry: () => void
+  /** Cancel an in-flight analysis and return to the upload/select state. */
+  handleCancel: () => void
+  /** Re-poll immediately instead of waiting for the next interval/backoff. */
+  handleRefreshStatus: () => void
   handleReset: () => void
   handleStartChat: () => void
   handleBackToResults: () => void
@@ -135,6 +141,8 @@ export type PipelineEvent =
   | { type: 'angleChange'; angle: string }
   | { type: 'player'; index: number; selection?: AnalysisSelection }
   | { type: 'retry' }
+  | { type: 'cancel' }
+  | { type: 'refresh' }
   | { type: 'reset' }
   | { type: 'chat' }
   | { type: 'back' }
@@ -157,6 +165,8 @@ export interface PipelineServices {
   now?: () => number
   /** Player refreshes its analyses list on completion; coach omits. */
   onCompleted?: () => void
+  /** Cancel an active analysis job (defaults to the signed-in cancel route). */
+  cancelAnalysisImpl?: (jobId: string) => Promise<{ cancelled: boolean }>
 }
 
 export function usePipeline(
@@ -267,6 +277,13 @@ export function usePipeline(
   useEffect(() => {
     return () => stopPolling()
   }, [stopPolling])
+
+  // Re-check immediately when the tab becomes visible or the network returns.
+  useEffect(() => subscribeReconnect(() => pollControllerRef.current?.refresh()), [])
+
+  const handleRefreshStatus = useCallback(() => {
+    pollControllerRef.current?.refresh()
+  }, [])
 
   // ── Resume from initialJobId ────────────────────────────────────────────
   useEffect(() => {
@@ -517,6 +534,30 @@ export function usePipeline(
     setJobPhase(null)
   }, [stopPolling, flow])
 
+  const handleCancel = useCallback(() => {
+    if (!jobId) {
+      handleReset()
+      return
+    }
+    const cancelImpl =
+      overrides?.cancelAnalysisImpl ??
+      (auth0Id ? (id: string) => cancelAnalysisRequest(auth0Id, id) : null)
+    if (!cancelImpl) {
+      // Anonymous jobs have no account-scoped cancel route; stop watching
+      // and return to upload so the user is not stuck on progress.
+      handleReset()
+      return
+    }
+    cancelImpl(jobId)
+      .then(() => {
+        handleReset()
+      })
+      .catch((error: unknown) => {
+        const err = toCoachAIError(error)
+        notifyErrorOnce(err.code, err.message)
+      })
+  }, [auth0Id, jobId, overrides?.cancelAnalysisImpl, handleReset, notifyErrorOnce])
+
   const handleStartChat = useCallback(() => {
     setJobPhase('chatting')
   }, [])
@@ -555,6 +596,12 @@ export function usePipeline(
         case 'retry':
           handleRetry()
           break
+        case 'cancel':
+          handleCancel()
+          break
+        case 'refresh':
+          handleRefreshStatus()
+          break
         case 'reset':
           handleReset()
           break
@@ -571,6 +618,8 @@ export function usePipeline(
       handleAddAngle,
       flow,
       handleRetry,
+      handleCancel,
+      handleRefreshStatus,
       handleReset,
       handleStartChat,
       handleBackToResults,
@@ -593,6 +642,8 @@ export function usePipeline(
     handleAddAngle,
     handleAngleChange: flow.handleAngleChange,
     handleRetry,
+    handleCancel,
+    handleRefreshStatus,
     handleReset,
     handleStartChat,
     handleBackToResults,

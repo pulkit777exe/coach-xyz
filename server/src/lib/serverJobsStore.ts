@@ -27,9 +27,14 @@ export interface DurableJob<T = Record<string, unknown>> {
   last_error: string | null
   started_at: Date | string | null
   finished_at: Date | string | null
+  /** Fencing token for the current worker claim (null when not processing). */
+  lease_token?: string | null
+  lease_expires_at?: Date | string | null
 }
 
 export const DEFAULT_MAX_ATTEMPTS = 3
+/** Default worker lease; heartbeats renew it while a job is being processed. */
+export const DEFAULT_LEASE_MS = 13 * 60 * 1000
 export const RETRY_BACKOFF_MS = 5_000
 export const RETRY_BACKOFF_CAP_MS = 5 * 60_000
 
@@ -38,6 +43,16 @@ export const retryDelayMs = (attempts: number): number =>
 
 export interface EnqueueOptions {
   priority?: number
+  maxAttempts?: number
+}
+
+/** Optional outbox event written atomically with a terminal job transition. */
+export interface JobOutboxEnqueue {
+  eventType: string
+  aggregateKind: string
+  aggregateKey: string
+  dedupeKey?: string | null
+  payload: Record<string, unknown>
   maxAttempts?: number
 }
 
@@ -67,28 +82,58 @@ export const enqueueDurableJob = async <T extends Record<string, unknown>>(
 }
 
 /** Claim up to `limit` due jobs atomically. Jobs claimed stay `processing`
- * until a worker completes/fails/releases them. */
+ * until a worker completes/fails/releases them. Every claim rotates a fresh
+ * fencing lease token, appends a `job_attempts` row and records a `job_events`
+ * entry in the same statement. */
 export const claimDueJobs = async <T = Record<string, unknown>>(
   kind: DurableJobKind,
   limit: number,
+  opts: { leaseMs?: number } = {},
 ): Promise<DurableJob<T>[]> => {
+  const leaseMs = Math.max(1_000, Math.floor(opts.leaseMs ?? DEFAULT_LEASE_MS))
   const claimed = await withHistoryStore(
     (db) =>
       db<DurableJob<T>[]>`
-        update server_jobs set
-          status = 'processing',
-          attempts = attempts + 1,
-          started_at = now(),
-          updated_at = now()
-        where (kind, key) in (
-          select kind, key from server_jobs
-          where kind = ${kind} and status = 'queued' and next_attempt_at <= now()
-          order by priority desc, next_attempt_at asc
-          limit ${Math.max(1, Math.floor(limit))}
-          for update skip locked
+        with claimed as (
+          update server_jobs set
+            status = 'processing',
+            attempts = attempts + 1,
+            started_at = now(),
+            lease_token = gen_random_uuid()::text,
+            lease_expires_at = now() + (${leaseMs} || ' milliseconds')::interval,
+            updated_at = now()
+          where (kind, key) in (
+            select kind, key from server_jobs
+            where kind = ${kind} and status = 'queued' and next_attempt_at <= now()
+            order by priority desc, next_attempt_at asc
+            limit ${Math.max(1, Math.floor(limit))}
+            for update skip locked
+          )
+          returning kind, key, payload, priority, status, attempts, max_attempts,
+                    next_attempt_at, last_error, started_at, finished_at,
+                    lease_token, lease_expires_at
+        ),
+        attempt_rows as (
+          insert into job_attempts (job_kind, job_key, attempt, lease_token, status, started_at)
+          select kind, key, attempts, lease_token, 'running', now() from claimed
+          on conflict (job_kind, job_key, attempt) do update set
+            lease_token = excluded.lease_token,
+            status = 'running',
+            error_code = null,
+            error_message = null,
+            started_at = now(),
+            finished_at = null,
+            updated_at = now()
+          returning 1
+        ),
+        event_rows as (
+          insert into job_events (job_kind, job_key, attempt, event_type, payload)
+          select kind, key, attempts, 'claimed',
+                 jsonb_build_object('lease_expires_at', lease_expires_at)
+          from claimed
+          returning 1
         )
-        returning kind, key, payload, priority, status, attempts, max_attempts,
-                  next_attempt_at, last_error, started_at, finished_at;
+        select * from claimed;
       `,
   )
   return claimed ?? []
@@ -99,28 +144,77 @@ export const renewJobClaim = async (
   kind: DurableJobKind,
   key: string,
   attempt: number,
-): Promise<void> => {
-  await withHistoryStore(async (db) => {
-    await db`
-      update server_jobs set started_at = now(), updated_at = now()
-      where kind = ${kind} and key = ${key} and status = 'processing' and attempts = ${attempt};
-    `
-  })
+  leaseToken?: string | null,
+  opts: { leaseMs?: number } = {},
+): Promise<boolean> => {
+  const leaseMs = Math.max(1_000, Math.floor(opts.leaseMs ?? DEFAULT_LEASE_MS))
+  const rows = await withHistoryStore(
+    (db) =>
+      db<{ key: string }[]>`
+      update server_jobs set
+        started_at = now(),
+        lease_expires_at = now() + (${leaseMs} || ' milliseconds')::interval,
+        updated_at = now()
+      where kind = ${kind} and key = ${key} and status = 'processing' and attempts = ${attempt}
+        and lease_token is not distinct from ${leaseToken ?? null}::text
+      returning key;
+    `,
+  )
+  return Boolean(rows?.[0])
 }
 
 export const completeJob = async (
   kind: DurableJobKind,
   key: string,
   attempt?: number,
+  leaseToken?: string | null,
+  outbox?: JobOutboxEnqueue,
 ): Promise<boolean> => {
+  const outboxMaxAttempts =
+    outbox?.maxAttempts && outbox.maxAttempts > 0 ? Math.floor(outbox.maxAttempts) : 5
   const rows = await withHistoryStore(
     (db) =>
       db<{ key: string }[]>`
-      update server_jobs
-      set status = 'completed', finished_at = now(), updated_at = now(), last_error = null
-      where kind = ${kind} and key = ${key} and status = 'processing'
-        and (${attempt ?? null}::int is null or attempts = ${attempt ?? null})
-      returning key;
+      with completed as (
+        update server_jobs
+        set status = 'completed', finished_at = now(), updated_at = now(), last_error = null,
+            lease_token = null, lease_expires_at = null
+        where kind = ${kind} and key = ${key} and status = 'processing'
+          and (${attempt ?? null}::int is null or attempts = ${attempt ?? null})
+          and lease_token is not distinct from ${leaseToken ?? null}::text
+        returning kind, key, attempts
+      ),
+      attempt_rows as (
+        update job_attempts a
+        set status = 'completed', finished_at = now(), updated_at = now()
+        from completed c
+        where a.job_kind = c.kind and a.job_key = c.key and a.attempt = c.attempts
+        returning 1
+      ),
+      event_rows as (
+        insert into job_events (job_kind, job_key, attempt, event_type, payload)
+        select kind, key, attempts, 'completed', '{}'::jsonb from completed
+        returning 1
+      ),
+      outbox_rows as (
+        insert into outbox_events (
+          event_type, aggregate_kind, aggregate_key, dedupe_key, payload,
+          max_attempts, next_attempt_at
+        )
+        select
+          ${outbox?.eventType ?? null}::text,
+          ${outbox?.aggregateKind ?? null}::text,
+          ${outbox?.aggregateKey ?? null}::text,
+          ${outbox?.dedupeKey ?? null}::text,
+          ${JSON.stringify(outbox?.payload ?? {})}::text::jsonb,
+          ${outboxMaxAttempts}::int,
+          now()
+        from completed
+        where ${Boolean(outbox)}::boolean
+        on conflict (dedupe_key) where dedupe_key is not null do nothing
+        returning 1
+      )
+      select key from completed;
     `,
   )
   return Boolean(rows?.[0])
@@ -131,6 +225,10 @@ export interface JobFailure {
   /** When true the job goes straight to failed; otherwise it sleeps and retries. */
   permanent?: boolean
   attempt?: number
+  /** Fencing token from the claim; stale workers are rejected when supplied. */
+  leaseToken?: string | null
+  /** Outbox event written only when this failure transitions the job to failed. */
+  outbox?: JobOutboxEnqueue
 }
 
 /** Record a failure; returns the new status so the caller can mirror it.
@@ -142,26 +240,72 @@ export const failJob = async (
   failure: JobFailure,
 ): Promise<DurableJobStatus | 'lease_lost'> => {
   const permanent = failure.permanent ?? false
+  const message = failure.message.slice(0, 2000)
+  const outbox = failure.outbox
+  const outboxMaxAttempts =
+    outbox?.maxAttempts && outbox.maxAttempts > 0 ? Math.floor(outbox.maxAttempts) : 5
   const rows = await withHistoryStore(
     (db) =>
       db<{ status: string }[]>`
-        update server_jobs set
-          status = case when ${permanent} or attempts >= max_attempts then 'failed' else 'queued' end,
-          next_attempt_at = case when ${permanent} or attempts >= max_attempts then next_attempt_at
-                                  else greatest(
-                                    next_attempt_at,
-                                    now() + (
-                                      least(${RETRY_BACKOFF_CAP_MS}::bigint,
-                                            ${RETRY_BACKOFF_MS}::bigint *
-                                            power(2, greatest(attempts - 1, 0)))::bigint
-                                      || ' milliseconds')::interval
-                                  ) end,
-          finished_at = case when ${permanent} or attempts >= max_attempts then now() end,
-          last_error = ${failure.message.slice(0, 2000)},
-          updated_at = now()
-        where kind = ${kind} and key = ${key} and status = 'processing'
-          and (${failure.attempt ?? null}::int is null or attempts = ${failure.attempt ?? null})
-        returning status;
+        with failed as (
+          update server_jobs set
+            status = case when ${permanent} or attempts >= max_attempts then 'failed' else 'queued' end,
+            next_attempt_at = case when ${permanent} or attempts >= max_attempts then next_attempt_at
+                                    else greatest(
+                                      next_attempt_at,
+                                      now() + (
+                                        least(${RETRY_BACKOFF_CAP_MS}::bigint,
+                                              ${RETRY_BACKOFF_MS}::bigint *
+                                              power(2, greatest(attempts - 1, 0)))::bigint
+                                        || ' milliseconds')::interval
+                                    ) end,
+            finished_at = case when ${permanent} or attempts >= max_attempts then now() end,
+            lease_token = null,
+            lease_expires_at = null,
+            last_error = ${message},
+            updated_at = now()
+          where kind = ${kind} and key = ${key} and status = 'processing'
+            and (${failure.attempt ?? null}::int is null or attempts = ${failure.attempt ?? null})
+            and lease_token is not distinct from ${failure.leaseToken ?? null}::text
+          returning kind, key, attempts, status
+        ),
+        attempt_rows as (
+          update job_attempts a
+          set status = case when f.status = 'failed' then 'failed' else 'retry_scheduled' end,
+              error_message = ${message},
+              finished_at = case when f.status = 'failed' then now() else null end,
+              updated_at = now()
+          from failed f
+          where a.job_kind = f.kind and a.job_key = f.key and a.attempt = f.attempts
+          returning 1
+        ),
+        event_rows as (
+          insert into job_events (job_kind, job_key, attempt, event_type, payload)
+          select kind, key, attempts,
+                 case when status = 'failed' then 'failed' else 'retry_scheduled' end,
+                 jsonb_build_object('message', ${message}::text, 'permanent', ${permanent}::boolean)
+          from failed
+          returning 1
+        ),
+        outbox_rows as (
+          insert into outbox_events (
+            event_type, aggregate_kind, aggregate_key, dedupe_key, payload,
+            max_attempts, next_attempt_at
+          )
+          select
+            ${outbox?.eventType ?? null}::text,
+            ${outbox?.aggregateKind ?? null}::text,
+            ${outbox?.aggregateKey ?? null}::text,
+            ${outbox?.dedupeKey ?? null}::text,
+            ${JSON.stringify(outbox?.payload ?? {})}::text::jsonb,
+            ${outboxMaxAttempts}::int,
+            now()
+          from failed f
+          where ${Boolean(outbox)}::boolean and f.status = 'failed'
+          on conflict (dedupe_key) where dedupe_key is not null do nothing
+          returning 1
+        )
+        select status from failed;
       `,
   )
   return (rows?.[0]?.status as DurableJobStatus | undefined) ?? 'lease_lost'
@@ -176,22 +320,40 @@ export const reclaimStuckJobs = async (
   const rows = await withHistoryStore(
     (db) =>
       db<DurableJob<Record<string, unknown>>[]>`
-        update server_jobs set
-          status = 'queued',
-          next_attempt_at = now(),
-          last_error = coalesce(last_error, '') || '; requeued by stuck-job sweep',
-          updated_at = now()
-        where (kind, key) in (
-          select kind, key from server_jobs
-          where kind = ${kind} and status = 'processing'
-            and started_at is not null
-            and started_at < now() - (${Math.max(1, olderThanMs)} || ' milliseconds')::interval
-            and attempts < max_attempts
-          limit ${Math.max(1, Math.floor(limit))}
-          for update skip locked
+        with reclaimed as (
+          update server_jobs set
+            status = 'queued',
+            next_attempt_at = now(),
+            lease_token = null,
+            lease_expires_at = null,
+            last_error = coalesce(last_error, '') || '; requeued by stuck-job sweep',
+            updated_at = now()
+          where (kind, key) in (
+            select kind, key from server_jobs
+            where kind = ${kind} and status = 'processing'
+              and (lease_expires_at <= now() or (lease_expires_at is null and
+                started_at < now() - (${Math.max(1, olderThanMs)} || ' milliseconds')::interval))
+              and attempts < max_attempts
+            limit ${Math.max(1, Math.floor(limit))}
+            for update skip locked
+          )
+          returning kind, key, payload, priority, status, attempts, max_attempts,
+                    next_attempt_at, last_error, started_at, finished_at,
+                    lease_token, lease_expires_at
+        ),
+        attempt_rows as (
+          update job_attempts a
+          set status = 'lease_lost', finished_at = now(), updated_at = now()
+          from reclaimed r
+          where a.job_kind = r.kind and a.job_key = r.key and a.attempt = r.attempts
+          returning 1
+        ),
+        event_rows as (
+          insert into job_events (job_kind, job_key, attempt, event_type, payload)
+          select kind, key, attempts, 'requeued_stuck', '{}'::jsonb from reclaimed
+          returning 1
         )
-        returning kind, key, payload, priority, status, attempts, max_attempts,
-                  next_attempt_at, last_error, started_at, finished_at;
+        select * from reclaimed;
       `,
   )
   return rows ?? []
@@ -199,7 +361,8 @@ export const reclaimStuckJobs = async (
 
 /**
  * Atomically claim exhausted processing jobs for reconciliation. Keeps them in
- * `processing` but renews the lease so another sweeper will not pick them up.
+ * `processing` but rotates the lease so another sweeper or stale worker will
+ * not pick them up / overwrite them.
  */
 export const claimExhaustedJobs = async (
   kind: DurableJobKind,
@@ -209,21 +372,32 @@ export const claimExhaustedJobs = async (
   const rows = await withHistoryStore(
     (db) =>
       db<DurableJob<Record<string, unknown>>[]>`
-        update server_jobs set
-          started_at = now(),
-          last_error = coalesce(last_error, '') || '; claimed by stuck-job sweep',
-          updated_at = now()
-        where (kind, key) in (
-          select kind, key from server_jobs
-          where kind = ${kind} and status = 'processing'
-            and started_at is not null
-            and started_at < now() - (${Math.max(1, olderThanMs)} || ' milliseconds')::interval
-            and attempts >= max_attempts
-          limit ${Math.max(1, Math.floor(limit))}
-          for update skip locked
+        with claimed as (
+          update server_jobs set
+            started_at = now(),
+            lease_token = gen_random_uuid()::text,
+            lease_expires_at = now() + (${DEFAULT_LEASE_MS} || ' milliseconds')::interval,
+            last_error = coalesce(last_error, '') || '; claimed by stuck-job sweep',
+            updated_at = now()
+          where (kind, key) in (
+            select kind, key from server_jobs
+            where kind = ${kind} and status = 'processing'
+              and (lease_expires_at <= now() or (lease_expires_at is null and
+                started_at < now() - (${Math.max(1, olderThanMs)} || ' milliseconds')::interval))
+              and attempts >= max_attempts
+            limit ${Math.max(1, Math.floor(limit))}
+            for update skip locked
+          )
+          returning kind, key, payload, priority, status, attempts, max_attempts,
+                    next_attempt_at, last_error, started_at, finished_at,
+                    lease_token, lease_expires_at
+        ),
+        event_rows as (
+          insert into job_events (job_kind, job_key, attempt, event_type, payload)
+          select kind, key, attempts, 'exhausted_claim', '{}'::jsonb from claimed
+          returning 1
         )
-        returning kind, key, payload, priority, status, attempts, max_attempts,
-                  next_attempt_at, last_error, started_at, finished_at;
+        select * from claimed;
       `,
   )
   return rows ?? []
@@ -238,22 +412,40 @@ export const failStuckJobs = async (
   const rows = await withHistoryStore(
     (db) =>
       db<DurableJob<Record<string, unknown>>[]>`
-        update server_jobs set
-          status = 'failed',
-          finished_at = now(),
-          last_error = coalesce(last_error, '') || '; failed by stuck-job sweep',
-          updated_at = now()
-        where (kind, key) in (
-          select kind, key from server_jobs
-          where kind = ${kind} and status = 'processing'
-            and started_at is not null
-            and started_at < now() - (${Math.max(1, olderThanMs)} || ' milliseconds')::interval
-            and attempts >= max_attempts
-          limit ${Math.max(1, Math.floor(limit))}
-          for update skip locked
+        with failed as (
+          update server_jobs set
+            status = 'failed',
+            finished_at = now(),
+            lease_token = null,
+            lease_expires_at = null,
+            last_error = coalesce(last_error, '') || '; failed by stuck-job sweep',
+            updated_at = now()
+          where (kind, key) in (
+            select kind, key from server_jobs
+            where kind = ${kind} and status = 'processing'
+              and (lease_expires_at <= now() or (lease_expires_at is null and
+                started_at < now() - (${Math.max(1, olderThanMs)} || ' milliseconds')::interval))
+              and attempts >= max_attempts
+            limit ${Math.max(1, Math.floor(limit))}
+            for update skip locked
+          )
+          returning kind, key, payload, priority, status, attempts, max_attempts,
+                    next_attempt_at, last_error, started_at, finished_at,
+                    lease_token, lease_expires_at
+        ),
+        attempt_rows as (
+          update job_attempts a
+          set status = 'failed', finished_at = now(), updated_at = now()
+          from failed f
+          where a.job_kind = f.kind and a.job_key = f.key and a.attempt = f.attempts
+          returning 1
+        ),
+        event_rows as (
+          insert into job_events (job_kind, job_key, attempt, event_type, payload)
+          select kind, key, attempts, 'failed_stuck', '{}'::jsonb from failed
+          returning 1
         )
-        returning kind, key, payload, priority, status, attempts, max_attempts,
-                  next_attempt_at, last_error, started_at, finished_at;
+        select * from failed;
       `,
   )
   return rows ?? []
@@ -327,6 +519,72 @@ export const queueCounts = async (
   }
 }
 
+export interface JobAttemptRow {
+  id: number | string
+  job_kind: DurableJobKind
+  job_key: string
+  attempt: number
+  lease_token: string | null
+  status: string
+  error_code: string | null
+  error_message: string | null
+  metadata: Record<string, unknown>
+  started_at: Date | string
+  finished_at: Date | string | null
+}
+
+export interface JobEventRow {
+  id: number | string
+  job_kind: DurableJobKind
+  job_key: string
+  attempt: number | null
+  event_type: string
+  payload: Record<string, unknown>
+  created_at: Date | string
+}
+
+/** Attempt history for a durable job, newest first. */
+export const listJobAttempts = async (
+  kind: DurableJobKind,
+  key: string,
+  limit = 20,
+): Promise<JobAttemptRow[]> =>
+  (await withHistoryStore(
+    (db) =>
+      db<JobAttemptRow[]>`
+      select id, job_kind, job_key, attempt, lease_token, status,
+             error_code, error_message, metadata, started_at, finished_at
+      from job_attempts
+      where job_kind = ${kind} and job_key = ${key}
+      order by attempt desc
+      limit ${Math.min(Math.max(1, Math.floor(limit)), 200)};
+    `,
+  )) ?? []
+
+/** Append-only event timeline for a durable job, newest first. */
+export const listJobEvents = async (
+  kind: DurableJobKind,
+  key: string,
+  limit = 50,
+): Promise<JobEventRow[]> =>
+  (await withHistoryStore(
+    (db) =>
+      db<JobEventRow[]>`
+      select id, job_kind, job_key, attempt, event_type, payload, created_at
+      from job_events
+      where job_kind = ${kind} and job_key = ${key}
+      order by id desc
+      limit ${Math.min(Math.max(1, Math.floor(limit)), 500)};
+    `,
+  )) ?? []
+
 /** Terminal rows past retention are pruned by the daily sweep. */
 export const pruneTerminalJobs = async (retentionMs: number): Promise<number> =>
   retainRows('server_jobs', Math.max(1, retentionMs))
+
+export const pruneJobExecutionRecords = async (retentionMs: number): Promise<number> => {
+  const age = Math.max(1, retentionMs)
+  const attempts = await retainRows('job_attempts', age)
+  const events = await retainRows('job_events', age)
+  return attempts + events
+}

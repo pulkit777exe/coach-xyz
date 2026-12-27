@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
-from . import config, db, events, storage
+from . import artifacts, config, context, db, events, storage
 from .errors import Cancelled, EngineError, not_found
 
 log = logging.getLogger("engine.jobs")
@@ -151,6 +151,7 @@ def retry(job_id: str) -> dict:
             "degraded='[]' WHERE id=?",
             (job_id,),
         )
+        artifacts.delete_for_job(job_id)
         events.emit(job_id, "job.queued", {"retry": True})
     submit(job_id)
     return require(job_id)
@@ -175,6 +176,14 @@ def _finish(
 
 
 def _run(job_id: str) -> None:
+    job_token = context.set_job_id(job_id)
+    try:
+        _run_claimed(job_id)
+    finally:
+        context.reset_job_id(job_token)
+
+
+def _run_claimed(job_id: str) -> None:
     from . import pipeline
 
     job = get(job_id)
@@ -214,6 +223,7 @@ def _run(job_id: str) -> None:
         if is_cancelled(job_id):
             try:
                 storage.backend().delete_prefix(f"results/{job_id}/")
+                artifacts.delete_for_job(job_id)
             except Exception:
                 log.exception("failed to remove cancelled job artifacts: %s", job_id)
 
@@ -253,6 +263,7 @@ def purge(*, preview: bool = False) -> int:
             ):
                 continue
             store.delete_prefix(f"results/{row['id']}/")
+            artifacts.delete_for_job(row["id"])
             db.run("DELETE FROM events WHERE stream=?", (row["id"],))
             db.run("DELETE FROM jobs WHERE id=?", (row["id"],))
             removed += 1

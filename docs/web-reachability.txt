@@ -1,15 +1,15 @@
 web-next source reachability from tests
 ========================================================================
-source files                     273
+source files                     274
 test files                       110
 
-statically imported by a test     207
+statically imported by a test     208
 loaded only by a generic sweep    3    (readdirSync enumeration, no import edge)
 touched by nothing at all         63
-  static import edge              75.8% of files
-  any loader at all (edge+sweep)  76.9% of files
+  static import edge              75.9% of files
+  any loader at all (edge+sweep)  77.0% of files
 
-lines in source                  41463
+lines in source                  41549
 lines in untouched files         4760  (11.5%)
 
 touched by nothing, by top-level directory

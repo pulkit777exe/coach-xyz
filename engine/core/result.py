@@ -19,6 +19,9 @@ from . import (
     performance,
     provenance,
 )
+from . import (
+    quality as quality_policy,
+)
 from .judge import Judgement
 from .motion import Candidate
 from .sports import Pack
@@ -713,7 +716,7 @@ def build(
         and (selected["first_seen"] > 1 or selected["last_seen"] < media.duration - 1)
     ):
         issues.append("subject_interval_limited")
-    if track.coverage < 0.5:
+    if track.coverage < quality_policy.MIN_TRACK_COVERAGE:
         issues.append("low_track_coverage")
         failures_list.append(
             failures.failure(
@@ -721,9 +724,13 @@ def build(
                 "track",
                 "athlete track coverage was below the minimum confidence threshold",
                 coverage=round(track.coverage, 2),
+                minimum_coverage=quality_policy.MIN_TRACK_COVERAGE,
             ).to_dict()
         )
-    if track.valid.any() and mean_conf < 0.45:
+    if (
+        track.valid.any()
+        and mean_conf < quality_policy.MIN_POSE_CONFIDENCE
+    ):
         issues.append("low_pose_confidence")
         failures_list.append(
             failures.failure(
@@ -731,6 +738,7 @@ def build(
                 "track",
                 "mean pose confidence was too low for reliable measurements",
                 mean_confidence=round(mean_conf, 2),
+                minimum_confidence=quality_policy.MIN_POSE_CONFIDENCE,
             ).to_dict()
         )
     heights = track.box[track.valid, 3] - track.box[track.valid, 1]
@@ -798,6 +806,8 @@ def build(
         "issues": issues,
         "needs_review": bool(issues),
         "partial_review": bool(event_detection.get("partial_review")),
+        "abstained": bool(issues),
+        "thresholds": quality_policy.thresholds(),
     }
     return {
         "schema_version": SCHEMA_VERSION,

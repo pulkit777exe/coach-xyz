@@ -9,7 +9,7 @@ import uuid
 
 from fastapi import APIRouter, Header, Request
 
-from core import db, events, jobs, storage
+from core import artifacts, db, events, jobs, storage
 from core.errors import EngineError
 from core.job_params import JobRequest, build_params, source_available
 
@@ -61,6 +61,14 @@ def job_result(job_id: str):
     return jobs.load_result(job_id)
 
 
+@router.get("/jobs/{job_id}/artifacts")
+def job_artifacts(job_id: str, verify: bool = False):
+    jobs.require(job_id)
+    if verify:
+        return artifacts.verify(job_id)
+    return {"artifacts": artifacts.list_for_job(job_id)}
+
+
 @router.get("/jobs/{job_id}/files/{name:path}")
 def job_file(job_id: str, name: str):
     jobs.require(job_id)
@@ -88,6 +96,7 @@ def delete_job(job_id: str, preserve_cancellation: bool = False):
         )
     storage.backend().delete_prefix(f"results/{job_id}/")
     with db.transaction():
+        artifacts.delete_for_job(job_id)
         db.run("DELETE FROM events WHERE stream=?", (job_id,))
         if preserve_cancellation:
             db.run(

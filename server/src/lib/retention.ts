@@ -48,6 +48,23 @@ const policies = {
     where:
       "t.status in ('completed', 'failed', 'cancelled') and t.finished_at < now() - ($1 * interval '1 millisecond')",
   },
+  rate_limit_buckets: {
+    where: "t.reset_at < now() - interval '1 hour'",
+  },
+  outbox_events: {
+    where:
+      "t.status in ('delivered', 'failed') and t.updated_at < now() - ($1 * interval '1 millisecond')",
+  },
+  job_attempts: {
+    where: `t.updated_at < now() - ($1 * interval '1 millisecond')
+      and not exists (select 1 from server_jobs j where j.kind = t.job_kind and j.key = t.job_key
+        and j.status in ('queued', 'processing'))`,
+  },
+  job_events: {
+    where: `t.created_at < now() - ($1 * interval '1 millisecond')
+      and not exists (select 1 from server_jobs j where j.kind = t.job_kind and j.key = t.job_key
+        and j.status in ('queued', 'processing'))`,
+  },
 } satisfies Record<string, { table?: string; where: string; update?: string }>
 
 type Policy = keyof typeof policies

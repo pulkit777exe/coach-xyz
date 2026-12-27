@@ -10,6 +10,7 @@ services:
     dockerfilePath: Dockerfile
     # Temporary free-tier engine: local data is lost on restart/redeploy.
     plan: free
+    autoDeploy: false
     healthCheckPath: /health
     envVars:
       - key: PORT
@@ -36,6 +37,7 @@ services:
     rootDir: server
     dockerfilePath: Dockerfile
     plan: free
+    autoDeploy: false
     healthCheckPath: /health
     envVars:
       - key: PORT

@@ -4,6 +4,9 @@ import { getAnalysisQueueStats, hasRecentQueuePoll } from '../lib/workerLifecycl
 import { withHistoryStore } from '../lib/historyStore'
 import { SERVICE_HEADERS, serviceTokenMatches } from '../lib/serviceGuard'
 import { buildError } from '../lib/errors'
+import { renderMetrics, setGauge } from '../lib/metrics'
+import { queueCounts } from '../lib/serverJobsStore'
+import { outboxStats } from '../lib/outbox'
 
 export const healthRoute = new Elysia({ prefix: '/health' })
   // Shallow — used by Render health check probe
@@ -117,3 +120,69 @@ export const healthRoute = new Elysia({ prefix: '/health' })
       timestamp: new Date().toISOString(),
     }
   })
+
+// Prometheus scrape endpoint. `/health/deep` is a JSON readiness probe for
+// humans/load balancers; `/metrics` is the machine-readable time series for
+// dashboards/alerts and uses the same service-secret gate when configured.
+export const metricsRoute = new Elysia({ name: 'metricsRoute' }).get(
+  '/metrics',
+  async ({ request, set }) => {
+    set.headers['Cache-Control'] = 'no-store'
+    if (!serviceTokenMatches(request.headers.get(SERVICE_HEADERS.token))) {
+      set.status = 403
+      return buildError('FORBIDDEN', 'Invalid service credentials', false)
+    }
+    for (const kind of ['analysis', 'ai_report'] as const) {
+      try {
+        const counts = await queueCounts(kind)
+        setGauge(
+          'coachxyz_queue_jobs',
+          counts.waiting,
+          { kind, status: 'waiting' },
+          'Durable jobs by kind and status',
+        )
+        setGauge(
+          'coachxyz_queue_jobs',
+          counts.failed,
+          { kind, status: 'failed' },
+          'Durable jobs by kind and status',
+        )
+      } catch {
+        // Scrapes must still succeed when Postgres is degraded; health/deep
+        // carries the dependency alarm.
+      }
+    }
+    try {
+      const stats = await outboxStats()
+      setGauge(
+        'coachxyz_outbox_events',
+        stats.pending,
+        { status: 'pending' },
+        'Transactional outbox events by status',
+      )
+      setGauge(
+        'coachxyz_outbox_events',
+        stats.processing,
+        { status: 'processing' },
+        'Transactional outbox events by status',
+      )
+      setGauge(
+        'coachxyz_outbox_events',
+        stats.failed,
+        { status: 'failed' },
+        'Transactional outbox events by status',
+      )
+      setGauge(
+        'coachxyz_outbox_oldest_pending_seconds',
+        stats.oldestPendingAgeSeconds,
+        {},
+        'Age of the oldest undelivered outbox event in seconds',
+      )
+    } catch {
+      // Scrape stays available when Postgres is degraded.
+    }
+    set.headers['Content-Type'] = 'text/plain; version=0.0.4; charset=utf-8'
+    set.status = 200
+    return renderMetrics()
+  },
+)

@@ -9,7 +9,8 @@ import {
   type CreateNotificationInput,
   type NotificationRow,
 } from './notificationsStore'
-import { getAnalysisByServerJobId } from './analyses'
+import { enqueueOutboxEvent, type OutboxEvent } from './outbox'
+import type { JobOutboxEnqueue } from './serverJobsStore'
 
 type NotificationHandler = (notification: NotificationRow) => void
 const subscribers = new Map<string, Set<NotificationHandler>>()
@@ -37,25 +38,11 @@ function publish(auth0Id: string, notification: NotificationRow) {
 /** Persist a notification and fan it out to SSE subscribers. */
 export async function createNotification(
   input: CreateNotificationInput,
+  eventId?: string,
 ): Promise<NotificationRow | null> {
-  const result = await createNotificationRow(input)
+  const result = await createNotificationRow(input, eventId)
   if (result) publish(input.auth0Id, result)
   return result
-}
-
-/**
- * Resolves the owner (+ label) of an analysis. `getAnalysisByServerJobId` is the
- * primary source; falls back to the store's direct lookup when its
- * auth0_id is absent (the dashboard SELECT does not always project it).
- */
-type AnalysisOwner = { auth0Id: string; displayName: string | null }
-
-async function resolveAnalysisOwner(serverJobId: string): Promise<AnalysisOwner | null> {
-  const analysis = await getAnalysisByServerJobId(serverJobId)
-  if (analysis?.auth0_id) {
-    return { auth0Id: analysis.auth0_id, displayName: analysis.display_name }
-  }
-  return getAnalysisOwnerRow(serverJobId)
 }
 
 // ── Analysis outcome notifications ───────────────────────────────────────────
@@ -64,20 +51,35 @@ async function resolveAnalysisOwner(serverJobId: string): Promise<AnalysisOwner 
 
 export type AnalysisOutcome = 'completed' | 'failed'
 
-/**
- * Notify the owning coach of an analysis outcome. Anonymous jobs (no resolvable
- * owner) produce no notification — there is no one to tell.
- */
-export async function notifyAnalysisOutcome(
+export const ANALYSIS_OUTCOME_EVENT = 'analysis.outcome'
+
+/** Build the transactional outbox payload for an analysis outcome. */
+export function analysisOutcomeOutbox(
   serverJobId: string,
   engineJobId: string,
   outcome: AnalysisOutcome,
-): Promise<void> {
-  try {
-    const analysis = await resolveAnalysisOwner(serverJobId)
-    if (!analysis) return
+): JobOutboxEnqueue {
+  return {
+    eventType: ANALYSIS_OUTCOME_EVENT,
+    aggregateKind: 'analysis',
+    aggregateKey: serverJobId,
+    dedupeKey: `analysis-outcome:${serverJobId}:${outcome}`,
+    payload: { server_job_id: serverJobId, engine_job_id: engineJobId, outcome },
+  }
+}
 
-    await createNotification({
+/** Persist an outcome notification; throws so the outbox retries on failure. */
+async function deliverAnalysisOutcome(
+  serverJobId: string,
+  engineJobId: string,
+  outcome: AnalysisOutcome,
+  eventId?: string,
+): Promise<void> {
+  const analysis = await getAnalysisOwnerRow(serverJobId)
+  if (!analysis) return
+
+  const created = await createNotification(
+    {
       auth0Id: analysis.auth0Id,
       type: outcome === 'completed' ? 'analysis_complete' : 'analysis_failed',
       title: outcome === 'completed' ? 'Analysis complete' : 'Analysis failed',
@@ -86,7 +88,22 @@ export async function notifyAnalysisOutcome(
         server_job_id: serverJobId,
         engine_job_id: engineJobId,
       },
-    })
+    },
+    eventId,
+  )
+  // Outbox deliveries use the event UUID as the notification ID. A duplicate
+  // insert is a successful retry; the strict store throws on DB failures.
+  if (!created && !eventId) throw new Error('NOTIFICATION_PERSIST_FAILED')
+}
+
+/** Best-effort direct delivery (kept for callers outside the durable worker). */
+export async function notifyAnalysisOutcome(
+  serverJobId: string,
+  engineJobId: string,
+  outcome: AnalysisOutcome,
+): Promise<void> {
+  try {
+    await deliverAnalysisOutcome(serverJobId, engineJobId, outcome)
   } catch (err) {
     console.error(
       JSON.stringify({
@@ -97,4 +114,46 @@ export async function notifyAnalysisOutcome(
       }),
     )
   }
+}
+
+/** Enqueue an outcome through the transactional outbox (deduped per job+outcome). */
+export async function enqueueAnalysisOutcome(
+  serverJobId: string,
+  engineJobId: string,
+  outcome: AnalysisOutcome,
+): Promise<void> {
+  const event = analysisOutcomeOutbox(serverJobId, engineJobId, outcome)
+  await enqueueOutboxEvent({
+    eventType: event.eventType,
+    aggregateKind: event.aggregateKind,
+    aggregateKey: event.aggregateKey,
+    dedupeKey: event.dedupeKey,
+    payload: event.payload,
+  })
+}
+
+/** Outbox handler registry entry for analysis outcome notifications. */
+export async function handleAnalysisOutcomeEvent(event: OutboxEvent): Promise<void> {
+  const payload = event.payload as {
+    server_job_id?: unknown
+    engine_job_id?: unknown
+    outcome?: unknown
+  }
+  if (
+    typeof payload.server_job_id !== 'string' ||
+    typeof payload.engine_job_id !== 'string' ||
+    (payload.outcome !== 'completed' && payload.outcome !== 'failed')
+  ) {
+    throw new Error('INVALID_ANALYSIS_OUTCOME_EVENT')
+  }
+  await deliverAnalysisOutcome(
+    payload.server_job_id,
+    payload.engine_job_id,
+    payload.outcome,
+    event.id,
+  )
+}
+
+export const analysisOutcomeOutboxHandlers = {
+  [ANALYSIS_OUTCOME_EVENT]: handleAnalysisOutcomeEvent,
 }

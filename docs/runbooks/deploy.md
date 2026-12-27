@@ -15,6 +15,42 @@ and Sentry. Keep secrets in the platform dashboards — never in this file.
 - [ ] Google Gemini API key
 - [ ] Sentry projects for web/server/engine (optional but recommended)
 
+## 0.5 Release safety (mandatory)
+
+Repository-owned provider config disables automatic Git deploys:
+
+- `render.yaml` / `render.staging.yaml`: `autoDeploy: false` on every service.
+- `web-next/vercel.json`: `"git": { "deploymentEnabled": false }`.
+
+Confirm in the Render and Vercel dashboards that auto-deploy is also disabled
+there (a blueprint sync / redeploy may be needed for the file change to take
+effect). With both platforms auto-deploying on push, a merge could reach
+production without an approval gate.
+
+One-time GitHub setup for `.github/workflows/deploy.yml`:
+
+1. Create environments `production` and `staging` under Settings →
+   Environments.
+2. Require reviewers on both. Restrict `production` to the `main` branch and
+   `staging` to `codex/staging`.
+3. Configure separate environment-scoped secrets with the same names in each
+   environment: `VERCEL_DEPLOY_HOOK_URL`, `RENDER_ENGINE_DEPLOY_HOOK_URL`,
+   `RENDER_SERVER_DEPLOY_HOOK_URL`. Each Render service has its own hook.
+
+Releases are manual: Actions → **Deploy** → Run workflow from the target branch with the target
+environment and the full 40-character SHA from the passing CI run. The
+workflow refuses to run unless:
+
+- the target branch tip equals the requested SHA,
+- CI has a completed successful push run for that SHA on that branch,
+- the GitHub environment has configured reviewers and approval is granted,
+- the branch tip still equals the SHA immediately before hooks fire.
+
+Render hooks pin the exact SHA; the Vercel hook follows its configured branch.
+Confirm the provider deployment IDs, revisions and live status after dispatch.
+The workflow fails if the branch tip moves before the web hook. Record the previous runnable web/server/engine revisions and DB
+schema version before dispatching so rollback targets stay identifiable.
+
 ## 1. Local gate before deploying
 
 Run from the repo root unless noted:
@@ -131,6 +167,8 @@ Use the isolated staging credentials and `render.staging.yaml` on the
 database and a staging Vercel project. The staging engine is intentionally
 ephemeral (no disk), so restart-recovery checks need a paid instance with a
 disk first. Record the staging revisions independently from production.
+Staging releases use the same manual `Deploy` workflow with target `staging`
+and require approval through the `staging` GitHub environment.
 
 ## Deploy record
 

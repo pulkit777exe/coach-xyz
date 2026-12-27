@@ -20,6 +20,8 @@ import {
   runAnalysisProcessor,
   shouldMarkAnalysisFailed,
   startSweeps,
+  toClaimedAnalysis,
+  toClaimedReport,
   waitUntilIdle,
 } from '../src/lib/workerLifecycle'
 import type { AnalysisPayload, AiReportPayload } from '../src/lib/workerLifecycle'
@@ -615,5 +617,47 @@ describe('waitUntilIdle', () => {
       5,
     )
     expect(idle).toBe(true)
+  })
+})
+
+// ── Lease token propagation ──────────────────────────────────────────────────
+
+describe('claimed job mapping', () => {
+  test('analysis wrapper preserves the fencing lease token', () => {
+    const claimed = toClaimedAnalysis({
+      key: 'srv-1',
+      payload: analysisData(),
+      attempts: 2,
+      max_attempts: 3,
+      lease_token: 'lease-token-1',
+    })
+    expect(claimed).toEqual({
+      key: 'srv-1',
+      payload: analysisData(),
+      attempts: 2,
+      max_attempts: 3,
+      lease_token: 'lease-token-1',
+    })
+  })
+
+  test('report wrapper preserves the fencing lease token', () => {
+    const claimed = toClaimedReport({
+      key: 'rep-job-1',
+      payload: reportData(),
+      attempts: 1,
+      max_attempts: 3,
+      lease_token: 'lease-token-2',
+    })
+    expect(claimed.lease_token).toBe('lease-token-2')
+  })
+
+  test('missing lease token maps to null rather than undefined', () => {
+    const claimed = toClaimedAnalysis({
+      key: 'srv-2',
+      payload: analysisData({ server_job_id: 'srv-2' }),
+      attempts: 1,
+      max_attempts: 3,
+    })
+    expect(claimed.lease_token).toBeNull()
   })
 })

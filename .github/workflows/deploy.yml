@@ -1,45 +1,167 @@
-# Deploy — fires Vercel and Render deploy hooks only after CI passed on main.
+# Deploy — manual, approval-gated release workflow.
 #
-# NOTE: Both Vercel and Render also auto-deploy from git on push. Keep one path
-# enabled, or accept the hook as a belt-and-suspenders trigger: it deploys the
-# latest commit on the branch, not a pinned SHA.
+# Automatic provider deploys are disabled in repository-owned config:
+#   - Render: `autoDeploy: false` in render.yaml / render.staging.yaml
+#   - Vercel: `git.deploymentEnabled: false` in web-next/vercel.json
+# Confirm the same in each provider dashboard before relying on this workflow.
 #
-# Secrets (set in GitHub → Settings → Secrets and variables → Actions):
-#   VERCEL_DEPLOY_HOOK_URL — full deploy-hook URL from Vercel project settings
-#   RENDER_DEPLOY_HOOK_URL — full deploy-hook URL from Render service settings
+# Operator setup (once per repository):
+#   1. Create GitHub environments named `production` and `staging`.
+#   2. Require reviewers on both (production should also restrict deployment
+#      branches to main; staging to codex/staging).
+#   3. Configure three deploy hooks as secrets scoped to each environment:
+#        VERCEL_DEPLOY_HOOK_URL, RENDER_ENGINE_DEPLOY_HOOK_URL,
+#        RENDER_SERVER_DEPLOY_HOOK_URL
 #
-# Both secrets are optional: if a secret is unset the corresponding hook is
-# skipped and the job still succeeds.
+# A release only runs when:
+#   - a human dispatches this workflow with the exact 40-character SHA,
+#   - the target branch tip equals that SHA,
+#   - CI completed successfully on that SHA/branch,
+#   - the GitHub environment approval gate is approved.
+# Deploy hooks deploy the branch head, so the branch tip is re-checked
+# immediately before triggering them.
 name: Deploy
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target GitHub environment (requires configured reviewers)
+        required: true
+        type: choice
+        options:
+          - production
+          - staging
+      sha:
+        description: Full 40-character commit SHA that passed CI
+        required: true
+        type: string
 
-# The job only POSTs to external deploy hooks; it needs no repository access.
-permissions: {}
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
 
 jobs:
-  trigger-deploy-hooks:
-    name: Trigger Vercel + Render deploys
+  verify:
+    name: Verify revision
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # Only a successful CI run for a push (not a pull request) may deploy.
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push'
-    # The `secrets` context is not available in step-level `if:` expressions;
-    # map them to job env first, then test env (a documented Actions pattern).
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+      branch: ${{ steps.check.outputs.branch }}
     env:
-      VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
-      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      SHA: ${{ inputs.sha }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Trigger Vercel deploy hook
-        if: ${{ env.VERCEL_DEPLOY_HOOK_URL != '' }}
-        run: curl -fsS -X POST "$VERCEL_DEPLOY_HOOK_URL"
+      - name: Validate SHA and branch tip
+        id: check
+        run: |
+          set -euo pipefail
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full 40-character lowercase hex commit SHA"
+            exit 1
+          fi
+          if [ "$ENVIRONMENT" = "production" ]; then
+            branch="main"
+          elif [ "$ENVIRONMENT" = "staging" ]; then
+            branch="codex/staging"
+          else
+            echo "::error::Unsupported environment: ${ENVIRONMENT}"
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/${branch}" ]; then
+            echo "::error::Dispatch the workflow from ${branch}"
+            exit 1
+          fi
+          remote_sha="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" "refs/heads/${branch}" | awk '{print $1}')"
+          if [ "$remote_sha" != "$SHA" ]; then
+            echo "::error::${branch} tip is ${remote_sha:-<none>}, not requested ${SHA}; refusing to deploy an unpinned revision"
+            exit 1
+          fi
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
 
-      - name: Trigger Render deploy hook
-        if: ${{ env.RENDER_DEPLOY_HOOK_URL != '' }}
-        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+      - name: Verify configured environment approval gate
+        run: |
+          set -euo pipefail
+          # GitHub can create an unprotected environment when a job first names
+          # it. Fail before scheduling any secret-bearing job if it lacks reviewers.
+          gh api "repos/${GITHUB_REPOSITORY}/environments/${ENVIRONMENT}" \
+            --jq '.protection_rules | any(.type == "required_reviewers" and (.reviewers | length > 0))' \
+            | grep -qx true
+
+      - name: Verify CI passed for this revision
+        env:
+          BRANCH: ${{ steps.check.outputs.branch }}
+        run: |
+          set -euo pipefail
+          runs="$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${SHA}&event=push&status=completed&per_page=20" \
+            --jq "[.workflow_runs[] | select(.head_branch == \"${BRANCH}\" and .conclusion == \"success\")] | length")"
+          if [ "$runs" -lt 1 ]; then
+            echo "::error::No successful completed CI run on branch ${BRANCH} for ${SHA}"
+            exit 1
+          fi
+          echo "Verified successful CI run for ${SHA} on ${BRANCH}"
+
+  deploy:
+    name: Deploy ${{ inputs.environment }}
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    env:
+      SHA: ${{ needs.verify.outputs.sha }}
+      BRANCH: ${{ needs.verify.outputs.branch }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      VERCEL_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+      RENDER_ENGINE_HOOK: ${{ secrets.RENDER_ENGINE_DEPLOY_HOOK_URL }}
+      RENDER_SERVER_HOOK: ${{ secrets.RENDER_SERVER_DEPLOY_HOOK_URL }}
+    steps:
+      - name: Re-verify branch tip immediately before deploy
+        run: |
+          set -euo pipefail
+          remote_sha="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" "refs/heads/${BRANCH}" | awk '{print $1}')"
+          if [ "$remote_sha" != "$SHA" ]; then
+            echo "::error::${BRANCH} moved to ${remote_sha:-<none>}; refusing to trigger deploy hooks for ${SHA}"
+            exit 1
+          fi
+
+      - name: Trigger deploy hooks
+        run: |
+          set -euo pipefail
+          if [ -z "$VERCEL_HOOK" ] || [ -z "$RENDER_ENGINE_HOOK" ] || [ -z "$RENDER_SERVER_HOOK" ]; then
+            echo "::error::All three environment-scoped deploy hooks must be configured for ${ENVIRONMENT}"
+            exit 1
+          fi
+          # Render accepts ?ref=<commit>; dispatch both exact backend revisions.
+          for render_hook in "$RENDER_ENGINE_HOOK" "$RENDER_SERVER_HOOK"; do
+            sep="?"
+            case "$render_hook" in *\?*) sep="&" ;; esac
+            curl -fsS -X POST "${render_hook}${sep}ref=${SHA}"
+          done
+          # The Vercel hook follows its configured branch. Recheck the tip.
+          remote_sha="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" "refs/heads/${BRANCH}" | awk '{print $1}')"
+          if [ "$remote_sha" != "$SHA" ]; then
+            echo "::error::${BRANCH} moved before the web deployment; stop and reconcile the backend deploys"
+            exit 1
+          fi
+          curl -fsS -X POST "$VERCEL_HOOK"
+
+      - name: Write release summary
+        run: |
+          {
+            echo "### Release dispatched"
+            echo ""
+            echo "- Environment: \`${ENVIRONMENT}\`"
+            echo "- Commit: \`${SHA}\`"
+            echo "- Branch: \`${BRANCH}\`"
+            echo "- Triggered by: \`${GITHUB_ACTOR}\`"
+            echo ""
+            echo "Record the previous runnable web/server/engine revisions and DB schema version in \`docs/runbooks/deploy.md\`."
+          } >> "$GITHUB_STEP_SUMMARY"

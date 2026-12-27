@@ -14,7 +14,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from core import analysis_cache, config, db, events, jobs, pose, sessions
+from core import (
+    analysis_cache,
+    artifacts,
+    config,
+    context,
+    db,
+    events,
+    jobs,
+    pose,
+    sessions,
+)
 from core.errors import EngineError
 from routes import chat, legacy, scan
 from routes import jobs as job_routes
@@ -30,6 +40,7 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
+            **context.log_fields(),
         }
         if record.exc_info:
             entry["exception"] = self.formatException(record.exc_info)
@@ -46,6 +57,7 @@ def setup_logging() -> None:
 
 
 async def maintenance() -> None:
+    artifact_cursor = 0
     while True:
         await asyncio.sleep(600)
         mode = os.getenv("ENGINE_RETENTION_MODE", "apply")
@@ -58,11 +70,17 @@ async def maintenance() -> None:
             sessions.purge_uploads,
             sessions.purge_upload_intents,
             analysis_cache.prune,
+            artifacts.reconcile,
         ):
             try:
-                count = await asyncio.to_thread(sweep, preview=preview)
+                if sweep is artifacts.reconcile:
+                    outcome = await asyncio.to_thread(sweep, preview=preview, after_id=artifact_cursor)
+                    artifact_cursor = outcome["next_after_id"]
+                else:
+                    outcome = await asyncio.to_thread(sweep, preview=preview)
+                count = outcome.get("checked", 0) if isinstance(outcome, dict) else outcome
                 log.info(
-                    "maintenance %s.%s mode=%s count=%d",
+                    "maintenance %s.%s mode=%s count=%s",
                     sweep.__module__,
                     sweep.__name__,
                     "preview" if preview else "apply",
@@ -143,38 +161,52 @@ app.add_middleware(
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    token = config.settings.service_token
-    if (
-        token
-        and request.url.path != "/health"
-        and not hmac.compare_digest(request.headers.get("x-service-token", ""), token)
-    ):
-        return JSONResponse(
-            {
-                "code": "FORBIDDEN",
-                "message": "Invalid service credentials",
-                "layer": "engine",
-                "retryable": False,
-            },
-            status_code=403,
-        )
     request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
-    began = time.perf_counter()
-    response = await call_next(request)
-    response.headers["X-Request-Id"] = request_id
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Cache-Control"] = response.headers.get(
-        "Cache-Control", "no-store"
-    )
-    took = (time.perf_counter() - began) * 1000
-    response.headers["X-Response-Time"] = f"{took:.0f}ms"
-    if took > 2000 and "text/event-stream" not in response.headers.get(
-        "content-type", ""
-    ):
-        log.warning("slow request %s %s %.0fms", request.method, request.url.path, took)
-    return response
+    token = context.set_request_id(request_id)
+    try:
+        token_value = config.settings.service_token
+        if (
+            token_value
+            and request.url.path != "/health"
+            and not hmac.compare_digest(
+                request.headers.get("x-service-token", ""), token_value
+            )
+        ):
+            response = JSONResponse(
+                {
+                    "code": "FORBIDDEN",
+                    "message": "Invalid service credentials",
+                    "layer": "engine",
+                    "retryable": False,
+                },
+                status_code=403,
+            )
+            response.headers["X-Request-Id"] = request_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        began = time.perf_counter()
+        response = await call_next(request)
+        response.headers["X-Request-Id"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = response.headers.get(
+            "Cache-Control", "no-store"
+        )
+        took = (time.perf_counter() - began) * 1000
+        response.headers["X-Response-Time"] = f"{took:.0f}ms"
+        if took > 2000 and "text/event-stream" not in response.headers.get(
+            "content-type", ""
+        ):
+            log.warning(
+                "slow request %s %s %.0fms", request.method, request.url.path, took
+            )
+        return response
+    finally:
+        context.reset_request_id(token)
 
 
 @app.exception_handler(EngineError)

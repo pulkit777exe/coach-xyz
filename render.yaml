@@ -12,6 +12,9 @@ services:
     rootDir: engine
     dockerfilePath: Dockerfile
     plan: starter
+    # Releases are dispatched only by .github/workflows/deploy.yml after CI
+    # passes on a verified SHA; pushes must not deploy automatically.
+    autoDeploy: false
     healthCheckPath: /health
     disk:
       name: coachai-engine-data
@@ -56,6 +59,7 @@ services:
     rootDir: server
     dockerfilePath: Dockerfile
     plan: free
+    autoDeploy: false
     healthCheckPath: /health
     envVars:
       - key: ENGINE_URL

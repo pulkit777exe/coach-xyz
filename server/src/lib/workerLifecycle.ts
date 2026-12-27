@@ -39,7 +39,13 @@ import {
 } from './historyStore'
 import { getJob } from './jobs'
 import { logEvent } from './log'
-import { notifyAnalysisOutcome } from './notificationsEvents'
+import { recordJobDuration, recordJobOutcome, recordOutboxDrain } from './metrics'
+import {
+  analysisOutcomeOutbox,
+  analysisOutcomeOutboxHandlers,
+  enqueueAnalysisOutcome,
+} from './notificationsEvents'
+import { drainOutboxOnce, pruneOutboxEvents } from './outbox'
 import {
   JOB_PRIORITY,
   SHUTDOWN_TIMEOUT_MS,
@@ -69,6 +75,7 @@ import {
   enqueueDurableJob,
   failJob,
   failStuckJobs,
+  pruneJobExecutionRecords,
   pruneTerminalJobs,
   queueCounts,
   reclaimStuckJobs,
@@ -81,6 +88,7 @@ import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
 import { pruneExpiredShareTokens } from './shareTokens'
 import { pruneNotifications } from './notificationsStore'
 import { pruneOrgInvites } from './invites'
+import { pruneRateLimitBuckets } from './ratelimit'
 import { recoverExhaustedAnalysisClaim } from './stuckRecovery'
 import type { AiReportPayload, AnalysisPayload } from './workerJobs'
 
@@ -182,18 +190,37 @@ export const enqueueAiReport = async (
 
 // ── Job processing ───────────────────────────────────────────────────────────
 
-type ClaimedAnalysis = {
+export type ClaimedAnalysis = {
   key: string
   payload: AnalysisPayload
   attempts: number
   max_attempts: number
+  lease_token?: string | null
 }
-type ClaimedReport = {
+export type ClaimedReport = {
   key: string
   payload: AiReportPayload
   attempts: number
   max_attempts: number
+  lease_token?: string | null
 }
+
+/** Preserve the fence token when mapping a claimed row into a worker job. */
+export const toClaimedAnalysis = (job: ClaimedAnalysis): ClaimedAnalysis => ({
+  key: job.key,
+  payload: job.payload,
+  attempts: job.attempts,
+  max_attempts: job.max_attempts,
+  lease_token: job.lease_token ?? null,
+})
+
+export const toClaimedReport = (job: ClaimedReport): ClaimedReport => ({
+  key: job.key,
+  payload: job.payload,
+  attempts: job.attempts,
+  max_attempts: job.max_attempts,
+  lease_token: job.lease_token ?? null,
+})
 
 const notifyFailure = async (
   payload: AnalysisPayload,
@@ -211,22 +238,20 @@ const notifyFailure = async (
     { markEngineJobFailed, getJob, persistAnalysisStatus },
     DEFAULT_MODEL,
   )
-  const analysis = await getJob(payload.server_job_id)
-  if (analysis?.cancellation_progress === undefined) {
-    await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'failed')
-  }
 }
 
 async function withClaimHeartbeat(
   kind: 'analysis' | 'ai_report',
-  job: { key: string; attempts: number },
+  job: { key: string; attempts: number; lease_token?: string | null },
   processJob: () => Promise<void>,
 ): Promise<void> {
   let pending = false
   const timer = setInterval(() => {
     if (pending || shuttingDown) return
     pending = true
-    void renewJobClaim(kind, job.key, job.attempts).finally(() => {
+    void renewJobClaim(kind, job.key, job.attempts, job.lease_token, {
+      leaseMs: STUCK_TIMEOUT_MS,
+    }).finally(() => {
       pending = false
     })
   }, STUCK_TIMEOUT_MS / 3)
@@ -240,6 +265,7 @@ async function withClaimHeartbeat(
 
 async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
   const payload = job.payload
+  const startedAt = performance.now()
   try {
     await runAnalysisProcessor(
       payload,
@@ -256,8 +282,20 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
       },
       DEFAULT_MODEL,
     )
-    if (!(await completeJob('analysis', job.key, job.attempts))) return
-    await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
+    if (
+      !(await completeJob(
+        'analysis',
+        job.key,
+        job.attempts,
+        job.lease_token,
+        analysisOutcomeOutbox(payload.server_job_id, payload.engine_job_id, 'completed'),
+      ))
+    ) {
+      recordJobOutcome('analysis', 'lease_lost')
+      return
+    }
+    recordJobOutcome('analysis', 'completed')
+    recordJobDuration('analysis', performance.now() - startedAt)
   } catch (error) {
     const mapped = classifyProcessorError(error)
     const permanent = error instanceof UnrecoverableError || !mapped.retryable
@@ -265,8 +303,12 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
       message: `${mapped.code}: ${mapped.message}`,
       permanent,
       attempt: job.attempts,
+      leaseToken: job.lease_token,
+      outbox: analysisOutcomeOutbox(payload.server_job_id, payload.engine_job_id, 'failed'),
     })
     if (status === 'failed') {
+      recordJobOutcome('analysis', 'failed')
+      recordJobDuration('analysis', performance.now() - startedAt)
       // Preserve the UnrecoverableError marker for permanent failures so the
       // handler persists terminal status on attempt 1 (D6) and keeps the
       // retryable=false/code semantics.
@@ -281,6 +323,7 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
         server_job_id: payload.server_job_id,
       })
     } else if (status === 'queued') {
+      recordJobOutcome('analysis', 'retry_scheduled')
       logEvent('warn', 'analysis_job_retry_scheduled', {
         engine_job_id: payload.engine_job_id,
         attempt: job.attempts,
@@ -293,13 +336,19 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
 
 async function processReportJob(job: ClaimedReport): Promise<void> {
   const payload = job.payload
+  const startedAt = performance.now()
   try {
     await runAiReportProcessor(payload, async () => 'processing', {
       generateAiReport,
       updateAiReportJob,
       persistAiReportRecord,
     })
-    await completeJob('ai_report', job.key, job.attempts)
+    if (await completeJob('ai_report', job.key, job.attempts, job.lease_token)) {
+      recordJobOutcome('ai_report', 'completed')
+      recordJobDuration('ai_report', performance.now() - startedAt)
+    } else {
+      recordJobOutcome('ai_report', 'lease_lost')
+    }
   } catch (error) {
     const mapped = classifyProcessorError(error, 'Unknown AI report error.')
     const permanent = error instanceof UnrecoverableError || !mapped.retryable
@@ -307,8 +356,11 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
       message: `${mapped.code}: ${mapped.message}`,
       permanent,
       attempt: job.attempts,
+      leaseToken: job.lease_token,
     })
     if (status === 'failed') {
+      recordJobOutcome('ai_report', 'failed')
+      recordJobDuration('ai_report', performance.now() - startedAt)
       await handleReportFailure(
         { jobId: job.key, failedReason: `${mapped.code}: ${mapped.message}` },
         async () => ({
@@ -322,6 +374,8 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
         report_job_id: payload.report_job_id,
         code: mapped.code,
       })
+    } else if (status === 'queued') {
+      recordJobOutcome('ai_report', 'retry_scheduled')
     }
   }
 }
@@ -360,9 +414,24 @@ async function drain(): Promise<void> {
       }
     }
     await drainAvailableJobs()
+    await drainOutbox()
     lastQueuePollAt = Date.now()
   } finally {
     isDraining = false
+  }
+}
+
+async function drainOutbox(): Promise<void> {
+  try {
+    const result = await drainOutboxOnce(analysisOutcomeOutboxHandlers, 20)
+    recordOutboxDrain(result)
+    if (result.delivered > 0 || result.failed > 0 || result.retried > 0) {
+      logEvent('info', 'outbox_drained', result)
+    }
+  } catch (error) {
+    logEvent('error', 'outbox_drain_error', {
+      error: error instanceof Error ? error.message : String(error),
+    })
   }
 }
 
@@ -375,10 +444,10 @@ async function drainAvailableJobs(): Promise<void> {
 
   const [claimedAnalysis, claimedReports] = await Promise.all([
     analysisBatch > 0
-      ? claimDueJobs<AnalysisPayload>('analysis', analysisBatch)
+      ? claimDueJobs<AnalysisPayload>('analysis', analysisBatch, { leaseMs: STUCK_TIMEOUT_MS })
       : Promise.resolve([] as Awaited<ReturnType<typeof claimDueJobs<AnalysisPayload>>>),
     reportBatch > 0
-      ? claimDueJobs<AiReportPayload>('ai_report', reportBatch)
+      ? claimDueJobs<AiReportPayload>('ai_report', reportBatch, { leaseMs: STUCK_TIMEOUT_MS })
       : Promise.resolve([] as Awaited<ReturnType<typeof claimDueJobs<AiReportPayload>>>),
   ])
   if (claimedAnalysis.length === 0 && claimedReports.length === 0) return
@@ -386,26 +455,14 @@ async function drainAvailableJobs(): Promise<void> {
   analysisInFlight += claimedAnalysis.length
   reportInFlight += claimedReports.length
   for (const job of claimedAnalysis) {
-    void withClaimHeartbeat('analysis', job, () =>
-      processAnalysisJob({
-        key: job.key,
-        payload: job.payload,
-        attempts: job.attempts,
-        max_attempts: job.max_attempts,
-      }),
-    ).finally(() => {
+    const claimed = toClaimedAnalysis(job)
+    void withClaimHeartbeat('analysis', claimed, () => processAnalysisJob(claimed)).finally(() => {
       analysisInFlight = Math.max(0, analysisInFlight - 1)
     })
   }
   for (const job of claimedReports) {
-    void withClaimHeartbeat('ai_report', job, () =>
-      processReportJob({
-        key: job.key,
-        payload: job.payload,
-        attempts: job.attempts,
-        max_attempts: job.max_attempts,
-      }),
-    ).finally(() => {
+    const claimed = toClaimedReport(job)
+    void withClaimHeartbeat('ai_report', claimed, () => processReportJob(claimed)).finally(() => {
       reportInFlight = Math.max(0, reportInFlight - 1)
     })
   }
@@ -465,7 +522,7 @@ const runStuckRecovery = async () => {
       notify: async (claimed, outcome) => {
         const payload = claimed.payload as unknown as AnalysisPayload
         if (outcome === 'completed') {
-          await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
+          await enqueueAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
         } else {
           await notifyFailure(
             payload,
@@ -473,6 +530,7 @@ const runStuckRecovery = async () => {
             claimed.attempts,
             claimed.max_attempts,
           )
+          await enqueueAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'failed')
         }
       },
     })
@@ -495,6 +553,7 @@ const runStuckRecovery = async () => {
   }
   try {
     await pruneTerminalJobs(TERMINAL_RETENTION_MS)
+    await pruneJobExecutionRecords(TERMINAL_RETENTION_MS)
   } catch (error) {
     logEvent('error', 'terminal_jobs_prune_error', { error: String(error) })
   }
@@ -584,6 +643,24 @@ const doBootReal = async () => {
             })
             .catch((err) => {
               logEvent('error', 'org_invites_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          void pruneRateLimitBuckets()
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'rate_limit_buckets_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'rate_limit_buckets_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          void pruneOutboxEvents(TERMINAL_RETENTION_MS)
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'outbox_events_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'outbox_events_prune_error', {
                 error: err instanceof Error ? err.message : String(err),
               })
             })

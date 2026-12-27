@@ -16,7 +16,8 @@ import { createHash } from 'node:crypto'
 import { SQL } from 'bun'
 import { logEvent } from './log'
 import { envInt } from './env'
-import { SCHEMA_LEVELS, SCHEMA_VERSION, schemaVersionVerdict } from './dbSchema'
+import { SCHEMA_VERSION, schemaVersionVerdict } from './dbSchema'
+import { applySqlMigrations, loadSqlMigrations } from './migrations'
 
 const databaseUrl = (process.env.DATABASE_URL ?? '').trim()
 
@@ -242,6 +243,7 @@ export const ensureInitialized = async (): Promise<void> => {
   if (!initPromise) {
     initPromise = (async () => {
       try {
+        const migrations = loadSqlMigrations()
         await sql.connect()
         // One transaction under an advisory lock: concurrent instances
         // serialize instead of racing on ALTER TABLE, and a failure leaves
@@ -264,10 +266,10 @@ export const ensureInitialized = async (): Promise<void> => {
           if (verdict === 'too-new') {
             throw new SchemaTooNewError(meta!.version, SCHEMA_VERSION)
           }
-          // Statements are idempotent: re-running also heals a partial schema.
-          for (const level of SCHEMA_LEVELS) {
-            for (const statement of level) await tx.unsafe(statement)
-          }
+          // Ordered, checksummed SQL migrations (server/migrations/*.sql).
+          // The baseline migration is idempotent, so existing databases heal
+          // and record its checksum on first boot of this build.
+          await applySqlMigrations(tx, migrations)
           await tx`
             insert into coachxyz_schema_meta (id, version) values (1, ${SCHEMA_VERSION})
             on conflict (id) do update set version = excluded.version, updated_at = now();

@@ -3,8 +3,6 @@
   "outputDirectory": ".next",
   "framework": "nextjs",
   "git": {
-    "deploymentEnabled": {
-      "codex/production-hardening": false
-    }
+    "deploymentEnabled": false
   }
 }
