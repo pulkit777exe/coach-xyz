@@ -50,6 +50,19 @@ describe('buildCsp', () => {
     expect(csp).toContain("media-src 'self' blob:")
   })
 
+  test('allows only explicitly configured HTTPS publisher image origins', () => {
+    const csp = buildCsp('n', {
+      dev: false,
+      newsImageOrigins: 'https://news.example.com,https://*.example.com,http://localhost:1234',
+    })
+    const images = csp.split('; ').find((part) => part.startsWith('img-src '))!
+    const connect = csp.split('; ').find((part) => part.startsWith('connect-src '))!
+    expect(images).toContain('https://news.example.com')
+    expect(images).not.toContain('https://*.example.com')
+    expect(images).not.toContain('localhost:1234')
+    expect(connect).not.toContain('news.example.com')
+  })
+
   test('upgrades insecure requests only in production', () => {
     expect(buildCsp('n', { dev: false })).toContain('upgrade-insecure-requests')
     expect(buildCsp('n', { dev: true })).not.toContain('upgrade-insecure-requests')

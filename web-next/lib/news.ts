@@ -251,10 +251,15 @@ export function enabledNewsFeeds(
   rawSwitch: string | undefined = process.env.NEWS_ENABLED_SOURCES,
   imageGrants: string | undefined = process.env.NEWS_LICENSED_IMAGE_SOURCES,
 ): NewsFeed[] {
-  const licensedImages = new Set((imageGrants ?? '').split(',').map((id) => id.trim()).filter(Boolean))
-  const approved = feeds.filter((feed) => feed.licenseStatus === 'approved').map((feed) =>
-    licensedImages.has(feed.id) ? { ...feed, canShowImages: true } : feed,
+  const licensedImages = new Set(
+    (imageGrants ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
   )
+  const approved = feeds
+    .filter((feed) => feed.licenseStatus === 'approved')
+    .map((feed) => (licensedImages.has(feed.id) ? { ...feed, canShowImages: true } : feed))
   if (rawSwitch === undefined) return approved
   const allowed = new Set(
     rawSwitch

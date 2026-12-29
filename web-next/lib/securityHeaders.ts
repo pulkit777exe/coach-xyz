@@ -70,8 +70,9 @@ export function buildCsp(
   ]
   if (dev) connectSrc.push('http://localhost:*', 'ws://localhost:*')
 
-  const newsImageOrigins = configuredOrigins(opts.newsImageOrigins ?? process.env.NEWS_IMAGE_ORIGINS ?? '')
-    .filter((origin) => origin.startsWith('https://'))
+  const newsImageOrigins = configuredOrigins(
+    opts.newsImageOrigins ?? process.env.NEWS_IMAGE_ORIGINS ?? '',
+  ).filter((origin) => origin.startsWith('https://'))
 
   return [
     "default-src 'self'",

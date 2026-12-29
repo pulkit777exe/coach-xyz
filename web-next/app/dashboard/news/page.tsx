@@ -133,7 +133,8 @@ export default async function NewsPage({
               Newsroom
             </h1>
             <p className="mt-1 max-w-2xl text-body text-muted-foreground">
-              Follow the latest stories across your sports. Select a headline to read the full story at the publisher.
+              Follow the latest stories across your sports. Select a headline to read the full story
+              at the publisher.
             </p>
           </div>
         </div>
@@ -260,7 +261,8 @@ export default async function NewsPage({
       <footer className="mt-8 border-t border-border pt-4 text-label leading-[1.55] text-muted-foreground">
         <p>
           Only publisher feeds whose terms allow commercial display are shown. Headlines remain the
-          publishers&apos; and open on their sites. Images are shown when the publisher permits their reuse.
+          publishers&apos; and open on their sites. Images are shown when the publisher permits
+          their reuse.
         </p>
         {sources.length > 0 && (
           <p className="mt-2">
