@@ -7,7 +7,7 @@ This runbook covers checks that are **not** fully provable from automated tests 
 ## Preconditions
 
 - Local app running with representative data (coach/admin/owner account as available), an org with students, teams/members, schedule events, attendance records, reports, and at least one completed and one in-progress analysis; a shareable analysis/token if the feature is enabled.
-- Services/env configured as needed for the flow under test (Auth0 login, `NEXT_PUBLIC_API_URL` → server, shared `SERVICE_TOKEN`, DB, email/Resend only if testing invite/report/attendance delivery; engine/media deps only if testing real analysis playback/processing).
+- Services/env configured as needed for the flow under test (managed-auth login, `NEXT_PUBLIC_API_URL` → server, shared `SERVICE_TOKEN`, DB, email/Resend only if testing invite/report/attendance delivery; engine/media deps only if testing real analysis playback/processing).
 - Test in both light and dark themes where relevant.
 - Desktop viewport (~1280px+), tablet (~768–1024px), and narrow mobile (~360–390px). Include 200% browser zoom / large-text pass on key screens.
 - Browsers: latest Chrome/Edge + Firefox + Safari where available. Record browser + AT + OS version for screen-reader passes.

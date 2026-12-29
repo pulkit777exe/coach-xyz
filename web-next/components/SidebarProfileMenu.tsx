@@ -117,8 +117,8 @@ export default function SidebarProfileMenu({
           </span>
         </div>
         <DropdownMenuSeparator />
-        {/* Full page navigation — /auth/logout leaves the app (no client routing). */}
-        <DropdownMenuItem className={ITEM_CLASS} render={<a href="/auth/logout" />}>
+        {/* The managed-auth sign-out page ends the current session. */}
+        <DropdownMenuItem className={ITEM_CLASS} render={<Link href="/auth/logout" />}>
           <LogOut aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">Log out</span>
         </DropdownMenuItem>

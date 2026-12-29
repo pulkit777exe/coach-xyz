@@ -41,7 +41,7 @@ export async function requestJson<T>(
   // and carry the service token + the session sub (the REAL caller). The org id
   // in the URL is purely a data-scope — membership is authorized backend-side.
   // Client-side calls reach the backend through the /api/service proxy, which
-  // injects the session sub from auth0 itself.
+  // injects the session sub from the verified managed-auth session.
   if (typeof window === 'undefined') {
     const svc = await serviceHeaders(url, options.body as BodyInit | null | undefined)
     Object.assign(headers, svc)

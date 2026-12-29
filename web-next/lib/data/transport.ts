@@ -154,7 +154,7 @@ export async function serverIdentity(
 /**
  * Service headers for server-side identity-bearing calls (service token + the
  * session sub as the REAL caller). Empty client-side — the `/api/service`
- * proxy injects them from auth0 itself — and empty for capability routes.
+ * proxy injects them from the verified managed-auth session — and empty for capability routes.
  */
 export async function serviceHeaders(
   url: string,

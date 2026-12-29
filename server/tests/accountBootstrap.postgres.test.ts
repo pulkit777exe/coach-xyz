@@ -15,9 +15,9 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')(
 
     test('concurrent verified identities synchronize safely and unverified collisions stay isolated', async () => {
       const id = randomUUID()
-      const primary = 'fixture|owner-' + id
-      const alias = 'fixture|alias-' + id
-      const unverified = 'fixture|unverified-' + id
+      const primary = 'auth0|legacy-owner-' + id
+      const alias = 'neon|managed-' + id
+      const unverified = 'neon|unverified-' + id
       const email = id + '@example.com'
       const first = await Promise.all([
         upsertUser({ sub: primary, email, email_verified: true }),

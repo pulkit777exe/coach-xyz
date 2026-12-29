@@ -9,7 +9,7 @@ const sections = [
   {
     title: 'Information we collect',
     body: [
-      'Account information: your name, email address and profile picture when you sign in with Auth0. Player profiles: for athletes, we store the details your coach adds (name, sport, position) as well as any account you link when signing in.',
+      'Account information: your name, email address and profile picture when you sign in with Neon Managed Better Auth. Player profiles: for athletes, we store the details your coach adds (name, sport, position) as well as any account you link when signing in.',
       'Content you upload: match and drill videos you submit for analysis, along with the resulting annotations, scores and reports.',
       'Usage data: basic telemetry such as pages visited, analyses run and feature usage, used to keep the service fast and reliable.',
     ],
@@ -25,7 +25,7 @@ const sections = [
   {
     title: 'Who we share it with',
     body: [
-      'CoachXYZ uses Auth0 for sign-in, Resend for transactional email and infrastructure providers to host the service. When model-based clip review is enabled, the engine sends review footage to Google Gemini for analysis.',
+      'CoachXYZ uses Neon Managed Better Auth for sign-in, Resend for transactional email and infrastructure providers to host the service. When model-based clip review is enabled, the engine sends review footage to Google Gemini for analysis.',
       'Players you explicitly connect: when you invite an athlete to your roster, that athlete can see the analyses, scores and attendance records their coach shares with them.',
       'Authorities or legal process only where required by law and pursued through a validated request.',
     ],
@@ -40,7 +40,7 @@ const sections = [
   {
     title: 'Security',
     body: [
-      'Traffic is encrypted in transit (TLS). Videos and reports are stored separately from your identity, and scoped URLs are time-limited. Access to your organization’s data is restricted by your verified identity using your Auth0 account.',
+      'Traffic is encrypted in transit (TLS). Videos and reports are stored separately from your identity, and scoped URLs are time-limited. Access to your organization’s data is restricted by your verified identity using your Neon Managed Better Auth account.',
     ],
   },
   {

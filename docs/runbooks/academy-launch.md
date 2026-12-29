@@ -1,6 +1,6 @@
 # Academy launch verification
 
-Use a staging workspace with its own Auth0 application, Postgres database, engine data directory and email destination. Run the following checks against the exact server, engine and web revisions intended for release. Use synthetic athletes or consented footage.
+Use a staging workspace with its own Managed Better Auth branch, Postgres database, engine data directory and email destination. Run the following checks against the exact server, engine and web revisions intended for release. Use synthetic athletes or consented footage.
 
 ## Workspace and team access
 
@@ -26,7 +26,7 @@ selection cannot leak between test identities.
 | Coach follow-up | Weekly coaching shows a submitted clip, athlete and objective. Open the linked source/follow-up comparison, verify evidence compatibility, and mark the objective complete. |
 | Scope isolation | Team B staff and the second player cannot access Team A's private video, corrections, assignments, or follow-up submissions. |
 | Football Match Center | Owner/head coach can link and unlink the synthetic demonstration to an authorized football match; junior coach can view linked data. Verify the two scale modes, reception sample size and calculated findings. Players cannot access the staff Match Center. |
-| Appearance and navigation | Repeat owner, coach and player routes at desktop and mobile widths in light, dark and system appearance. Confirm persistence across reload, keyboard access, and clear loading/empty/error states. Test Auth0-hosted sign-in and invitations separately in the staging tenant. |
+| Appearance and navigation | Repeat owner, coach and player routes at desktop and mobile widths in light, dark and system appearance. Confirm persistence across reload, keyboard access, and clear loading/empty/error states. Test Managed Better Auth sign-in and invitations separately in the staging tenant. |
 
 Use the public `/match-demo` for the invented event sample. External event integration requires
 an authorized dataset and a documented provider contract. The camera-frame activity map has
@@ -105,7 +105,7 @@ bounded action to the other sports or unrelated football actions.
 
 - Run the CI engine, server, web and Postgres jobs. The Postgres job runs organization route checks and a synthetic upload through the real server and engine. Record the exact tested revision.
 - Check the server's private `/health/deep` endpoint with service credentials. Verify the schema, queue poll, engine workspace and pose model. Confirm model-based review through a staged clip, and verify object-store access separately when using S3.
-- Verify Auth0 callbacks and Resend receipt in staging using disposable accounts and an approved inbox. Exercise report generation, attendance export and error recovery.
+- Verify managed-auth callbacks and Resend receipt in staging using disposable accounts and an approved inbox. Exercise report generation, attendance export and error recovery.
 - Verify storage recovery, deletion and backup handling against the retention terms agreed with the institution.
 - Confirm pricing, access and usage limits with the institution before onboarding paying customers.
 - Record all three deploy revisions before opening access. On databases upgraded from the legacy `reports` table, verify that reports appear in `coach_reports` and preserve backups before rolling back to a build that still writes the old table.
@@ -114,15 +114,15 @@ bounded action to the other sports or unrelated football actions.
 
 The exact staging commit passed all six hosted CI jobs, with PostgreSQL, synthetic engine providers, S3-compatible media and Chromium for six authenticated personas plus guest. Role journeys, linked student scope, cross-scope media denial, cancellation, playback and range requests passed. Managed Neon staging snapshot recovery also passed. See [verification evidence](hardening-verification.md) for counts and tested revision.
 
-Run the hosted journeys above once the isolated Render services exist and valid staging Gemini and Auth0 credentials are configured. The approved free-tier staging plan remains blocked by Render quota. Confirm email delivery only with an approved test inbox. The consented-footage pilot and real provider review still require evidence.
+Run the hosted journeys above once the isolated Render services exist and valid staging Gemini and managed-auth configuration are configured. The approved free-tier staging plan remains blocked by Render quota. Confirm email delivery only with an approved test inbox. The consented-footage pilot and real provider review still require evidence.
 
 | Provider | Required staging setup |
 | --- | --- |
 | PostgreSQL | Isolated staging clone and verified schema 6 migration ledger. |
 | Render engine | Isolated free service with shared service token, valid Gemini key and temporary local media. Configure persistent/shared storage independently for durability tests. |
 | Render API | Staging database connection, engine HTTPS URL, web origin and shared service token. |
-| Vercel | `web-next` root, staging server origin before build, independent Auth0 client and session secret, staging service token. |
-| Auth0 | Separate staging web application and callback/logout URLs. Synthetic owner, both coach roles and linked players. |
+| Vercel | `web-next` root, staging server origin before build, independent managed-auth branch URL and cookie secret, staging service token. |
+| Managed Better Auth | Separate staging auth branch, verified email and trusted origin. Synthetic owner, both coach roles and linked players. |
 | Resend | Verified sender and approved test recipient. |
 
 Follow [deploy](deploy.md) and [release gates](release-gate-v2.md) for exact revision and approval requirements.

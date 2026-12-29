@@ -2,9 +2,9 @@
 //
 // This is the check that the team-scope work exists for: that a coach sees only
 // their own team's students, that org staff are not narrowed, and that a player
-// sees no roster at all — proven with real Auth0 sessions in a real browser
-// rather than a stubbed store, because a stub cannot catch a cookie that fails to
-// decrypt or an org the app resolved to the wrong one.
+// sees no roster at all — proven with managed-auth SDK sessions against a loopback identity fixture in a real browser
+// rather than a stubbed store, because a stub cannot catch a session cookie that fails to
+// resolve or an org the app resolved to the wrong one.
 //
 // Authenticated persona checks are read-only unless PERSONA_MEDIA_FILE points
 // to a synthetic video and the API and app are both isolated loopback services.
@@ -438,6 +438,12 @@ async function checkGuestPipeline(page) {
 const guestContext = await browser.newContext()
 try {
   const guest = await guestContext.newPage()
+  const asset = await guestContext.request.get(`${BASE}/images/football-review.webp`, {
+    maxRedirects: 0,
+  })
+  if (asset.status() !== 200 || !asset.headers()['content-type']?.startsWith('image/')) {
+    throw new Error(`Public marketing image unavailable: HTTP ${asset.status()}`)
+  }
   await checkUpload(guest, '/analyze')
   console.log('PASS: guest mobile keyboard video chooser')
   await checkGuestPipeline(guest)

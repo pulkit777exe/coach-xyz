@@ -4,6 +4,8 @@
 
 ### Added
 
+- Managed Better Auth replacement through Neon with verified-email linkage to existing account ownership, new authentication screens and isolated provider checks.
+
 - PostgreSQL-backed durable API jobs, fenced engine execution leases, checkpoints, transactional delivery and versioned migrations (server schema 6).
 - Optional shared PostgreSQL and S3-compatible engine runtime, alongside single-engine SQLite and local media storage.
 - Organization and player workflows, scoped evidence findings, drill feedback, reanalysis, privacy requests and audit logs.

@@ -672,6 +672,14 @@ const REGISTRY: Case[] = []
 
 const add = (...cases: Case[]) => REGISTRY.push(...cases)
 
+add({
+  id: 'components/AuthForm.tsx',
+  render: async () => {
+    const { default: AuthForm } = await import('@/components/AuthForm')
+    return h(AuthForm, { initialMode: 'login', returnTo: '/dashboard' })
+  },
+})
+
 add(
   {
     id: 'components/matches/ReceptionComparison.tsx',

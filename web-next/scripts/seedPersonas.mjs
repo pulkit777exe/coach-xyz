@@ -1,34 +1,6 @@
-// Seed local end-to-end personas: real org rows, real session cookies, no Auth0.
-//
-// Why this exists: verifying role-based UI needs several distinct logins (owner,
-// head coach, assistant coach, coach, analyst, medical, player). The obvious
-// tool — the Auth0 Management API — needs an M2M application with read:users /
-// create:users that nobody has granted this tenant.
-//
-// It is also unnecessary. `@auth0/nextjs-auth0` v4 ships a first-party testing
-// helper, `generateSessionCookie` (the `./testing` subpath export), which mints a
-// byte-identical `__session` JWE from AUTH0_SECRET alone. `getSession()` only
-// decrypts that cookie — it never calls /userinfo or the JWKS — and this app
-// never calls getAccessToken(), so a minted cookie is a complete session.
-//
-// So a persona is two things, neither of which needs Auth0:
-//   1. a `users` + `org_members` row pair, written through the app's own API
-//      using the shared SERVICE_TOKEN (exactly as scripts/smokeOrgHttp.ts does);
-//   2. a `__session` cookie minted locally from AUTH0_SECRET.
-//
-// That makes this hermetic, offline, instant, and immune to Auth0's signup
-// throttles and bot detection. Auth0's own repo has its real-login Playwright
-// job disabled, which is the same lesson.
-//
-// SAFETY: this can mint a session for ANY sub, so it can impersonate anyone. It
-// is a local test harness. It refuses to run against a production tenant, and
-// the credentials and session files it writes are gitignored.
-//
-// Usage:
-//   node scripts/seedPersonas.mjs              # seed rows + write session files
-//   node scripts/seedPersonas.mjs --sessions   # only re-mint session files
-
-import { generateSessionCookie } from '@auth0/nextjs-auth0/testing'
+// Seed legacy-owned application records and loopback-only managed-auth fixture sessions.
+// The browser exercises verified-email account migration through the normal web/API path.
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -52,28 +24,15 @@ function readEnv(file, key) {
   return undefined
 }
 
-const AUTH0_SECRET =
-  process.env.AUTH0_SECRET ?? readEnv(path.join(WEB_ROOT, '.env'), 'AUTH0_SECRET')
-const AUTH0_DOMAIN =
-  process.env.AUTH0_DOMAIN ?? readEnv(path.join(WEB_ROOT, '.env'), 'AUTH0_DOMAIN')
+const AUTH_BASE = process.env.NEON_AUTH_BASE_URL
 const SERVICE_TOKEN =
   process.env.SERVICE_TOKEN ?? readEnv(path.join(WEB_ROOT, '..', 'server', '.env'), 'SERVICE_TOKEN')
-
-for (const [name, value] of [
-  ['AUTH0_SECRET', AUTH0_SECRET],
-  ['AUTH0_DOMAIN', AUTH0_DOMAIN],
-  ['SERVICE_TOKEN', SERVICE_TOKEN],
-]) {
-  if (!value) {
-    console.error(`${name} is not set — cannot seed personas.`)
-    process.exit(1)
-  }
-}
-
-// A production tenant can mint sessions for anyone, so refuse to run there.
-if (/\.(auth0\.com|com)$/.test(AUTH0_DOMAIN) === false && AUTH0_DOMAIN.includes('.com')) {
-  console.error(`AUTH0_DOMAIN looks like a custom production domain (${AUTH0_DOMAIN}). Refusing.`)
-  process.exit(1)
+if (
+  !AUTH_BASE ||
+  !['localhost', '127.0.0.1', '[::1]'].includes(new URL(AUTH_BASE).hostname) ||
+  !SERVICE_TOKEN
+) {
+  throw new Error('Persona fixtures require a loopback managed-auth endpoint and a service token.')
 }
 
 // Two teams on purpose: cross-team isolation is the thing these personas exist to
@@ -358,27 +317,16 @@ if (!SESSIONS_ONLY) {
 
 console.log('sessions')
 fs.mkdirSync(SESSION_DIR, { recursive: true })
+const fixtureSessions = {}
 for (const p of PERSONAS) {
-  const value = await generateSessionCookie(
-    {
-      user: {
-        sub: p.sub,
-        email: p.email,
-        email_verified: true,
-        name: p.name,
-        nickname: p.key,
-        picture: '',
-      },
-      tokenSet: {
-        // Far future: getSession never reads this, but if the app ever calls
-        // getAccessToken() a near expiry would trigger a refresh against Auth0.
-        accessToken: 'e2e-access-token',
-        refreshToken: 'e2e-refresh-token',
-        expiresAt: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30,
-      },
-    },
-    { secret: AUTH0_SECRET },
-  )
+  const value = randomBytes(32).toString('hex')
+  fixtureSessions[value] = {
+    id: `e2e-${p.key}`,
+    email: p.email,
+    emailVerified: true,
+    name: p.name,
+    image: null,
+  }
   const file = path.join(SESSION_DIR, `${p.key}.json`)
   // Playwright storageState shape, so this drops straight into a project config.
   //
@@ -394,12 +342,12 @@ for (const p of PERSONAS) {
       {
         cookies: [
           {
-            name: '__session',
+            name: '__Secure-neon-auth.session_token',
             value,
             domain: 'localhost',
             path: '/',
             httpOnly: true,
-            secure: false,
+            secure: true,
             sameSite: 'Lax',
             expires: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30,
           },
@@ -424,8 +372,10 @@ for (const p of PERSONAS) {
   console.log(`  ok  ${p.key} (${p.role}) -> ${path.relative(process.cwd(), file)}`)
 }
 
+fs.writeFileSync(path.join(SESSION_DIR, 'auth-fixtures.json'), JSON.stringify(fixtureSessions), {
+  mode: 0o600,
+})
 console.log(
-  `\nMinted sessions expire in 1h by helper design (maxAge is hardcoded), so re-run ` +
-    `--sessions before a long session. Files in ${path.relative(process.cwd(), SESSION_DIR)}/ are gitignored.`,
+  `\nGenerated loopback fixture sessions in ${path.relative(process.cwd(), SESSION_DIR)}/ (gitignored).`,
 )
 process.exit(failures > 0 ? 1 : 0)

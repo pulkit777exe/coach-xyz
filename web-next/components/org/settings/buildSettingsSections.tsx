@@ -220,7 +220,7 @@ export default function buildSettingsSections({
                 variant="destructive"
                 size="sm"
                 nativeButton={false}
-                render={<a href="/auth/logout" />}
+                render={<Link href="/auth/logout" />}
               >
                 <LogOut className="size-3.5" />
                 Log Out

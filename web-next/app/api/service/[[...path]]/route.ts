@@ -1,11 +1,11 @@
-import { auth0 } from '@/lib/auth0'
+import { readSession } from '@/lib/neonAuth'
 import { ORG_COOKIE } from '@/lib/orgCookie'
 import { isIdentityPath, sanitizeServicePath } from '@/lib/serviceProxy'
 import { NextRequest, NextResponse } from 'next/server'
 
 // ── Service proxy for identity-bearing backend routes ──────────────────────
 // The browser only talks to these through this same-origin handler. It reads
-// the verified Auth0 session, then injects x-service-token + x-verified-auth0-id
+// the verified Neon Auth session, then injects x-service-token + x-verified-auth0-id
 // (the session's sub) before forwarding to the backend (which authorizes both
 // the owner and active org members via serviceGuard's membership check).
 //
@@ -98,7 +98,7 @@ async function proxy(request: NextRequest, ctx: RouteContext) {
     return proxyError('NOT_FOUND', 'Not found.', 404, false)
   }
 
-  const session = await auth0.getSession()
+  const session = await readSession()
   const verifiedSub = session?.user?.sub
   if (!verifiedSub) {
     return proxyError('UNAUTHORIZED', 'Unauthorized.', 401, false)
@@ -121,7 +121,7 @@ async function proxy(request: NextRequest, ctx: RouteContext) {
     }
   }
 
-  // Account linking must use Auth0 claims. A browser can edit the JSON
+  // Account linking must use verified identity claims. A browser can edit the JSON
   // submitted to this proxy, including its claimed email verification status.
   const isAuthSync = request.method === 'POST' && safePath.join('/') === 'api/auth/sync'
   if (isAuthSync && session) {

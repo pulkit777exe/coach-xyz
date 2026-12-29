@@ -14,9 +14,9 @@ We aim to acknowledge reports within 5 business days and provide a remediation t
 
 ## Security controls and release verification
 
-- Auth0 sessions establish identity. The API verifies service credentials, signed attribution and scoped capabilities for private data and media.
+- Neon Managed Better Auth verified sessions establish identity. The API verifies service credentials, signed attribution and scoped capabilities for private data and media.
 - PostgreSQL holds durable job state and organization data. Server authorization, tenant scoping and audit redaction are covered by tests.
-- Keep `SERVICE_TOKEN`, database credentials, Auth0 secrets, Gemini and Resend credentials in protected environment settings. See [secret rotation](docs/runbooks/secrets-rotation.md).
+- Keep `SERVICE_TOKEN`, database credentials, Managed Better Auth cookie secrets, Gemini and Resend credentials in protected environment settings. See [secret rotation](docs/runbooks/secrets-rotation.md).
 - Run dependency audits and the full CI workflow on the exact intended revision. Staging and production approval are recorded in the [release runbook](docs/runbooks/deploy.md).
 - Use [privacy requests](docs/runbooks/privacy-requests.md) for export and deletion workflows, and [disaster recovery](docs/runbooks/disaster-recovery.md) for recovery drills.
 

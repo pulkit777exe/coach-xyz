@@ -1,4 +1,4 @@
-import { auth0 } from '@/lib/auth0'
+import { readSession } from '@/lib/neonAuth'
 import { type NextRequest, NextResponse } from 'next/server'
 
 export const maxDuration = 60
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ job
   const headers = new Headers()
   const range = request.headers.get('range')
   if (range) headers.set('range', range)
-  const session = await auth0.getSession().catch(() => null)
+  const session = await readSession().catch(() => null)
   if (session?.user.sub && process.env.SERVICE_TOKEN) {
     headers.set('x-service-token', process.env.SERVICE_TOKEN)
     headers.set('x-verified-auth0-id', session.user.sub)

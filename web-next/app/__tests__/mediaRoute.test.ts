@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }))
-vi.mock('@/lib/auth0', () => ({ auth0: { getSession } }))
+vi.mock('@/lib/neonAuth', () => ({ readSession: getSession }))
 import { GET } from '../api/download/[jobId]/route'
 
 beforeEach(() => {

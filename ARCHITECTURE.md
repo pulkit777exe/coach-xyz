@@ -8,7 +8,7 @@ Current architecture for the schema 6 release candidate, verified on 29 December
 flowchart LR
     Browser --> Web[Next.js web]
     Browser --> API[Bun / Elysia API]
-    Web --> Auth[Auth0]
+    Web --> Auth[Neon Managed Better Auth]
     Web -->|Verified identity proxy| API
     API --> DB[(PostgreSQL application state and jobs)]
     API --> Engine[FastAPI analysis engine]
@@ -69,9 +69,11 @@ The analysis contract is schema 5, distinct from server database schema 6. It re
 
 ## 4. Authentication and authorization
 
-Auth0 establishes the web session. `web-next/proxy.ts` is authentication middleware. The allowlisted service proxy forwards `/api/org|auth|email|me/*` with `x-service-token` and `x-verified-auth0-id` from the verified session. `server/src/lib/serviceGuard.ts` rejects invalid service credentials and identity mismatches. Browser-direct capability routes use signed, expiring `x-attribution`, session or job capabilities and scoped checks. Never trust browser-provided account IDs as identity.
+Neon Managed Better Auth establishes the web session. `web-next/proxy.ts` is authentication middleware. The allowlisted service proxy forwards `/api/org|auth|email|me/*` with `x-service-token` and `x-verified-auth0-id` from the verified session. `server/src/lib/serviceGuard.ts` rejects invalid service credentials and identity mismatches. Browser-direct capability routes use signed, expiring `x-attribution`, session or job capabilities and scoped checks. Never trust browser-provided account IDs as identity.
 
 Organization membership roles are owner, head coach, junior coach and player. Team membership controls coach visibility and the linked student controls player visibility. The six tested personas include two junior coaches and two players with separate scopes, plus owner and head coach. Guest upload is covered separately. Account origin roles and membership permissions serve different purposes. See [codebase map](docs/CODEBASE_MAP.md) and [role contracts](contracts/README.md).
+
+The managed identity is namespaced as `neon|<id>` and linked by unique verified email to existing canonical account keys. The application retains its legacy database ownership columns and service headers for data continuity. See [authentication migration](docs/AUTHENTICATION.md).
 
 The web's permission mirror controls affordances. The API is the authorization boundary. Production requires a shared service token and explicit CORS origins. Secrets and signed capabilities are excluded from logs. Privacy exports are bounded and self-scoped, and organization-wide or media requests require review. Retention is configurable with preview and apply modes. See [security](SECURITY.md) and [privacy requests](docs/runbooks/privacy-requests.md).
 

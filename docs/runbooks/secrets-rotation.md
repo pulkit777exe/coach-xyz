@@ -3,7 +3,7 @@
 Status: dual-secret rotation support added 2026-12-28 (Architecture V2 Phase
 13). Applies to `SERVICE_TOKEN` (web↔server identity boundary, server↔engine
 boundary, attribution token signing, engine webhook signing, and `/metrics`
-auth). Other secrets (`AUTH0_CLIENT_SECRET`, `AUTH0_SECRET`, `DATABASE_URL`
+auth). Other secrets (`NEON_AUTH_COOKIE_SECRET`, `DATABASE_URL`
 password, `RESEND_API_KEY`, `GEMINI_API_KEY`, S3 keys, Sentry DSN) follow the
 same generate → update all consumers → verify → revoke-old discipline through
 their provider dashboards.
@@ -56,14 +56,14 @@ Do not wait for the grace period:
    old tokens must stop working now).
 3. Set `SERVICE_TOKEN=<new>` on web and redeploy immediately. Expect brief
    403s for in-flight proxy/attribution calls; users retry.
-4. Revoke/rotate any other credentials exposed alongside it (Auth0, DB,
+4. Revoke/rotate any other credentials exposed alongside it (managed auth, DB,
    provider keys) and review audit logs for use of the old secret.
 
 ### Other secret classes
 
 | Secret                                 | Rotation steps                                                                                                                                              | Notes                                                                                 |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `AUTH0_CLIENT_SECRET` / `AUTH0_SECRET` | Rotate in Auth0 (or generate new cookie secret), update Vercel env for web, redeploy. `AUTH0_SECRET` rotation invalidates existing web sessions (expected). | `AUTH0_CLIENT_SECRET` can be rotated in Auth0 with overlap where offered.             |
+| `NEON_AUTH_COOKIE_SECRET` | Generate a new independent cookie secret, update the web environment and redeploy. | Rotation invalidates the previous session cache; verify fresh sign-in. |
 | `DATABASE_URL` password                | Create/rotate DB role password in Neon/Supabase, update server Render env, redeploy; verify `/health/deep`.                                                 | If using a pooled/proxy URL, rotate both direct and pooled credentials as applicable. |
 | `RESEND_API_KEY`                       | Create new key in Resend, update server env, redeploy, revoke old key; send one test email.                                                                 | Missing key yields 501 `EMAIL_NOT_CONFIGURED` by design.                              |
 | `GEMINI_API_KEY`                       | Create new restricted key in Google AI Studio, update engine env, redeploy, revoke old; run one analysis.                                                   | Engine falls back to measured coaching if key/quota unavailable.                      |

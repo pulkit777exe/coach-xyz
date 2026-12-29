@@ -15,28 +15,12 @@ export const metadata: Metadata = {
   description: 'Manage your CoachXYZ account and profile.',
 }
 
-/** Parse the Auth0 `sub` claim to a human-readable provider label.
- *  Examples: "google-oauth2|123" → "Google", "github|456" → "GitHub",
- *  "auth0|789" → "Email / Password"
- */
-function parseProvider(sub: string): string {
-  const prefix = sub.split('|')[0] ?? ''
-  if (prefix === 'google-oauth2') return 'Google'
-  if (prefix === 'github') return 'GitHub'
-  if (prefix === 'auth0') return 'Email / Password'
-  if (prefix === 'windowslive') return 'Microsoft'
-  if (prefix === 'facebook') return 'Facebook'
-  return prefix || 'Unknown'
-}
-
 export default async function AccountPage() {
   const session = await getSession()
 
   if (!session) {
     redirect('/auth/login')
   }
-
-  const provider = parseProvider(session.user.sub)
 
   const [synced, memberships] = await Promise.allSettled([
     getUserProfile(session.user.sub),
@@ -97,7 +81,7 @@ export default async function AccountPage() {
                 { label: 'Email', value: session.user.email },
                 { label: 'Name', value: session.user.name || '—' },
                 { label: 'Nickname', value: session.user.nickname || '—' },
-                { label: 'Signed in with', value: provider },
+                { label: 'Authentication', value: 'Better Auth' },
                 { label: 'Email Verified', value: session.user.email_verified ? 'Yes' : 'No' },
                 { label: 'User ID', value: session.user.sub, mono: true },
               ].map((row) => (
@@ -160,12 +144,12 @@ export default async function AccountPage() {
           >
             Back to Home
           </Link>
-          <a
+          <Link
             href="/auth/logout"
             className="inline-flex h-9 items-center rounded-[6px] bg-destructive px-4 text-body font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.98]"
           >
             Log Out
-          </a>
+          </Link>
         </div>
       </div>
     </main>

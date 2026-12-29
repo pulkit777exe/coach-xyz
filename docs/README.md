@@ -27,7 +27,7 @@ Use this index to find the current source of guidance for each task. Release evi
 | Current release status and evidence | [Hardening verification](runbooks/hardening-verification.md) |
 | Staging and production deployment | [Deploy](runbooks/deploy.md), [release gates](runbooks/release-gate-v2.md) |
 | Reproduce CI locally | [CI parity](runbooks/ci-parity.md), [coverage](runbooks/coverage.md) |
-| Manage identity and credentials | [Auth0 checklist](AUTH0_TENANT_CHECKLIST.md), [secret rotation](runbooks/secrets-rotation.md) |
+| Manage identity and credentials | [Managed Better Auth setup and migration](AUTHENTICATION.md), [secret rotation](runbooks/secrets-rotation.md) |
 | Database changes and state | [Schema integrity](runbooks/schema-integrity.md), [durable state](DURABLE_STATE.md), [shared engine state](runbooks/engine-shared-state.md) |
 | Recovery | [Backup and restore](BACKUP_RESTORE.md), [disaster recovery](runbooks/disaster-recovery.md), [rollback](runbooks/rollback.md) |
 | Capacity and rollout | [Scaling](../SCALING.md), [capacity](runbooks/capacity.md), [staged rollout](runbooks/staged-rollout.md), [Render free tier](runbooks/render-free-tier.md) |

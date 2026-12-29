@@ -21,7 +21,7 @@ The engine CLI lives at `engine/cli/`.
 
 ```bash
 cp .env.prod.example .env
-# Fill in SERVICE_TOKEN, Auth0 vars and GEMINI_API_KEY (required by Compose interpolation).
+# Fill in SERVICE_TOKEN, managed-auth vars and GEMINI_API_KEY (required by Compose interpolation).
 # The development Compose file uses its bundled local PostgreSQL database.
 docker compose up --build
 ```
@@ -78,14 +78,14 @@ org (see `server/.env.example`). `RETENTION_DAYS` (default 365) drives the daily
 ```bash
 cd web-next
 npm ci
-cp .env.example .env.local     # set NEXT_PUBLIC_API_URL, Auth0 vars, NEXT_PUBLIC_SENTRY_DSN, SERVICE_TOKEN
+cp .env.example .env.local     # set NEXT_PUBLIC_API_URL, managed-auth vars, NEXT_PUBLIC_SENTRY_DSN, SERVICE_TOKEN
 npm run dev
 ```
 
 Frontend: http://localhost:3000
 
-Auth0 is required for `/dashboard/*`, `/account`, and authenticated uploads. Minimal vars:
-`AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_SECRET` (64-hex),
+Managed Better Auth is required for `/dashboard/*`, `/account`, and authenticated uploads. Minimal vars:
+`NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` (at least 32 characters),
 `APP_BASE_URL=http://localhost:3000`.
 
 `SERVICE_TOKEN` must match the server's value — it authenticates the identity-bearing
@@ -149,7 +149,7 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `STORAGE_UPLOAD_ORIGINS` | web-next | empty | yes for browser-direct S3 uploads |
 | `NEWS_LICENSED_IMAGE_SOURCES` / `NEWS_IMAGE_ORIGINS` | web-next | empty | only with publisher image reuse permission and exact HTTPS CDN origins |
 | `SERVICE_PROXY_MAX_BODY_BYTES` | web-next | `2097152` | no |
-| Auth0 vars (`AUTH0_*`, `APP_BASE_URL`) | web-next | — | yes (for auth) |
+| managed-auth vars (`NEON_AUTH_BASE_URL` / `NEON_AUTH_COOKIE_SECRET`, `APP_BASE_URL`) | web-next | — | yes (for auth) |
 
 S3 is optional. Choose storage independently of the server's PostgreSQL database.
 

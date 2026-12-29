@@ -21,7 +21,7 @@ describe('buildCsp', () => {
     const csp = buildCsp('n', { dev: false })
     expect(csp).not.toContain('upstash')
     expect(csp).toContain(
-      "img-src 'self' data: blob: https://*.auth0.com https://s.gravatar.com https://*.googleusercontent.com https://*.githubusercontent.com",
+      "img-src 'self' data: blob: https://s.gravatar.com https://*.googleusercontent.com https://*.githubusercontent.com",
     )
   })
 

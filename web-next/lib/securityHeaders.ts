@@ -64,7 +64,6 @@ export function buildCsp(
   const connectSrc = [
     "'self'",
     ...SENTRY_CONNECT,
-    'https://*.auth0.com',
     API_PROXY,
     ...configuredOrigins(opts.storageUploadOrigins ?? process.env.STORAGE_UPLOAD_ORIGINS ?? ''),
   ]
@@ -79,7 +78,7 @@ export function buildCsp(
     `script-src ${scriptSrc.join(' ')}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
-    `img-src 'self' data: blob: https://*.auth0.com https://s.gravatar.com https://*.googleusercontent.com https://*.githubusercontent.com${newsImageOrigins.length ? ` ${newsImageOrigins.join(' ')}` : ''}`,
+    `img-src 'self' data: blob: https://s.gravatar.com https://*.googleusercontent.com https://*.githubusercontent.com${newsImageOrigins.length ? ` ${newsImageOrigins.join(' ')}` : ''}`,
     `connect-src ${connectSrc.join(' ')}`,
     "worker-src 'self' blob:",
     "media-src 'self' blob:",

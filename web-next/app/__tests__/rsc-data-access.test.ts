@@ -8,7 +8,7 @@ import { join, relative } from 'node:path'
 //
 //   RSC pages import data fetchers from `lib/serverData.ts` (React.cache-wrapped)
 //   and the session via `lib/session.ts` (`getSession`, React.cache) — never call
-//   `lib/org`/`lib/api` fetchers or `auth0.getSession()` directly from pages.
+//   `lib/org`/`lib/api` fetchers or `readSession()` directly from pages.
 //
 // The reason is deduplication: `getSession` and `getOrgContext` are React.cache
 // -wrapped, so N calls in one render are ONE request. A page that reaches past
@@ -155,7 +155,7 @@ const EXEMPT: Record<string, string> = {
 
   // This IS the proxy. `web-next/proxy.ts` forwards /api/* to the server and this
   // route is the server-side half, so reaching the raw fetcher is its job — and it
-  // reads auth0 directly because verifying the caller IS its purpose. The rule
+  // reads the provider session directly because verifying the caller IS its purpose. The rule
   // exists for RSC PAGES; a route handler is not one.
   'app/api/service/[[...path]]/route.ts':
     'the service proxy itself: it is the layer the wrappers call through',
@@ -191,11 +191,11 @@ describe('the RSC data-access rule holds across app/', () => {
     expect(violations).toEqual([])
   })
 
-  test('no server page calls auth0.getSession() directly', () => {
-    // `getSession` from lib/session is React.cache-wrapped; `auth0.getSession()`
+  test('no server page calls readSession() directly', () => {
+    // `getSession` from lib/session is React.cache-wrapped; `readSession()`
     // is not, so calling it from a page re-runs verification per call site.
     const violations = serverFiles
-      .filter((f) => /auth0\.getSession\s*\(/.test(f.source))
+      .filter((f) => /readSession\s*\(/.test(f.source))
       .filter((f) => !/export (const|async function) getSession/.test(f.source))
       .filter((f) => !isExempt(f.path))
       .map((f) => f.path)

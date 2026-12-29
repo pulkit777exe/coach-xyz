@@ -423,18 +423,18 @@ export default function HeaderClient({
             </div>
           ) : (
             <div className="flex items-center gap-1.5">
-              <a
+              <Link
                 href="/auth/login"
                 className="hidden sm:inline-flex h-9 items-center rounded-[6px] px-3 text-body leading-5 font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
               >
                 Log in
-              </a>
-              <a
-                href="/auth/login?screen_hint=signup"
+              </Link>
+              <Link
+                href="/auth/signup"
                 className="inline-flex h-9 items-center rounded-[6px] bg-foreground px-4 text-body leading-5 font-medium text-background transition-colors duration-150 hover:bg-foreground/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
               >
                 Sign up
-              </a>
+              </Link>
             </div>
           )}
         </div>

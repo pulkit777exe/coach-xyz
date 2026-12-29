@@ -195,7 +195,7 @@ export const getOrgContext = cache(async (): Promise<OrgContext> => {
   // Let authenticated pages surface the failure instead of silently loading
   // a different workspace under the caller's personal identity.
   const [{ orgs }, profile] = await Promise.all([getMyOrgsCached(), getUserProfile(ownSub)])
-  return resolveOrgContext(ownSub, orgs, preferred, profile?.user?.role)
+  return resolveOrgContext(profile?.user?.auth0_id ?? ownSub, orgs, preferred, profile?.user?.role)
 })
 
 /**

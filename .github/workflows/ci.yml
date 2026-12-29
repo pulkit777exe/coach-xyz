@@ -337,10 +337,8 @@ jobs:
       STORAGE_UPLOAD_ORIGINS: http://127.0.0.1:19000
       RATE_LIMIT_BACKEND: postgres
       WORKER_CONCURRENCY: '2'
-      AUTH0_DOMAIN: coachxyz-ci.us.auth0.com
-      AUTH0_CLIENT_ID: ci-client-id
-      AUTH0_CLIENT_SECRET: ci-client-secret
-      AUTH0_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      NEON_AUTH_BASE_URL: http://127.0.0.1:18003/auth
+      NEON_AUTH_COOKIE_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -400,10 +398,10 @@ jobs:
           PERSONA_MEDIA_FILE: /tmp/persona-training.mp4
           ENGINE_SMOKE_MODEL_DELAY_S: '2'
         run: |
-          engine_a='' engine_b='' server_pid='' web_pid=''
+          engine_a='' engine_b='' server_pid='' web_pid='' auth_pid=''
           finish() {
             code=$?
-            for pid in "$web_pid" "$server_pid" "$engine_a" "$engine_b"; do
+            for pid in "$web_pid" "$server_pid" "$engine_a" "$engine_b" "$auth_pid"; do
               if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
             done
             if [ "$code" -ne 0 ]; then
@@ -431,10 +429,12 @@ jobs:
           engine_b=$!
           (cd server && PORT=8000 exec bun run src/index.ts) >/tmp/persona-server.log 2>&1 &
           server_pid=$!
+          (cd web-next && exec node scripts/neonAuthFixture.mjs) >/tmp/persona-auth.log 2>&1 &
+          auth_pid=$!
           (cd web-next && exec npm run start -- -p 3000) >/tmp/persona-web.log 2>&1 &
           web_pid=$!
           for _ in $(seq 1 45); do
-            kill -0 "$engine_a" "$engine_b" "$server_pid" "$web_pid"
+            kill -0 "$engine_a" "$engine_b" "$server_pid" "$web_pid" "$auth_pid"
             if curl -sf http://127.0.0.1:18001/health >/dev/null && \
               curl -sf http://127.0.0.1:18002/health >/dev/null && \
               curl -sf http://127.0.0.1:8000/health >/dev/null && \

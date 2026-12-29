@@ -13,7 +13,7 @@ CoachXYZ is an evidence-aware sports video analysis and coaching workspace for i
 
 ## Get started
 
-Follow [local setup](setup.md) to configure PostgreSQL, Auth0, the engine and the web app. The engine can use persistent local storage or an S3-compatible bucket. Gemini and Resend credentials enable model review and email respectively.
+Follow [local setup](setup.md) to configure PostgreSQL, Neon Managed Better Auth, the engine and the web app. The engine can use persistent local storage or an S3-compatible bucket. Gemini and Resend credentials enable model review and email respectively.
 
 | Component | Stack | Directory |
 | --- | --- | --- |
@@ -32,4 +32,4 @@ From the repository root, `npm run dev` starts the web and API. Start the engine
 - [Release verification](docs/runbooks/hardening-verification.md) — latest verified evidence and remaining gates.
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md), [code of conduct](CODE_OF_CONDUCT.md), [changelog](CHANGELOG.md).
 
-The staging candidate passed all six hosted CI jobs on 29 December 2026. Live staging deployment remains blocked by Render free-tier capacity, and actual Gemini inference and Auth0 staging login require valid credentials. See the release verification runbook before promoting any revision.
+The staging candidate passed all six hosted CI jobs on 29 December 2026. Live staging deployment remains blocked by Render free-tier capacity, and actual Gemini inference and hosted managed-auth verification remain release gates. See the release verification runbook before promoting any revision.

@@ -25,7 +25,7 @@ academies. This policy covers the CoachXYZ web app and API.
 ### 1. What we collect
 
 - **Account data:** your email address, name, profile picture and sign-in
-  identifier from our authentication provider (Auth0).
+  identifier from our authentication provider (Neon Managed Better Auth).
 - **Academy data entered by coaches:** roster details (name, email, phone,
   sport, position, jersey number, date of birth, gender, guardian name and
   phone, notes), team and membership records, attendance, schedules, training
@@ -50,7 +50,7 @@ not use customer content to train our own models.
 
 | Provider | Purpose |
 |---|---|
-| Auth0 | Sign-in and account identity |
+| Neon Managed Better Auth | Sign-in and account identity |
 | Vercel | Web hosting and aggregate analytics |
 | Render | Server and analysis engine hosting |
 | [Neon / Supabase] | Postgres database |

@@ -1,17 +1,17 @@
 # Staging and production deploy runbook
 
 End-to-end steps for the three-tier deploy: **web on Vercel**, **server and
-engine on Render**, **Postgres** (Neon/Supabase), plus Auth0, Resend, Gemini
+engine on Render**, **Postgres** (Neon/Supabase), plus Neon Managed Better Auth, Resend, Gemini
 and Sentry. Keep secrets in the platform dashboards — never in this file.
 
 ## Current staging status
 
-On 29 December 2026 the exact staging candidate `0661c8c` passed hosted CI. GitHub staging reviewers and branch restriction are configured. The separate Vercel project is configured for `web-next` but has no deployed revision, and the Render workspace rejected creation of staging services because free usage was exhausted. Wait for the free quota reset, then create isolated services and provision staging Auth0 and a valid Gemini key. The prior production Render services tracked `main` with automatic deployments enabled. Correct provider configuration before a production promotion. See [verification evidence](hardening-verification.md).
+On 29 December 2026 the exact staging candidate `0661c8c` passed hosted CI. GitHub staging reviewers and branch restriction are configured. The separate Vercel project is configured for `web-next` but has no deployed revision, and the Render workspace rejected creation of staging services because free usage was exhausted. Wait for the free quota reset, then create isolated services and verify the staged Managed Better Auth configuration and provide a valid Gemini key. The prior production Render services tracked `main` with automatic deployments enabled. Correct provider configuration before a production promotion. See [verification evidence](hardening-verification.md).
 
 ## 0. Accounts and inputs
 
 - [ ] Domain + DNS control
-- [ ] Auth0 tenant + Regular Web Application (see `docs/AUTH0_TENANT_CHECKLIST.md`)
+- [ ] Neon Managed Better Auth branch with verified email and trusted origins (see `docs/AUTHENTICATION.md`)
 - [ ] Postgres project (Neon or Supabase) with a connection string
 - [ ] Render workspace + GitHub repo access
 - [ ] Vercel account + the `web-next` project
@@ -132,16 +132,15 @@ Import the repo, set the project root to `web-next`, framework Next.js.
 | `NEXT_PUBLIC_API_URL` | server origin, **no trailing slash, set before build** |
 | `SERVICE_TOKEN` | same shared secret |
 | `APP_BASE_URL` | `https://<your-domain>` |
-| `AUTH0_DOMAIN` / `AUTH0_CLIENT_ID` / `AUTH0_CLIENT_SECRET` / `AUTH0_SECRET` | Auth0 app |
+| `NEON_AUTH_BASE_URL` / `NEON_AUTH_COOKIE_SECRET` | Branch auth URL and independent cookie secret |
 | `NEXT_PUBLIC_SENTRY_DSN` / `SENTRY_AUTH_TOKEN` | optional |
 
 Deploy, then attach the production domain and confirm TLS.
 
 ## 6. Provider configuration
 
-- **Auth0:** callbacks/logout/web origins for the production domain; Google and
-  GitHub connections enabled; brute-force protection; admin MFA. Follow
-  `docs/AUTH0_TENANT_CHECKLIST.md`.
+- **Managed Better Auth:** configure the production branch, trusted origins, verified email, custom SMTP, and production OAuth credentials. Follow
+  `docs/AUTHENTICATION.md`.
 - **Resend:** verify SPF/DKIM for the sending domain; send one test email to an
   approved inbox.
 - **Gemini:** restrict the API key to the intended API; check quota/billing.
@@ -167,7 +166,7 @@ refused at boot by design.
 ## Staging
 
 Use the isolated staging credentials and `render.staging.yaml` on the
-`codex/staging` branch, a separate Auth0 application, a separate Postgres
+`codex/staging` branch, a separate managed-auth branch, a separate Postgres
 database and a staging Vercel project. The staging engine is intentionally
 ephemeral (no disk), so restart-recovery checks need a paid instance with a
 disk first. Record the staging revisions independently from production.

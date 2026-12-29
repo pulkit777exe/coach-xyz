@@ -31,7 +31,7 @@ CI parity: follow `docs/runbooks/ci-parity.md`. Verify Node/npm parity for web-n
 
 ## 2. Live staging smoke
 
-Requires: `DATABASE_URL`/Neon, `SERVICE_TOKEN` on server+web, Auth0, Resend (for email flows), running server/web/engine.
+Requires: `DATABASE_URL`/Neon, `SERVICE_TOKEN` on server+web, Neon Managed Better Auth, Resend (for email flows), running server/web/engine.
 
 ```bash
 npm run smoke                          # server/scripts/smokeOrgHttp.ts

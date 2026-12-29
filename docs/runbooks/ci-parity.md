@@ -29,7 +29,7 @@ Copy the checked-in examples and fill required values; keep secrets local and ne
 | App      | Example file            | Commonly needed for parity / smoke                                                                                                                                                                                                                                                                                                                                               |
 | -------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | server   | `server/.env.example`   | `DATABASE_URL` (Neon/Postgres; required for DB-backed flows), `PORT`, `FRONTEND_URL`, `ENGINE_URL`, `SERVICE_TOKEN` (+ `REQUIRE_SERVICE_TOKEN=1` in prod-like runs), `RESEND_API_KEY` / `RESEND_FROM_*` for live email, rate/retention knobs as needed, `SENTRY_DSN` optional.                                                                                                   |
-| web-next | `web-next/.env.example` | `NEXT_PUBLIC_API_URL`, Auth0 vars (`APP_BASE_URL`, `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_SECRET`), `SERVICE_TOKEN` must match server for identity-proxied org routes, `SERVICE_PROXY_MAX_BODY_BYTES` optional, `NEXT_PUBLIC_SENTRY_DSN`/`SENTRY_AUTH_TOKEN` optional. `vitest.config.mts` sets `NEXT_PUBLIC_API_URL=http://localhost:3000` for tests. |
+| web-next | `web-next/.env.example` | `NEXT_PUBLIC_API_URL`, Managed Better Auth vars (`APP_BASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`), `SERVICE_TOKEN` must match server for identity-proxied org routes, `SERVICE_PROXY_MAX_BODY_BYTES` optional, `NEXT_PUBLIC_SENTRY_DSN`/`SENTRY_AUTH_TOKEN` optional. `vitest.config.mts` sets `NEXT_PUBLIC_API_URL=http://localhost:3000` for tests. |
 | engine   | `engine/.env.example`   | `SERVICE_TOKEN` (must match server when enforced), `SERVER_URL`, `GEMINI_API_KEY` optional (analysis can degrade/complete without quota in supported paths), storage/model/runtime knobs (`DATA_DIR`, `STORAGE_BACKEND`, etc.), `SENTRY_DSN` optional.                                                                                                                           |
 
 For full-stack/manual flows, server, web-next, and engine must agree on URLs/tokens (`NEXT_PUBLIC_API_URL` → server, `ENGINE_URL` → engine, shared `SERVICE_TOKEN`).
@@ -53,7 +53,7 @@ npm run build
 **Prereqs/notes:**
 
 - Use lockfile-resolved install (`npm ci`) for parity; `npm install` can drift.
-- Some checks/build behavior may depend on env vars present in CI/runtime (e.g. Auth0/Sentry/public config). Compare with `web-next/.env.example` and CI secrets when reproducing CI-only failures.
+- Some checks/build behavior may depend on env vars present in CI/runtime (e.g. managed-auth/Sentry/public config). Compare with `web-next/.env.example` and CI secrets when reproducing CI-only failures.
 - `npm test` runs Vitest (`vitest run`) per `web-next/package.json`.
 
 ## server (CI job `server`)
@@ -145,7 +145,7 @@ ladder with shared PostgreSQL rate limits and S3 media.
 Chromium, MinIO and two engine replicas using their own state database and a
 shared bucket. The web build includes the exact `STORAGE_UPLOAD_ORIGINS` for
 the fixture. After `seedPersonas.mjs` creates the synthetic academy and locally
-minted Auth0 sessions, `verifyPersonas.mjs` checks all six scopes, coaching
+managed-auth SDK sessions served by the loopback identity fixture, `verifyPersonas.mjs` checks all six scopes, coaching
 follow-up and mobile keyboard upload. `PERSONA_MEDIA_FILE` enables real
 presigned S3 upload, durable job completion, decoded video playback/range and
 cross-scope media denials, as well as the anonymous guest flow and cancellation.
@@ -227,7 +227,7 @@ Treat these as convenience wrappers; when debugging CI, prefer the per-job comma
 - **DB unreachable / `ERR_POSTGRES_CONNECTION_REFUSED` / Neon connection errors:** server unit/integration or smoke tests cannot reach `DATABASE_URL`; verify credentials/network, that the DB is running/allowed, and rerun. Treat as environmental unless reproducible with a healthy DB.
 - **`EMAIL_NOT_CONFIGURED` / 501 from email routes:** expected when `RESEND_API_KEY` is unset; smoke/tests may assert this behavior.
 - **Auth/identity proxy failures (403/mismatch) in org routes:** often missing or mismatched `SERVICE_TOKEN` between server and web-next, or missing verified identity headers in direct calls; compare with `server/.env.example`, `web-next/.env.example`, and `web-next/app/api/service/[[...path]]/route.ts`.
-- **Auth0 login/callback issues locally:** missing or incorrect `AUTH0_*` / `APP_BASE_URL` / `AUTH0_SECRET`; these do not indicate CI parity for unit jobs but block manual/auth flows.
+- **Managed Better Auth sign-in issues locally:** missing or incorrect `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` or trusted origin; these do not indicate CI parity for unit jobs but block manual/auth flows.
 - **Engine analysis/media failures:** missing `GEMINI_API_KEY`/quota, ffmpeg/MediaPipe/model assets, or storage paths are infra/runtime limits; unit/pytest parity can still be valid if those suites pass.
 - **Audit/dependency tool failures:** `npm audit`, `bun audit`, or `pip-audit` reflect dependency/security state, not necessarily application logic regressions; record versions and advisories when reporting.
 - **Sandbox/tooling differences:** `bunx`-based checks in a Node/npm-less environment are informative smoke signals, not a substitute for Node 22 + npm CI parity.

@@ -3,9 +3,7 @@ import { NextRequest } from 'next/server'
 
 const { getSessionMock } = vi.hoisted(() => ({ getSessionMock: vi.fn() }))
 
-vi.mock('@/lib/auth0', () => ({
-  auth0: { getSession: getSessionMock },
-}))
+vi.mock('@/lib/neonAuth', () => ({ readSession: getSessionMock }))
 
 import { DELETE, GET, PATCH, POST, PUT } from '@/app/api/service/[[...path]]/route'
 
