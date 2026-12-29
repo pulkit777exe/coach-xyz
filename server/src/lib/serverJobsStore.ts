@@ -157,6 +157,7 @@ export const renewJobClaim = async (
         updated_at = now()
       where kind = ${kind} and key = ${key} and status = 'processing' and attempts = ${attempt}
         and lease_token is not distinct from ${leaseToken ?? null}::text
+        and lease_expires_at > now()
       returning key;
     `,
   )
@@ -169,12 +170,12 @@ export const completeJob = async (
   attempt?: number,
   leaseToken?: string | null,
   outbox?: JobOutboxEnqueue,
+  tx?: SQL,
 ): Promise<boolean> => {
   const outboxMaxAttempts =
     outbox?.maxAttempts && outbox.maxAttempts > 0 ? Math.floor(outbox.maxAttempts) : 5
-  const rows = await withHistoryStore(
-    (db) =>
-      db<{ key: string }[]>`
+  const write = (db: SQL) =>
+    db<{ key: string }[]>`
       with completed as (
         update server_jobs
         set status = 'completed', finished_at = now(), updated_at = now(), last_error = null,
@@ -182,6 +183,7 @@ export const completeJob = async (
         where kind = ${kind} and key = ${key} and status = 'processing'
           and (${attempt ?? null}::int is null or attempts = ${attempt ?? null})
           and lease_token is not distinct from ${leaseToken ?? null}::text
+        and lease_expires_at > now()
         returning kind, key, attempts
       ),
       attempt_rows as (
@@ -215,8 +217,8 @@ export const completeJob = async (
         returning 1
       )
       select key from completed;
-    `,
-  )
+    `
+  const rows = tx ? await write(tx) : await withHistoryStore(write)
   return Boolean(rows?.[0])
 }
 
@@ -267,6 +269,7 @@ export const failJob = async (
           where kind = ${kind} and key = ${key} and status = 'processing'
             and (${failure.attempt ?? null}::int is null or attempts = ${failure.attempt ?? null})
             and lease_token is not distinct from ${failure.leaseToken ?? null}::text
+            and lease_expires_at > now()
           returning kind, key, attempts, status
         ),
         attempt_rows as (

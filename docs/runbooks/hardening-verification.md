@@ -1,6 +1,6 @@
 # Production hardening verification and rollout
 
-Status as of 2026-12-27: the original hardening revision passed hosted CI.
+Status as of 2026-12-28: V2 Phases 2–15 increments are implemented locally (contracts, migrations, durable leases/outbox, artifacts, stages/providers/checkpoints, quality/abstention harness, pipeline UX, shared rate limits, metrics/request correlation, feature flags, dual-secret rotation, JUnit-gated DB CI, capacity/DR/rollout runbooks). The original hardening revision passed hosted CI.
 The subsequent schema 5 release includes versioned migrations, durable job
 leases, transactional outbox delivery, shared contracts, and artifact integrity
 verification. Isolated managed-database rehearsal has passed. Hosted staging
@@ -8,19 +8,19 @@ application deployment, provider integrations and approval remain release gates.
 
 ## Local results
 
-| Area | Verification | Result |
-|---|---|---|
-| Database and retention | PostgreSQL 16 fresh schema, all DB-backed server tests, separate retention preview/apply test, schema v3 backup and restore | 627 tests passed; retention test passed; restore preserved analysis history and a privacy request |
-| Auth and academy | Verified account bootstrap, aliases, invitations, team permissions, four roles and scoped HTTP smoke | Passed |
-| Media and jobs | Synthetic actual server–engine smoke, metadata-first multipart upload, queued analysis, video range read, reanalysis, deletion | Passed |
-| Object storage | Real local S3-compatible presigned upload size enforcement, scan and expiry cleanup | 1 integration test passed |
-| Analysis engine | Local Python 3.14 and production-image Python 3.12 | 234 tests passed in each; S3 exercised separately |
-| Model fallback and sport roles | Unconfigured/invalid provider handling, temporal player selection, role-specific metrics, real 360p CPU run | Passed local behavior checks; annotated accuracy validation remains open |
-| Code quality | Production source indexed-access checks, tests/scripts TypeScript checks, both linters, formatter, Ruff | Passed |
-| Web | Node 22.24.0 lockfile install, type-check, lint, Vitest, Next.js production build | 1,006 tests passed; build passed |
-| Browser | Chromium on local production build with synthetic sessions for four roles, 390px mobile width, private export and request review, authenticated video range reads and seek | Passed; no page errors in the exercised flows |
-| Container runtime | Built and booted server and engine Docker-format images on non-default ports | Liveness and engine deep health passed |
-| Dependency audit | npm audit, bun audit, Python dependency audit | Web and Bun reported zero advisories. Pillow CVE-2026-137940 remains with no fix listed by pip-audit. Engine overlay code uses Image, ImageDraw and ImageFont; no ImageMath calls were found. |
+| Area                           | Verification                                                                                                                                                               | Result                                                                                                                                                                                        |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database and retention         | PostgreSQL 16 fresh schema, all DB-backed server tests, separate retention preview/apply test, schema v3 backup and restore                                                | 627 tests passed; retention test passed; restore preserved analysis history and a privacy request                                                                                             |
+| Auth and academy               | Verified account bootstrap, aliases, invitations, team permissions, four roles and scoped HTTP smoke                                                                       | Passed                                                                                                                                                                                        |
+| Media and jobs                 | Synthetic actual server–engine smoke, metadata-first multipart upload, queued analysis, video range read, reanalysis, deletion                                             | Passed                                                                                                                                                                                        |
+| Object storage                 | Real local S3-compatible presigned upload size enforcement, scan and expiry cleanup                                                                                        | 1 integration test passed                                                                                                                                                                     |
+| Analysis engine                | Local Python 3.14 and production-image Python 3.12                                                                                                                         | 234 tests passed in each; S3 exercised separately                                                                                                                                             |
+| Model fallback and sport roles | Unconfigured/invalid provider handling, temporal player selection, role-specific metrics, real 360p CPU run                                                                | Passed local behavior checks; annotated accuracy validation remains open                                                                                                                      |
+| Code quality                   | Production source indexed-access checks, tests/scripts TypeScript checks, both linters, formatter, Ruff                                                                    | Passed                                                                                                                                                                                        |
+| Web                            | Node 22.24.0 lockfile install, type-check, lint, Vitest, Next.js production build                                                                                          | 1,006 tests passed; build passed                                                                                                                                                              |
+| Browser                        | Chromium on local production build with synthetic sessions for four roles, 390px mobile width, private export and request review, authenticated video range reads and seek | Passed; no page errors in the exercised flows                                                                                                                                                 |
+| Container runtime              | Built and booted server and engine Docker-format images on non-default ports                                                                                               | Liveness and engine deep health passed                                                                                                                                                        |
+| Dependency audit               | npm audit, bun audit, Python dependency audit                                                                                                                              | Web and Bun reported zero advisories. Pillow CVE-2026-137940 remains with no fix listed by pip-audit. Engine overlay code uses Image, ImageDraw and ImageFont; no ImageMath calls were found. |
 
 These checks used isolated local fixtures. They establish application behavior
 and build compatibility on the exercised environments.
@@ -56,6 +56,43 @@ Hosted CI should confirm the default production build on the final revision.
   job. Provider dashboards must also have automatic production deployment
   disabled before merging.
 
+## V2 increment verification (2026-12-28)
+
+Local suites after the V2 increment pass:
+
+| Suite              | Command                                                                                                                                              | Result                                                                                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server unit        | `cd server && DATABASE_URL= bun test`                                                                                                                | 660 pass, 58 DB-dependent skips, 0 fail (78 files)                                                                                                  |
+| Server types/lint  | `cd server && bun run type-check && bun run lint`                                                                                                    | clean                                                                                                                                               |
+| Web unit           | `cd web-next && npm test -- --no-file-parallelism`                                                                                                   | 1,027 pass (115 files)                                                                                                                              |
+| Web types/lint     | `cd web-next && npm run type-check && npm run lint`                                                                                                  | clean                                                                                                                                               |
+| Engine unit + lint | `cd engine && ruff check . && pytest tests -q` (local Python 3.14)                                                                                   | 277 pass including S3; Ruff clean                                                                                                                   |
+| Shared contracts   | `node contracts/verify.mjs`                                                                                                                          | 9 contracts passed (summary/pipeline/roles/route permissions/errors/job states/upload/chat/pagination)                                              |
+| Architecture check | `node scripts/architectureCheck.mjs`                                                                                                                 | passed (594 modules, 0 cycles, tier boundaries + env seam clean)                                                                                    |
+| Load smoke         | local server `LOAD_PATH=/health`, 500 req / concurrency 20; CI job runs 200 req / concurrency 10                                                     | final local container 500/500 HTTP 200, 0% errors, p95 4.91 ms; earlier CI step 200/200, p95 ~2 ms (liveness only; see `docs/runbooks/capacity.md`) |
+| Migrations         | `SCHEMA_VERSION = 6`; `0001`–`0004`; `migrations.test.ts` + `schemaVersion.test.ts`                                                                  | ledger verification and separate credential rehearsal passed; ownership/FK audit + expand/contract procedure in `docs/runbooks/schema-integrity.md` |
+| Feature flag paths | `reports.ai_v2` route/worker/engine prompt; `analysis.compare_beta` compare provenance diff; `notifications.outbox_v2` outcome notification metadata | server/web/engine tests pass; off paths preserve legacy behavior; rollout + retirement tracking in `docs/runbooks/staged-rollout.md`                |
+
+Additional local regression and recovery qualification on this working tree:
+
+| Verification                                                                                 | Observed result                                                                                                                                 |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL 17, fresh loopback-only Podman database, `RUN_ACADEMY_DB_TESTS=1 bun test`        | 708 pass, 4 separate-suite skips, 0 failures                                                                                                    |
+| Separate retention database and JUnit gate                                                   | 1 pass, zero skips, 26 assertions                                                                                                               |
+| HTTP organization and identity smoke, no Resend key                                          | 52 checks passed, expected email 501 responses                                                                                                  |
+| `pg_dump -Fc` → independent `pg_restore` → `SCHEMA_MIGRATION_MODE=verify bun run migrate`    | Schema 6 verified, all four migration checksums matched; read-only role with SELECT grants also verified                                        |
+| Web production build, Node 24.22.1                                                           | Webpack passed with existing Auth0 dynamic dependency warnings; default Turbopack failed to bind its internal compiler port in this environment |
+| `seedPersonas.mjs` and `verifyPersonas.mjs` against local PostgreSQL, built web and Chromium | All six personas passed; row-level scope, invite/audit denials and athlete-specific objective visibility verified                               |
+| Engine S3 integration, cached local MinIO image                                              | Included in the 277 passing engine tests                                                                                                        |
+
+Both current Dockerfiles built locally with Podman in Docker image format. The server (Bun 1.5.0) and engine (Python 3.12.16) booted on non-default loopback ports, returned 200 from their health endpoints and passed their built-in container healthchecks. The cross-tier synthetic-media smoke exited zero, exercising upload, analysis, authenticated byte ranges, reanalysis, cooldown, deletion and revoked download. The exact CI store and academy JUnit gates passed 38 and 35 tests with zero skips, respectively. The isolated import gate passed 1 test with 11 assertions, including rollback of a partial import.
+
+The principal-engineering review identified and fixed out-of-order webhook delivery during backoff, premature engine lock release, terminal-state artifact exposure, cancellation cleanup races, stale report publication, malformed feature rollout expansion and per-instance bypass of configured shared rate limits. HTTP metrics now record native Response, named-status and early-denial responses accurately. Audit rows persist and expose the stable bounded request correlation ID, which is also used by engine calls and error logs. Global error and engine slow-request logs use route templates; raw Uvicorn access paths are disabled. Nine local Prometheus alert definitions are in `infrastructure/observability/prometheus-alerts.yml`; hosted syntax/threshold calibration remains open. AI report publication now commits the report, polling state and fenced durable queue completion in one Postgres transaction. Expired leases cannot be renewed or publish results before a reclaim. Camera-cut tracking now resets spatial anchors, preserves cut boundaries in checkpoints and withholds frame-space maps across shots. These synthetic tests establish behavior and safety boundaries. Independently annotated athlete identity and event-accuracy validation remains open.
+
+The execution-state inventory CLI provides a read-only reconciliation manifest for SQLite migration rehearsal. The isolated PostgreSQL import rehearsal now preserves and reconciles all six SQLite tables and both sequence high-water marks with idempotent replay. The initial rehearsal left the runtime backend and distributed worker fencing open. The December 29 qualification below supersedes that status. SQLite still requires one authoritative engine instance.
+
+Hosted CI, staging and production qualification, managed provider backups and media recovery, hosted observability configuration, annotated sports datasets, privacy counsel review and deployment approvals remain open. Local runs use synthetic fixtures and the working tree; hosted release evidence must reference a committed revision.
+
 ## Approval gates
 
 Before starting hosted staging, obtain explicit approval for the target
@@ -67,7 +104,8 @@ and product review completes.
 Staging should then verify:
 
 - Managed Postgres backup recovery to a separate branch, schema upgrade to
-  version 5 and repeat initialization, existing account links, data counts,
+  the current version (schema 6 adds additive indexes over the schema 5
+  rehearsal) and repeat initialization, existing account links, data counts,
   job queue recovery, and tenant isolation (synthetic staging branch passed).
 - Auth0 sign-in and invitation acceptance with owner, head coach, junior
   coach and athlete test accounts, including real callback and email
@@ -111,3 +149,116 @@ Staging should then verify:
 
 No production deployment, merge or production migration was performed during
 these checks.
+
+## Shared engine runtime and upload workflow checkpoint (2026-12-29)
+
+- PostgreSQL engine state is now an opt-in runtime with a versioned schema,
+  bounded connection pool, fenced execution leases, cross-process recovery and
+  attempt-scoped S3 artifact publication. The earlier isolated PostgreSQL/MinIO
+  run passed 282 engine tests, including five shared-runtime checks. The resumed
+  system Python 3.14 run passed 276 tests with six infrastructure-dependent
+  skips. The later attempt-wide deletion check requires the dedicated integration
+  fixtures again.
+- The current web workflow uses native upload controls, shared upload/scan
+  progress, durable-job progress with cancellation and recovery, and distinct
+  guest, player and academy permissions. Signed-in public uploads honor the
+  150 MB cap. Guest analysis stays on the public route, and queued or scanning
+  durable jobs preserve server-side cancellation.
+- The local production Webpack build passed using synthetic Auth0 configuration.
+  Chromium at 390px verified the guest video chooser opens from the keyboard,
+  invalid-file feedback appears and the document has no horizontal overflow.
+  The same mobile browser verified the public workflow with intercepted scan,
+  enqueue and status responses, including athlete selection, queued progress,
+  remaining on the public route and exactly one cancellation request. CI now
+  checks the upload control for the six authenticated personas as well.
+- After a workspace restart, the temporary database/MinIO services could no
+  longer be reached. Podman could not create a user namespace, and the system
+  Docker socket denied access.
+  The current verification command `DATABASE_URL= npm run check` passed with
+  660 server tests (59 database skips), 1,033 web tests and nine contracts.
+  The architecture guard checked 599 modules without cycles. The final engine
+  readiness, telemetry and API regression run passed 21 tests.
+  Current database-backed cancellation and shared-runtime HTTP/retention checks
+  are wired into the CI gates and still require a runnable isolated environment.
+  No hosted rollout was made.
+
+## Completed isolated PostgreSQL, S3 and browser qualification (2026-12-29)
+
+Local container access could not be restored in the managed workspace, so the
+same PostgreSQL 17.12 and MinIO release used by the test design ran as dedicated
+native processes on loopback. No application production credentials or data
+were used. The web source was copied into a temporary build directory and
+served on separate ports from the user's existing application.
+
+| Gate | Observed result |
+| --- | --- |
+| Fresh PostgreSQL server suite | 709 passed, 0 failed; 4 retention/import skips exercised separately |
+| PostgreSQL retention and engine SQLite import | Both isolated JUnit gates passed, 26 and 11 assertions |
+| Organization HTTP workflow | 52 passed, 0 failed |
+| Full Python engine suite, PG and MinIO enabled | 282 passed, **zero skips**, including two-process fencing and attempt-wide artifact deletion |
+| HTTP media workflow | Two shared engine processes, scan, analysis, authenticated byte ranges, reanalysis, original analysis deletion and revoked download passed |
+| Native PostgreSQL schema 6 backup and restore | `SCHEMA_MIGRATION_MODE=verify` and `verifyMigration.ts` passed |
+| Engine state and media restore | Independent restored database and S3 bucket, 14 copied objects, 1 completed analysis, all 13 registered artifact checksums verified |
+| Local production web build | Webpack, Node 24, synthetic Auth0 configuration, dedicated web/API origins; passed with existing Auth0 dynamic dependency warnings |
+| Root checks | 660 server unit tests (59 DB-dependent skips); 1,035 web tests; typecheck, lint, formatting, 9 contracts, 599-module architecture guard with zero cycles |
+| Real six-persona Chromium qualification | Owner, head coach, two team-scoped junior coaches, and both players all passed role floors, record/roster scope, coaching follow-up, mobile upload, real presigned S3 POST, durable analysis completion, private range reads and decoded playback/seek without mobile overflow |
+| Cross-scope media | Four out-of-team or out-of-athlete download attempts correctly denied |
+| Anonymous guest | Real S3 upload and completion on the public page; decoded playback, seek, byte ranges, actual persisted bearer cancellation and reset passed |
+| Final fixture reconciliation | 14 completed browser jobs, 2 anonymous cancellations, all 196 registered S3 artifacts checksum-verified, both queues fully drained |
+
+The role run exposed and corrected two deployment-relevant issues: the
+production CSP had no exact allowlist for browser-direct object-storage POST
+origins, and the dashboard detail page rendered the original incomplete RSC
+snapshot after a terminal status arrived. `STORAGE_UPLOAD_ORIGINS` now accepts
+explicit HTTPS or local loopback origins. The detail view renders the authorized
+terminal result immediately and refreshes persisted metadata once. Browser
+checks also select a roster athlete before opening the staff chooser and wait
+for the client to finish loading before keyboard activation. The local Vitest configuration now matches CI
+serial file execution because source guards create and remove temporary fixture
+files in the app tree. This prevents intermittent scan failures without
+narrowing the source checks.
+
+CI now provisions PostgreSQL, MinIO and two synthetic engine replicas in the
+browser job. It runs real uploads for all six personas and the guest via
+`PERSONA_MEDIA_FILE`, decoded playback, cancellation and scope checks. The
+synthetic pose/model fixture deliberately avoids external provider calls.
+Hosted CI on the release revision, staging deployment approval, live managed
+provider recovery/capacity and independently annotated sports accuracy remain
+separate release gates. No production deployment or hosted data mutation was
+performed.
+
+## Concurrent workload and failover qualification (2026-12-29)
+
+A further local pass qualified two API replicas with PostgreSQL-backed rate
+limits alongside two shared engine replicas. Both replicas passed liveness,
+protected readiness and authenticated read load gates. The final five- and
+20-admission rungs completed all 25 analyses and range reads with exactly 25
+engine attempts, no duplicate results, and no failed jobs. Maximum observed
+server queue wait was 19.55 seconds. A real HTTP engine process was terminated
+mid-attempt; the survivor recovered the naturally expired lease and published
+one authoritative result with verified artifacts. A standalone actual MediaPipe
+engine loaded its cached lite model and abstained on a blank synthetic video
+with `NO_PLAYERS_DETECTED`, without Gemini configured.
+
+Verified-account status polling keys and bounded retries of explicitly busy
+presigned scan slots were added as capacity corrections. The local capacity
+probe now uses the current engine API, valid athlete indices and terminal job
+polling. See [capacity](capacity.md) for the measured timings, memory and
+reproduction command. The provider model and video fixtures remain synthetic
+for the multi-job ladder; hosted provider cost and capacity are unmeasured.
+
+The final requalification after these changes passed 710 database-backed server
+tests (4 isolated retention/import skips, already separately passed), 283 engine
+tests with zero skips, 661 server unit tests with 59 database-dependent skips,
+and 1,037 frontend tests. The 600-module architecture guard, nine contracts,
+TypeScript, lint, formatting and the production build passed. The corrected
+capacity and worker-crash tests are mandatory in the updated PostgreSQL CI job.
+
+Final fresh Chromium qualification also passed all six role-specific S3
+journeys, decoded playback and seeking, and real guest completion/cancellation.
+A controlled busy-slot rejection in the browser produced exactly one S3 POST
+and two scan-from-key requests for the same object, followed by a completed
+analysis. The resulting eight completed jobs had all 112 S3 artifact checksums
+verified, one anonymous cancellation remained durably cancelled, and both
+execution queues were fully drained. All disposable qualification services were
+stopped after verification.

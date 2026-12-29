@@ -8,6 +8,7 @@ RUN bun install --production --frozen-lockfile
 COPY --chown=bun:bun tsconfig.json ./
 COPY --chown=bun:bun src ./src
 COPY --chown=bun:bun migrations ./migrations
+COPY --chown=bun:bun scripts/migrate.ts ./scripts/migrate.ts
 
 USER bun
 

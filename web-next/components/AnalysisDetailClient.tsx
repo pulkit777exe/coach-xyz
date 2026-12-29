@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { mutateJson } from '@/lib/data/client'
 import { orgUrl } from '@/lib/data/transport'
@@ -106,6 +106,7 @@ export default function AnalysisDetailClient({
   const [showMetadataDrawer, setShowMetadataDrawer] = useState(false)
   const [reanalyzePending, setReanalyzePending] = useState(false)
   const [reanalyzeConfirm, setReanalyzeConfirm] = useState(false)
+  const [cancelPending, setCancelPending] = useState(false)
 
   const {
     status,
@@ -113,7 +114,6 @@ export default function AnalysisDetailClient({
     expiredMessage,
     pollError,
     stuckWarning,
-    dismissStuckWarning,
     refreshStatus,
     downloadUrl,
     shareUrl,
@@ -128,6 +128,22 @@ export default function AnalysisDetailClient({
     initialData,
     shareOpen: showShareModal,
   })
+
+  // A route opened while a job is running has an older RSC snapshot. Refresh
+  // the persisted metadata once after completion while rendering live results
+  // immediately from the authorized terminal status.
+  const refreshedJobRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (
+      status?.complete &&
+      initialData &&
+      !initialData.complete &&
+      refreshedJobRef.current !== jobId
+    ) {
+      refreshedJobRef.current = jobId
+      router.refresh()
+    }
+  }, [status?.complete, initialData, jobId, router])
 
   const handleReanalyze = async () => {
     if (reanalyzePending) return
@@ -189,38 +205,40 @@ export default function AnalysisDetailClient({
     )
   }
 
-  if (pollError && status && !status.complete) {
+  if (
+    (status && !status.complete) ||
+    (pollError && !status && (!initialData || !initialData.complete))
+  ) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6">
-        <div className="max-w-md w-full text-center">
-          <BrandMark className="size-10 mx-auto mb-4 text-muted-foreground" loading />
-          <p className="text-muted-foreground text-body mb-2">Loading analysis...</p>
-          <p className="text-destructive text-meta">{pollError}</p>
-        </div>
-      </div>
-    )
-  }
-
-  if (status && !status.complete) {
-    if (!stuckWarning) {
-      return <AnalysisProgress status={status} />
-    }
-    return (
-      <>
-        <AnalysisProgress status={status} />
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 rounded-[8px] bg-popover border border-border px-6 py-4 text-center shadow-lg dark:shadow-none">
-          <p className="text-muted-foreground text-body mb-3">
-            This analysis is taking longer than usual.
-          </p>
-          <button
-            type="button"
-            onClick={dismissStuckWarning}
-            className="rounded-[6px] border border-border px-3 py-1.5 text-meta font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-          >
-            Refresh Status
-          </button>
-        </div>
-      </>
+      <AnalysisProgress
+        status={status}
+        notice={
+          pollError ??
+          (stuckWarning
+            ? 'This analysis is taking longer than usual. You can refresh its status.'
+            : null)
+        }
+        onRefresh={refreshStatus}
+        isCancelling={cancelPending}
+        onCancel={
+          canManageAnalysis && (initialData || status?.job_id)
+            ? async () => {
+                if (cancelPending) return
+                setCancelPending(true)
+                try {
+                  await cancelAnalysis(auth0Id, jobId)
+                  toast.success('Analysis cancelled.')
+                  refreshStatus()
+                  router.refresh()
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Failed to cancel analysis.')
+                } finally {
+                  setCancelPending(false)
+                }
+              }
+            : undefined
+        }
+      />
     )
   }
 
@@ -283,7 +301,20 @@ export default function AnalysisDetailClient({
     )
   }
 
-  const data = initialData
+  const data =
+    !initialData.complete && status?.complete
+      ? {
+          ...initialData,
+          stage: status.stage,
+          stage_name: status.stage_name,
+          progress: status.progress,
+          complete: true,
+          video_ready: status.video_ready,
+          summary_json: status.summary,
+          error_code: status.error_code ?? null,
+          error_message: status.error ?? null,
+        }
+      : initialData
   const ec: string | null = data.error_code
   const em: string | null = data.error_message
 

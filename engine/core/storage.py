@@ -11,7 +11,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from . import config
+from . import config, providers
 
 # Canonical format for upload keys produced by raw_key() and accepted by
 # scan/job creation. Keep in sync with raw_key().
@@ -156,5 +156,5 @@ class S3(Local):
         return {"mode": "presigned", "url": post["url"], "fields": post["fields"]}
 
 
-def backend() -> Local:
+def backend() -> providers.ObjectStore:
     return S3() if config.settings.storage_backend == "s3" else Local()

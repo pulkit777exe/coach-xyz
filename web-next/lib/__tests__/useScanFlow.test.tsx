@@ -280,35 +280,39 @@ describe('useScanFlow', () => {
     expect(h.current.errorStatus?.code).toBe('REQUEST_TIMEOUT')
   })
 
-  test('stale scan is ignored when a newer scan starts', async () => {
-    const h = await load()
-    const firstUpload = deferred<any>()
-    h.scanVideoWithProgress
-      .mockImplementationOnce(() => firstUpload.promise)
-      .mockResolvedValueOnce({ ...scanResult, session_token: 'sess-2' })
-    h.streamScanProgress.mockImplementation(async function* (token: string) {
-      yield { total: 1, current: 1, complete: true, error: null, session_token: token }
-    })
+  test.each(['resolves', 'rejects'])(
+    'stale scan is ignored when a newer scan starts and the old upload %s',
+    async (outcome) => {
+      const h = await load()
+      const firstUpload = deferred<any>()
+      h.scanVideoWithProgress
+        .mockImplementationOnce(() => firstUpload.promise)
+        .mockResolvedValueOnce({ ...scanResult, session_token: 'sess-2' })
+      h.streamScanProgress.mockImplementation(async function* (token: string) {
+        yield { total: 1, current: 1, complete: true, error: null, session_token: token }
+      })
 
-    await act(async () => {
-      void h.current.handleFileSelected(makeFile())
-    })
-    await flush(2)
-    expect(h.current.phase).toBe('uploading')
+      await act(async () => {
+        void h.current.handleFileSelected(makeFile())
+      })
+      await flush(2)
+      expect(h.current.phase).toBe('uploading')
 
-    await act(async () => {
-      await h.current.handleFileSelected(makeFile())
-    })
-    await flush()
+      await act(async () => {
+        await h.current.handleFileSelected(makeFile())
+      })
+      await flush()
 
-    expect(h.current.scanResult?.session_token).toBe('sess-2')
+      expect(h.current.scanResult?.session_token).toBe('sess-2')
 
-    await act(async () => {
-      firstUpload.resolve({ ...scanResult, session_token: 'sess-1' })
-    })
-    await flush()
+      await act(async () => {
+        if (outcome === 'rejects') firstUpload.reject(new Error('Old upload failed'))
+        else firstUpload.resolve({ ...scanResult, session_token: 'sess-1' })
+      })
+      await flush()
 
-    expect(h.current.scanResult?.session_token).toBe('sess-2')
-    expect(h.current.phase).toBe('selecting')
-  })
+      expect(h.current.scanResult?.session_token).toBe('sess-2')
+      expect(h.current.phase).toBe('selecting')
+    },
+  )
 })

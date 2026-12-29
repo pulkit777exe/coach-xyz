@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { envString } from './env'
 
 // ── Verified attribution tokens ──────────────────────────────────────────────
 // Browser-direct capability routes (/api/scan-video, /api/analyze-video) cannot
@@ -15,7 +16,7 @@ const ATTRIBUTION_TTL_MS = 10 * 60 * 1000
 
 export function mintAttributionToken(
   sub: string,
-  secret: string | undefined = process.env.SERVICE_TOKEN,
+  secret: string | undefined = envString('SERVICE_TOKEN') || undefined,
   now: number = Date.now(),
 ): { token: string; exp: number } | null {
   if (!secret || !sub) return null
@@ -25,16 +26,27 @@ export function mintAttributionToken(
   return { token: `${data}.${sig}`, exp }
 }
 
+const defaultSecrets = (): string | readonly string[] | undefined => {
+  const current = envString('SERVICE_TOKEN')
+  if (!current) return undefined
+  const previous = envString('SERVICE_TOKEN_PREVIOUS')
+  return previous && previous !== current ? [current, previous] : current
+}
+
 /**
  * Verifies an attribution token and returns the subscriber id embedded in it,
  * or null when the token is missing, malformed, expired, or mismatched.
+ * Accepts a single secret, an explicit list, or (by default) the active
+ * SERVICE_TOKEN plus SERVICE_TOKEN_PREVIOUS during a rotation window.
  */
 export function verifyAttributionToken(
   token: string | null | undefined,
-  secret: string | undefined = process.env.SERVICE_TOKEN,
+  secret: string | readonly string[] | undefined = defaultSecrets(),
   now: number = Date.now(),
 ): string | null {
   if (!token || !secret) return null
+  const secrets = typeof secret === 'string' ? [secret] : secret
+  if (secrets.length === 0) return null
   const lastDot = token.lastIndexOf('.')
   if (lastDot <= 0) return null
   const data = token.slice(0, lastDot)
@@ -50,9 +62,16 @@ export function verifyAttributionToken(
   const exp = Number(expStr)
   if (!Number.isFinite(exp) || now > exp) return null
 
-  const expected = Buffer.from(createHmac('sha256', secret).update(data).digest('hex'), 'hex')
   const provided = Buffer.from(sig, 'hex')
-  if (expected.length !== provided.length) return null
-  if (!timingSafeEqual(expected, provided)) return null
-  return sub
+  let matched = false
+  for (const candidateSecret of secrets) {
+    const expected = Buffer.from(
+      createHmac('sha256', candidateSecret).update(data).digest('hex'),
+      'hex',
+    )
+    if (expected.length === provided.length && timingSafeEqual(expected, provided)) {
+      matched = true
+    }
+  }
+  return matched ? sub : null
 }

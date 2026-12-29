@@ -21,6 +21,7 @@ import type { ReportRecord } from '../lib/orgReports'
 import { getStudent as defaultGetStudent } from '../lib/orgRoster'
 import { enqueueAiReport } from '../lib/workerLifecycle'
 import type { AiReportPayload } from '../lib/workerLifecycle'
+import { evaluateFeatureFlags } from '../lib/featureFlags'
 
 const REPORT_TYPE_SET: ReadonlySet<string> = new Set(REPORT_TYPES)
 
@@ -160,6 +161,7 @@ export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
         value.title ??
         defaultReportTitle(value.report_type, studentName ? { full_name: studentName } : null)
 
+      const flags = evaluateFeatureFlags(authz.caller.verified ?? auth0Id)
       const reportJobId = await enqueue({
         auth0_id: auth0Id,
         report_type: value.report_type,
@@ -170,6 +172,7 @@ export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
         sport,
         student_name: studentName,
         report_context: context,
+        ...(flags['reports.ai_v2'] ? { prompt_version: 'v2' as const } : {}),
       })
 
       if (!reportJobId) {

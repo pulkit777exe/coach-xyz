@@ -2,6 +2,8 @@ import type { SQL } from 'bun'
 
 import { withHistoryStore } from './historyStore'
 import { applyEvidenceGate, findingNumber, findingText, type ReviewState } from './findingsPolicy'
+import type { FindingRecord, StoredFinding } from './findingsTypes'
+export type { FindingRecord, StoredFinding } from './findingsTypes'
 
 // ── Findings persistence lives here; pure curation rules live in ─────────
 // ./findingsPolicy (evidence gate, CSV shape, sanitizers, trend parser).
@@ -17,22 +19,6 @@ export {
   type FindingsTrendQuery,
   type ReviewState,
 } from './findingsPolicy'
-export type FindingRecord = {
-  id: string
-  category?: string | null
-  start_ms?: number | null
-  end_ms?: number | null
-  confidence?: number | null
-  confidence_band?: string | null
-  severity?: string | null
-  observation?: string | null
-  feedback?: string | null
-  form_score?: number | null
-  evidence_frames?: unknown
-  measured_at_timestamp?: number | null
-  model_versions?: unknown
-  review_state?: string | null
-}
 
 const persistFindingsWithDb = async (
   db: SQL,
@@ -93,25 +79,6 @@ export type FindingsTrendPoint = {
   category: string
   count: number
   needs_review: number
-}
-
-export type StoredFinding = {
-  id: string
-  server_job_id: string
-  category: string | null
-  start_ms: number | null
-  end_ms: number | null
-  confidence: number | null
-  confidence_band: string | null
-  severity: string | null
-  observation: string | null
-  feedback: string | null
-  form_score: number | null
-  evidence_frames: unknown
-  measured_at_timestamp: number | null
-  model_versions: unknown
-  review_state: string
-  created_at: string
 }
 
 /** Recent findings for one student's analyses (objective linking, §26). */

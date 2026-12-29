@@ -25,10 +25,10 @@ class StageSpec:
 
 STAGES: tuple[StageSpec, ...] = (
     StageSpec("prepare", "1", 0, 4, ("media", "sha256")),
-    StageSpec("track", "1", 4, 52, ("track",)),
-    StageSpec("candidates", "1", 52, 55, ("candidates", "measurements")),
+    StageSpec("track", "2", 4, 52, ("track",)),
+    StageSpec("candidates", "2", 52, 55, ("candidates", "measurements")),
     StageSpec("judge", "1", 55, 75, ("judgement",)),
-    StageSpec("result", "1", 75, 80, ("result", "exports", "overlay")),
+    StageSpec("result", "2", 75, 80, ("result", "exports", "overlay")),
     StageSpec("render", "1", 80, 96, ("video", "thumbnails")),
 )
 

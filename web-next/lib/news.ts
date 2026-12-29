@@ -249,8 +249,12 @@ export const NEWS_FEEDS: NewsFeed[] = NEWS_SOURCES.filter(
 export function enabledNewsFeeds(
   feeds: NewsFeed[] = NEWS_FEEDS,
   rawSwitch: string | undefined = process.env.NEWS_ENABLED_SOURCES,
+  imageGrants: string | undefined = process.env.NEWS_LICENSED_IMAGE_SOURCES,
 ): NewsFeed[] {
-  const approved = feeds.filter((feed) => feed.licenseStatus === 'approved')
+  const licensedImages = new Set((imageGrants ?? '').split(',').map((id) => id.trim()).filter(Boolean))
+  const approved = feeds.filter((feed) => feed.licenseStatus === 'approved').map((feed) =>
+    licensedImages.has(feed.id) ? { ...feed, canShowImages: true } : feed,
+  )
   if (rawSwitch === undefined) return approved
   const allowed = new Set(
     rawSwitch
@@ -435,9 +439,8 @@ export function parseFeed(xml: string, feed: NewsFeed, limit = 10): NewsArticle[
     if (!title || !link) continue
     // Publisher terms override the feed contents: when the licence does not
     // cover summaries or images they are dropped here, not hidden in the UI.
-    const summary = feed.canShowSummary
-      ? stripHtml(tagText(block, ['description', 'summary', 'content:encoded']) ?? '')
-      : ''
+    const rawDescription = tagText(block, ['description', 'summary', 'content:encoded']) ?? ''
+    const summary = feed.canShowSummary ? stripHtml(rawDescription) : ''
     articles.push({
       id: articleId(link, title),
       title,
@@ -448,7 +451,7 @@ export function parseFeed(xml: string, feed: NewsFeed, limit = 10): NewsArticle[
       source: feed.name,
       attribution: feed.attribution,
       sport: feed.sport,
-      imageUrl: feed.canShowImages ? imageFrom(block, summary) : null,
+      imageUrl: feed.canShowImages ? imageFrom(block, rawDescription) : null,
       coachAngle: coachAngle(title, feed.sport),
     })
     if (articles.length >= limit) break

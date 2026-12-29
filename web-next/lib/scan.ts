@@ -1,6 +1,7 @@
 import type { ScanResult, JobStatus, UploadProgress } from '@/types'
 
 import { getAttributionToken } from './data/attribution'
+import { isCoachAIError } from './errors'
 import {
   mutateJson,
   postJob,
@@ -46,6 +47,7 @@ export async function scanVideoWithProgress(
       undefined,
       opts.signal,
     )
+    onProgress({ phase: 'scanning', percent: 0 })
     return scanFromKey(intent, auth0Id, headers, opts.signal)
   }
 
@@ -105,6 +107,26 @@ export async function requestScanIntent(
   )
 }
 
+// A busy scan slot is rejected by the server before it consumes the upload
+// intent. Reuse the uploaded object for bounded retries rather than sending the
+// video again. Never replay ambiguous network or engine failures.
+const SCAN_SLOT_RETRY_MS = [750, 1_500, 3_000, 6_000] as const
+
+function waitForScanSlot(ms: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 export async function scanFromKey(
   intent: UploadIntent,
   auth0Id?: string | null,
@@ -112,16 +134,31 @@ export async function scanFromKey(
   signal?: AbortSignal,
 ): Promise<ScanResult> {
   void auth0Id
-  return mutateJson<ScanResult>(
-    capabilityUrl('/api/scan-from-key'),
-    'POST',
-    {
-      storage_key: intent.key,
-      session_token: intent.session_token,
-      angle: intent.angle,
-    },
-    { headers: extraHeaders, signal },
-  )
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted()
+    try {
+      return await mutateJson<ScanResult>(
+        capabilityUrl('/api/scan-from-key'),
+        'POST',
+        {
+          storage_key: intent.key,
+          session_token: intent.session_token,
+          angle: intent.angle,
+        },
+        { headers: extraHeaders, signal },
+      )
+    } catch (error) {
+      const delay = SCAN_SLOT_RETRY_MS[attempt]
+      if (
+        !delay ||
+        !isCoachAIError(error) ||
+        error.code !== 'QUEUE_UNAVAILABLE' ||
+        !error.retryable
+      )
+        throw error
+      await waitForScanSlot(delay, signal)
+    }
+  }
 }
 
 export type ScanProgressEvent = {
@@ -202,4 +239,12 @@ export function getDownloadUrl(jobId: string): string {
 /** Compatibility helper. Media routes authorize via the same-origin session. */
 export async function getAuthorizedDownloadUrl(jobId: string): Promise<string> {
   return getDownloadUrl(jobId)
+}
+
+/** Cancel an anonymous bearer job. Owned jobs must use their authenticated route. */
+export async function cancelGuestAnalysis(jobId: string): Promise<{ cancelled: boolean }> {
+  return mutateJson<{ cancelled: boolean }>(
+    capabilityUrl(`/api/job-status/${encodeURIComponent(jobId)}/cancel`),
+    'POST',
+  )
 }

@@ -228,3 +228,24 @@ def test_retention_preview_and_purge_preserve_active_jobs(monkeypatch):
     )
     assert jobs.require("retention-live")["state"] == "running"
     assert jobs.purge() == 0
+
+
+def test_webhook_does_not_overtake_an_earlier_event_in_backoff(submitted, monkeypatch):
+    jobs.create("ordered", {}, callback_url="https://coach.example/hook")
+    jobs.create("unrelated", {}, callback_url="https://coach.example/hook")
+    events.emit("ordered", "job.completed", {})
+    db.run(
+        "UPDATE events SET next_try=? WHERE stream='ordered' AND type='job.queued'",
+        (time.time() + 300,),
+    )
+    dispatcher = events.Dispatcher()
+    delivered = []
+    monkeypatch.setattr(dispatcher, "deliver", lambda e: delivered.append(e["stream"]) or True)
+    try:
+        assert dispatcher.tick() == 1
+        assert delivered == ["unrelated"]
+        db.run("UPDATE events SET next_try=0 WHERE stream='ordered'")
+        assert dispatcher.tick() == 2
+        assert delivered == ["unrelated", "ordered", "ordered"]
+    finally:
+        dispatcher.stop()

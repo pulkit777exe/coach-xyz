@@ -31,7 +31,7 @@ docker compose up --build
 - Engine: http://localhost:8001 (`/health`)
 - Server: http://localhost:8000 (`/health`, Swagger at `/swagger`)
 
-The server depends on the engine being healthy and will wait (`condition: service_healthy`).
+The server depends on the engine being healthy and will wait (`condition: service_healthy`). For a migration-role connection, run `cd server && SCHEMA_MIGRATION_MODE=apply bun run migrate`. Application deployments can then use `SCHEMA_MIGRATION_MODE=verify` with runtime credentials after verifying the matching ledger. See `docs/runbooks/schema-integrity.md`.
 
 ## Local setup (without Docker)
 
@@ -146,14 +146,28 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `SENTRY_DSN` | engine + server | — | no |
 | `NEXT_PUBLIC_SENTRY_DSN` | web-next | — | no (web client errors; build-time `SENTRY_AUTH_TOKEN` uploads source maps) |
 | `NEXT_PUBLIC_API_URL` | web-next | `http://localhost:8000` | yes |
+| `STORAGE_UPLOAD_ORIGINS` | web-next | empty | yes for browser-direct S3 uploads |
+| `NEWS_LICENSED_IMAGE_SOURCES` / `NEWS_IMAGE_ORIGINS` | web-next | empty | only with publisher image reuse permission and exact HTTPS CDN origins |
 | `SERVICE_PROXY_MAX_BODY_BYTES` | web-next | `2097152` | no |
 | Auth0 vars (`AUTH0_*`, `APP_BASE_URL`) | web-next | — | yes (for auth) |
 
-Storage is **local by default** (under `DATA_DIR`) with an **S3-compatible
-backend** (`STORAGE_BACKEND=s3`) for shared/production storage: immutable
+S3 is optional. Choose storage independently of the server's PostgreSQL database.
+
+| Engine configuration | Media and analysis state |
+|---|---|
+| Single instance, simplest setup | `STORAGE_BACKEND=local`, leave `ENGINE_STATE_DATABASE_URL` and `STORAGE_UPLOAD_ORIGINS` empty. Persist `DATA_DIR` across restarts. |
+| Single instance with object storage | `STORAGE_BACKEND=s3`, configure the bucket and browser upload origin. Persist `DATA_DIR` for SQLite state. |
+| Multiple engine replicas | `STORAGE_BACKEND=s3` and `ENGINE_STATE_DATABASE_URL` pointing to PostgreSQL. All replicas share the same bucket and state database. |
+
+A host with an ephemeral filesystem needs durable storage to retain videos and
+analysis state across redeploys. For self-hosting, a persistent local volume is
+sufficient for a single engine. S3-compatible storage uses immutable
 `raw/{session}/{angle}/{uuid}.mp4` sources plus one `results/{job}.mp4` per
 analysis, with presigned browser-direct uploads (`POST /upload-intent` →
-`POST /scan-from-key`).
+`POST /scan-from-key`). Set `STORAGE_UPLOAD_ORIGINS` on the web tier to the exact
+HTTPS origin(s) returned by the presigned upload endpoint (comma-separated).
+Configure the bucket CORS policy for the web origin and POST requests. For a local
+MinIO fixture, use its exact loopback HTTP origin.
 
 ## VSCode Tasks
 

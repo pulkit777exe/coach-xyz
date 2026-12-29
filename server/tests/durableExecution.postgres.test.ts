@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto'
+import { auditRoute, listAuditLogs } from '../src/lib/audit'
+import { requestIdFrom } from '../src/lib/requestMeta'
 
 import { beforeAll, describe, expect, test } from 'bun:test'
+import {
+  getAiReportJob,
+  initAiReportJob,
+  publishClaimedAiReport,
+  updateClaimedAiReportJob,
+} from '../src/lib/aiReportData'
 
 import {
   ensureInitialized,
@@ -37,6 +45,26 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')(
   'durable execution records (Postgres)',
   () => {
     beforeAll(ensureInitialized, 30_000)
+
+    test('route audit persists the same request correlation identifier used by engine calls', async () => {
+      const owner = `audit-fixture-${randomUUID()}`
+      const request = new Request('http://localhost/api/org/fixture', {
+        headers: { 'x-verified-auth0-id': owner },
+      })
+      const id = requestIdFrom(request)
+      auditRoute(request, owner, 'settings.changed', 'fixture')
+      let logs = await listAuditLogs(owner)
+      for (let attempt = 0; logs.length === 0 && attempt < 30; attempt++) {
+        await Bun.sleep(10)
+        logs = await listAuditLogs(owner)
+      }
+      expect(logs[0]).toMatchObject({
+        action: 'settings.changed',
+        actor_auth0_id: owner,
+        correlation_id: id,
+      })
+      expect(requestIdFrom(request)).toBe(id)
+    })
 
     test('claims rotate a fencing lease token and record an attempt + event', async () => {
       const key = `lease-${randomUUID()}`
@@ -85,6 +113,66 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')(
       expect((await listJobEvents('analysis', key)).map((event) => event.event_type)).toEqual(
         expect.arrayContaining(['claimed', 'completed']),
       )
+    })
+
+    test('report publication is atomic and fenced against stale or expired claims', async () => {
+      const key = randomUUID()
+      const owner = `report-owner-${key}`
+      await withTransaction(async (tx) => {
+        await initAiReportJob({ report_job_id: key, auth0_id: owner }, tx)
+        await enqueueDurableJob('ai_report', key, { report_job_id: key }, {}, tx)
+      })
+      const claim = (await claimDueJobs('ai_report', 100)).find((job) => job.key === key)!
+      expect(claim).toBeTruthy()
+      const input = {
+        auth0_id: owner,
+        report_type: 'progress' as const,
+        title: 'Synthetic report',
+        report: {},
+        raw: 'fixture',
+      }
+      const reportCount = () =>
+        withHistoryStoreOrThrow(async (db) => {
+          const [row] = await db<
+            { n: number }[]
+          >`select count(*)::int as n from coach_reports where auth0_id=${owner};`
+          return row?.n
+        })
+      await expect(
+        publishClaimedAiReport({ ...claim, lease_token: 'wrong' }, key, input),
+      ).rejects.toThrow('claim expired')
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`update server_jobs set lease_expires_at=now()-interval '1 second' where kind='ai_report' and key=${key};`
+      })
+      await expect(updateClaimedAiReportJob(claim, key, { status: 'running' })).rejects.toThrow(
+        'claim expired',
+      )
+      expect(await renewJobClaim('ai_report', key, claim.attempts, claim.lease_token)).toBe(false)
+      expect(await completeJob('ai_report', key, claim.attempts, claim.lease_token)).toBe(false)
+      expect(
+        await failJob('ai_report', key, {
+          message: 'stale',
+          attempt: claim.attempts,
+          leaseToken: claim.lease_token,
+        }),
+      ).toBe('lease_lost')
+      expect(await reportCount()).toBe(0)
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`update server_jobs set lease_expires_at=now()+interval '10 minutes' where kind='ai_report' and key=${key};`
+      })
+      await expect(
+        publishClaimedAiReport(claim, key, { ...input, auth0_id: 'another-owner' }),
+      ).rejects.toThrow('ownership mismatch')
+      await expect(
+        publishClaimedAiReport(claim, key, { ...input, student_id: randomUUID() }),
+      ).rejects.toThrow()
+      expect(await reportCount()).toBe(0)
+      expect((await getAiReportJob(key))?.status).toBe('queued')
+      const published = await publishClaimedAiReport(claim, key, input)
+      expect(await getAiReportJob(key)).toMatchObject({ status: 'done', report_id: published.id })
+      expect((await listJobAttempts('ai_report', key))[0]?.status).toBe('completed')
+      await expect(publishClaimedAiReport(claim, key, input)).rejects.toThrow('claim expired')
+      expect(await reportCount()).toBe(1)
     })
 
     test('retry then permanent failure updates attempt history and events', async () => {
@@ -369,6 +457,46 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')(
           >`select count(*)::int as count from coach_notifications where auth0_id = ${owner};`,
       )
       expect(rows[0]?.count).toBe(1)
+      expect(await completeOutboxEvent(event.id, event.attempts)).toBe(true)
+    })
+
+    test('outbox delivery honors notifications.outbox_v2 per owner on replay', async () => {
+      const key = randomUUID()
+      const owner = `fixture|outbox-v2-owner-${randomUUID()}`
+      const engineId = randomUUID()
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`insert into analysis_history (auth0_id, server_job_id, engine_job_id, model, display_name)
+          values (${owner}, ${key}, ${engineId}, 'fixture', 'V2 Session');`
+      })
+      await enqueueOutboxEvent(analysisOutcomeOutbox(key, engineId, 'completed'))
+      const event = (await claimDueOutboxEvents(100)).find((row) => row.aggregate_key === key)!
+      const previous = process.env.FEATURE_FLAGS
+      try {
+        process.env.FEATURE_FLAGS = JSON.stringify({
+          'notifications.outbox_v2': { allow: [owner] },
+        })
+        const handler = analysisOutcomeOutboxHandlers['analysis.outcome']
+        await handler(event)
+        await handler(event)
+        const rows = await withHistoryStoreOrThrow(
+          (db) =>
+            db<
+              { count: number; data: Record<string, unknown>; body: string }[]
+            >`select count(*) over()::int as count, data, body from coach_notifications where auth0_id = ${owner};`,
+        )
+        expect(rows[0]?.count).toBe(1)
+        expect(rows[0]?.body).toBe('V2 Session')
+        expect(rows[0]?.data).toMatchObject({
+          server_job_id: key,
+          engine_job_id: engineId,
+          href: `/dashboard/analysis/${key}`,
+          outcome: 'completed',
+          notification_version: 2,
+        })
+      } finally {
+        if (previous === undefined) delete process.env.FEATURE_FLAGS
+        else process.env.FEATURE_FLAGS = previous
+      }
       expect(await completeOutboxEvent(event.id, event.attempts)).toBe(true)
     })
 

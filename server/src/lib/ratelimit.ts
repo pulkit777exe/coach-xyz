@@ -1,13 +1,12 @@
 import { readRequestMeta } from './requestMeta'
-import { envInt } from './env'
+import { envInt, envString } from './env'
 import { withHistoryStore } from './historyStore'
 import { retainRows } from './retention'
 
 // Rate limiting with a bounded in-memory backend by default and an optional
 // Postgres-backed shared window selected with RATE_LIMIT_BACKEND=postgres.
-// The shared backend makes limits hold across multiple instances; if Postgres
-// is unavailable, checkLimit falls back to the local in-memory bucket rather
-// than failing requests.
+// The shared backend makes limits hold across multiple instances. If it is
+// unavailable, requests are denied until the shared counter is available.
 
 interface RateLimitResult {
   allowed: boolean
@@ -97,7 +96,7 @@ const postgresBackend: RateLimitBackend = {
 }
 
 const usesPostgresBackend = (): boolean =>
-  (process.env.RATE_LIMIT_BACKEND ?? '').trim().toLowerCase() === 'postgres'
+  envString('RATE_LIMIT_BACKEND').toLowerCase() === 'postgres'
 
 /** Delete expired shared buckets (called from the retention sweep). */
 export const pruneRateLimitBuckets = async (): Promise<number> => retainRows('rate_limit_buckets')
@@ -129,6 +128,9 @@ export async function checkLimit(config: RateLimitConfig): Promise<RateLimitResu
       reset: result.reset,
     }
   } catch {
+    if (usesPostgresBackend()) {
+      return { allowed: false, remaining: 0, reset: Date.now() + windowSec * 1000 }
+    }
     return memoryLimit(key, limit, windowSec * 1000)
   }
 }
@@ -148,6 +150,9 @@ export async function checkAnonymousScanCapacity(
     kind === 'scan'
       ? envInt('ANON_GLOBAL_SCAN_RATE_LIMIT', 20, 1, 100000)
       : envInt('ANON_GLOBAL_INTENT_RATE_LIMIT', 60, 1, 100000)
+  if (usesPostgresBackend()) {
+    return checkLimit({ key: `rl:anonymous-global:${kind}`, limit, windowSec: 60 })
+  }
   const now = Date.now()
   let window = anonymousWindows.get(kind)
   if (!window || now >= window.resetAt) {

@@ -26,8 +26,16 @@ def serve():
         return await engine_error(request, error)
 
     pipeline.make_detector = fakes.FakePose
-    pipeline.make_model = fakes.FakeModel
-    uvicorn.run(app, host="127.0.0.1", port=18002)
+    model_delay = max(0.0, float(os.getenv("ENGINE_SMOKE_MODEL_DELAY_S", "0")))
+
+    class FixtureModel(fakes.FakeModel):
+        def structured(self, *args, **kwargs):
+            if model_delay:
+                time.sleep(model_delay)
+            return super().structured(*args, **kwargs)
+
+    pipeline.make_model = FixtureModel
+    uvicorn.run(app, host="127.0.0.1", port=int(os.getenv("ENGINE_SMOKE_PORT", "18002")))
 
 
 def get_when_ready(client, url):
@@ -69,6 +77,8 @@ def check():
         httpx.Client(base_url="http://127.0.0.1:18000", trust_env=False, timeout=30) as client,
     ):
         get_when_ready(client, "http://127.0.0.1:18002/health")
+        if secondary := os.getenv("ENGINE_SMOKE_SECONDARY_URL"):
+            get_when_ready(client, f"{secondary}/health")
         get_when_ready(client, "/health")
         json_response(
             client.post(

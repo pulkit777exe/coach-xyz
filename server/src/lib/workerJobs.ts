@@ -81,6 +81,8 @@ export interface AiReportPayload {
   sport?: string | null
   student_name?: string | null
   report_context: Record<string, unknown>
+  /** Present when the reports.ai_v2 flag selected the v2 prompt. */
+  prompt_version?: 'v2'
 }
 
 // ── Retry mapping ────────────────────────────────────────────────────────────
@@ -259,7 +261,10 @@ export async function runAnalysisProcessor(
 export interface AiReportProcessorDeps {
   updateAiReportJob: typeof updateAiReportJob
   generateAiReport: typeof generateAiReport
-  persistAiReportRecord: typeof persistAiReportRecord
+  publishReport: (
+    reportJobId: string,
+    input: Parameters<typeof persistAiReportRecord>[0],
+  ) => Promise<{ id: string }>
 }
 
 /** AI-report job-kind adapter: idempotency → engine /report → persist row. */
@@ -283,15 +288,22 @@ export async function runAiReportProcessor(
     sport,
     student_name,
     report_context,
+    prompt_version,
   } = data
 
   try {
     await deps.updateAiReportJob(report_job_id, { status: 'running', progress: 10 })
     const { report, raw } = await deps.generateAiReport(
-      { report_context, report_type, sport, student_name },
+      {
+        report_context,
+        report_type,
+        sport,
+        student_name,
+        ...(prompt_version ? { prompt_version } : {}),
+      },
       report_job_id,
     )
-    const persisted = await deps.persistAiReportRecord({
+    await deps.publishReport(report_job_id, {
       auth0_id,
       report_type: report_type as Parameters<typeof persistAiReportRecord>[0]['report_type'],
       title: title ?? 'AI Report',
@@ -300,11 +312,6 @@ export async function runAiReportProcessor(
       student_id: student_id ?? null,
       report,
       raw,
-    })
-    await deps.updateAiReportJob(report_job_id, {
-      status: 'done',
-      progress: 100,
-      report_id: persisted.id,
     })
     return { ok: true }
   } catch (error) {

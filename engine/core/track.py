@@ -56,6 +56,9 @@ class Track:
     identity_events: list[dict] = field(default_factory=list)
     # "static" | "panning" | "unknown"; estimated from background translation.
     camera_motion: str = "unknown"
+    # Hard scene cuts observed during sampling.
+    camera_cuts: int = 0
+    cut_indices: list[int] = field(default_factory=list)
 
     @property
     def valid(self) -> np.ndarray:
@@ -84,6 +87,8 @@ class Track:
             size=[self.width, self.height],
             rate=self.rate,
             camera_motion=np.array(self.camera_motion),
+            camera_cuts=np.array(self.camera_cuts),
+            cut_indices=np.array(self.cut_indices, dtype=np.int64),
             identity_events=np.array(json.dumps(self.identity_events)),
         )
 
@@ -109,6 +114,8 @@ class Track:
             camera_motion=str(d["camera_motion"])
             if "camera_motion" in d
             else "unknown",
+            camera_cuts=int(d["camera_cuts"]) if "camera_cuts" in d else 0,
+            cut_indices=d["cut_indices"].tolist() if "cut_indices" in d else [],
             identity_events=identity_events,
         )
 
@@ -151,15 +158,17 @@ def clean(track: Track, max_gap_s: float = 0.8) -> Track:
     valid = track.valid
     gap = int(max_gap_s * track.rate)
     lm, box = track.lm.copy(), track.box.copy()
-    _fill_gaps(lm, valid, gap)
-    _fill_gaps(box, valid, gap)
+    for start, end in itertools.pairwise([0, *track.cut_indices, len(valid)]):
+        _fill_gaps(lm[start:end], valid[start:end], gap)
+        _fill_gaps(box[start:end], valid[start:end], gap)
     conf = track.conf.copy()
     filled = ~np.isnan(lm[:, 0, 0]) & ~valid
     conf[filled] = 0.5 * np.minimum(np.roll(conf, 1), np.roll(conf, -1))[filled]
     xy = lm[:, :, :2]
     smooth = xy.copy()
+    cut_edges = {i for cut in track.cut_indices for i in (cut - 1, cut)}
     for i in range(1, len(xy) - 1):
-        if np.isnan(xy[i - 1 : i + 2]).any():
+        if i in cut_edges or np.isnan(xy[i - 1 : i + 2]).any():
             continue
         smooth[i] = 0.25 * xy[i - 1] + 0.5 * xy[i] + 0.25 * xy[i + 1]
     lm[:, :, :2] = smooth
@@ -173,6 +182,8 @@ def clean(track: Track, max_gap_s: float = 0.8) -> Track:
         track.rate,
         identity_events=list(track.identity_events),
         camera_motion=track.camera_motion,
+        camera_cuts=track.camera_cuts,
+        cut_indices=list(track.cut_indices),
     )
 
 
@@ -284,12 +295,15 @@ def _find(
     reacquire_threshold: float = 0.15,
     episode: int | None = None,
     attempt: int | None = None,
+    allow_anchor: bool = True,
 ) -> people.Person | None:
     found = people.find_people(detector, frame)
     if not found:
         return None
-    near_hint = lock.box is not None and abs(t - lock.at) < 1.5
+    near_hint = allow_anchor and lock.box is not None and abs(t - lock.at) < 1.5
     hint = last if last is not None else (lock.box if near_hint else None)
+    if not allow_anchor and hint is None and lock.signature is None:
+        return None
 
     def score(p: people.Person) -> float:
         look = (
@@ -388,6 +402,9 @@ def track_athlete(
     motion_samples: list[dict[str, float]] = []
     previous_motion: np.ndarray | None = None
     previous_motion_t = 0.0
+    previous_scene = None
+    cut_indices: list[int] = []
+    allow_anchor = True
     try:
         while cap.grab():
             i += 1
@@ -414,6 +431,28 @@ def track_athlete(
                     cancelled()
                     progress(min(1.0, i / total))
                 continue
+            # A hard cut invalidates the old shot's box, velocity and motion
+            # estimate. Drop positional continuity (keep the appearance lock)
+            # and let the next frame reacquire by appearance.
+            try:
+                current_scene = people.scene_signature(frame)
+                if previous_scene is not None and people.scene_changed(
+                    previous_scene, current_scene
+                ):
+                    cut_indices.append(n)
+                    box = None
+                    hint = None
+                    velocity = np.zeros(2)
+                    lost = 0
+                    lost_episode_started_at = None
+                    lost_search_attempts = 0
+                    had_low_sim_failure = False
+                    allow_anchor = False
+                    previous_motion = None
+                previous_scene = current_scene
+            except Exception:  # noqa: BLE001
+                # Scene-cut detection is optional; tracking must never fail for it.
+                previous_scene = None
             if n % MOTION_EVERY == 0:
                 try:
                     small_w = 160
@@ -500,6 +539,7 @@ def track_athlete(
                     events=track_events if lost >= LOST_AFTER else None,
                     episode=emit_episode,
                     attempt=emit_attempt,
+                    allow_anchor=allow_anchor,
                 )
                 if emit_episode is not None and any(
                     ev.get("code") == "F02_IDENTITY_SWITCH"
@@ -574,5 +614,7 @@ def track_athlete(
         fps / stride,
         identity_events=list(track_events),
         camera_motion=movement.classify_camera_motion(motion_samples),
+        camera_cuts=len(cut_indices),
+        cut_indices=cut_indices,
     )
     return track

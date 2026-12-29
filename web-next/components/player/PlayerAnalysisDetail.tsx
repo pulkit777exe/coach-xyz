@@ -42,6 +42,28 @@ export default function PlayerAnalysisDetail({ analysis }: { analysis: MyAnalysi
             </p>
           )}
           <AnalysisQuality view={view} />
+          {view.narrative || view.focusAreas.length || view.strengths.length ? (
+            <section className="space-y-4 rounded-lg border border-border bg-card p-4 sm:p-5">
+              <h2 className="font-semibold">Your feedback</h2>
+              {view.narrative ? <p className="text-body leading-relaxed">{view.narrative}</p> : null}
+              {view.strengths.length ? (
+                <div>
+                  <h3 className="text-body font-medium text-success">Keep doing</h3>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-body">
+                    {view.strengths.map((strength, index) => <li key={index}>{strength}</li>)}
+                  </ul>
+                </div>
+              ) : null}
+              {view.focusAreas.length ? (
+                <div>
+                  <h3 className="text-body font-medium">Focus for your next session</h3>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-body">
+                    {view.focusAreas.map((focus, index) => <li key={index}>{focus}</li>)}
+                  </ul>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
           <section className="rounded-lg border border-border bg-card p-4">
             <h2 className="mb-3 font-semibold">Evidence and findings</h2>
             {view.findings.length ? (

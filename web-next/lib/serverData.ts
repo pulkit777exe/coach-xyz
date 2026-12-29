@@ -13,6 +13,7 @@ import {
   getMyReports as libGetMyReports,
   getMyReport as libGetMyReport,
   getMySchedule as libGetMySchedule,
+  getMyFeatures as libGetMyFeatures,
 } from './meApi'
 import { ORG_COOKIE } from './orgCookie'
 import { getUserProfile as apiGetUserProfile } from './user'
@@ -158,6 +159,8 @@ export const getMyAnalyses = cache(() => libGetMyAnalyses())
 export const getMyReports = cache(() => libGetMyReports())
 
 export const getMyAnalysis = cache((id: string) => libGetMyAnalysis(id))
+
+export const getMyFeatures = cache(() => libGetMyFeatures())
 
 export const getMyReport = cache((id: string) => libGetMyReport(id))
 

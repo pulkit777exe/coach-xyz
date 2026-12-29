@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from core import jobs, storage
+from core import db, jobs, storage
 from routes import jobs as job_routes
 from routes import legacy
 
@@ -34,6 +34,7 @@ def test_legacy_video_serves_real_byte_ranges(monkeypatch):
     target = storage.backend().path(key)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(b"0123456789")
+    db.run("UPDATE jobs SET state='completed' WHERE id=?", (job_id,))
     app = FastAPI()
     app.include_router(legacy.router)
     client = TestClient(app)

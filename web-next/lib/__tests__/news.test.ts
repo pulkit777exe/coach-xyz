@@ -62,6 +62,17 @@ const FEED: NewsFeed = {
   canShowImages: true,
 }
 
+describe('publisher image rights', () => {
+  it('allows separately licensed images only for already approved feeds', () => {
+    const approved = { ...FEED, canShowImages: false }
+    const pending: NewsFeed = { ...approved, id: 'pending', licenseStatus: 'pending' }
+    expect(enabledNewsFeeds([approved, pending], undefined, 'test-feed,pending')).toEqual([
+      { ...approved, canShowImages: true },
+    ])
+    expect(enabledNewsFeeds([approved], undefined, '')[0].canShowImages).toBe(false)
+  })
+})
+
 describe('parseFeed', () => {
   it('reads RSS items, strips markup and decodes entities', () => {
     const items = parseFeed(RSS, FEED)

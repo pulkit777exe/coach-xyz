@@ -26,6 +26,7 @@ import { meStartAnalysis } from '@/lib/playerUpload'
 import { usePipeline } from '@/lib/usePipeline'
 import type { ScanResult } from '@/types'
 import {
+  cancelMyAnalysis,
   getMyProfile,
   getMyAttendance,
   getMySchedule,
@@ -564,8 +565,9 @@ function AnalyzeVideoCard({
     [],
   )
 
-  const { snapshot, send } = usePipeline(auth0Id ?? null, null, {
+  const { snapshot, send, isCancelling, cancelError } = usePipeline(auth0Id ?? null, null, {
     startAnalysisImpl,
+    cancelAnalysisImpl: cancelMyAnalysis,
     notify,
     onCompleted,
   })
@@ -598,7 +600,12 @@ function AnalyzeVideoCard({
   const displayPercent = snapshot.progress
   const error = stage === 'error' ? (snapshot.error?.message ?? 'Analysis failed.') : null
 
-  if (stage === 'uploading' || stage === 'scanning' || stage === 'analyzing') {
+  if (
+    stage === 'uploading' ||
+    stage === 'scanning' ||
+    stage === 'analyzing' ||
+    stage === 'rendering'
+  ) {
     return (
       <div className="flex items-center gap-3">
         <Spinner />
@@ -610,12 +617,27 @@ function AnalyzeVideoCard({
             completeLabel="Analysis complete"
             className="min-w-0 flex-1"
           />
-          {stage === 'analyzing' && (
+          {(stage === 'analyzing' || stage === 'rendering') && (
             <p className="mt-2 text-meta text-muted-foreground">
-              This usually takes under a minute. The result will appear under Analyses.
+              The result will appear under Analyses when processing finishes.
+            </p>
+          )}
+          {cancelError && (
+            <p role="status" className="mt-2 text-meta text-destructive">
+              {cancelError}
             </p>
           )}
         </div>
+        {(stage === 'analyzing' || stage === 'rendering') && snapshot.job.id && (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={isCancelling}
+            onClick={() => send({ type: 'cancel' })}
+          >
+            {isCancelling ? 'Cancelling…' : 'Cancel'}
+          </Button>
+        )}
       </div>
     )
   }
@@ -667,16 +689,6 @@ function AnalyzeVideoCard({
         </div>
       )}
       <div
-        role="button"
-        tabIndex={0}
-        aria-label="Choose video file for analysis"
-        onClick={open}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            open()
-          }
-        }}
         onDragOver={(e) => {
           e.preventDefault()
           setIsDragging(true)
@@ -690,7 +702,7 @@ function AnalyzeVideoCard({
           setIsDragging(false)
           pick(e.dataTransfer.files[0])
         }}
-        className={`flex min-h-[140px] cursor-pointer flex-col items-center justify-center rounded-[6px] border-2 border-dashed p-5 text-center transition-colors ${
+        className={`flex min-h-[140px] flex-col items-center justify-center rounded-[6px] border-2 border-dashed p-5 text-center transition-colors ${
           isDragging
             ? 'border-primary bg-primary/10'
             : 'border-border bg-background hover:border-primary/40'
@@ -701,7 +713,7 @@ function AnalyzeVideoCard({
           type="file"
           accept="video/*"
           aria-label="Choose video file"
-          className="hidden"
+          hidden
           onChange={(e) => {
             pick(e.target.files?.[0])
             e.target.value = ''
@@ -711,15 +723,12 @@ function AnalyzeVideoCard({
           <VideoIcon className="size-5" aria-hidden="true" />
         </div>
         <p className="mt-3 text-body font-medium text-foreground">
-          {shownFileName || 'Drop video or click to browse'}
+          {shownFileName || 'Drop a training video here'}
         </p>
         <p className="mt-1 text-meta text-muted-foreground">MP4, MOV, AVI · 150 MB max</p>
-        <span
-          aria-hidden="true"
-          className="pointer-events-none mt-3 inline-flex h-8 items-center justify-center rounded-[6px] bg-primary px-3 text-meta font-medium text-primary-foreground"
-        >
-          Choose video
-        </span>
+        <Button type="button" className="mt-3" onClick={open}>
+          Choose a video
+        </Button>
       </div>
       <p className="mt-3 text-meta text-muted-foreground">
         Your coach will see the result in their dashboard history, attributed to you.

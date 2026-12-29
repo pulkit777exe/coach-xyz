@@ -32,6 +32,7 @@ EXPOSE 8001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD python -c "import os,sys,urllib.request;port=os.environ.get('PORT','8001');sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{port}/health',timeout=3).status==200 else 1)"
 
-# One process: the job queue, SQLite and the webhook sender live in it. Scale with ENGINE_WORKERS or more engines.
+# One uvicorn process per container. SQLite requires a single engine instance; shared PostgreSQL/S3 enables replicas.
+# ENGINE_WORKERS controls local concurrency.
 # Honor $PORT at runtime (Render injects it; defaults to 8001 for local/compose).
 CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8001} --workers 1 --timeout-graceful-shutdown 30"]

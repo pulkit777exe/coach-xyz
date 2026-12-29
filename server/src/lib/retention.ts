@@ -1,11 +1,11 @@
-import { envInt } from './env'
+import { envInt, envString } from './env'
 import { withHistoryStoreOrThrow } from './historyStore'
 import { logEvent } from './log'
 
 export type RetentionMode = 'disabled' | 'preview' | 'apply'
 
 export function retentionMode(): RetentionMode {
-  const value = process.env.RETENTION_MODE
+  const value = envString('RETENTION_MODE')
   if (value === 'apply' || value === 'disabled') return value
   return 'preview'
 }

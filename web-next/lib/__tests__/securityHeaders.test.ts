@@ -25,6 +25,31 @@ describe('buildCsp', () => {
     )
   })
 
+  test('allows only explicitly configured exact storage upload origins', () => {
+    const csp = buildCsp('n', {
+      dev: false,
+      storageUploadOrigins: [
+        'https://media.example.com',
+        'http://127.0.0.1:19090',
+        'https://media.example.com/',
+        'https://*.example.net',
+        'https://user:pass@private.example.net',
+        'https://path.example.net/bucket',
+        'http://untrusted.example.net',
+        "'unsafe-inline'",
+        '*',
+      ].join(','),
+    })
+    const connect = csp.split('; ').find((part) => part.startsWith('connect-src '))!
+    expect(connect).toContain('https://media.example.com')
+    expect(connect).toContain('http://127.0.0.1:19090')
+    expect(connect.match(/https:\/\/media\.example\.com/g)).toHaveLength(1)
+    expect(connect).not.toContain('example.net')
+    expect(connect.split(' ')).not.toContain('*')
+    expect(connect).not.toContain("'unsafe-inline'")
+    expect(csp).toContain("media-src 'self' blob:")
+  })
+
   test('upgrades insecure requests only in production', () => {
     expect(buildCsp('n', { dev: false })).toContain('upgrade-insecure-requests')
     expect(buildCsp('n', { dev: true })).not.toContain('upgrade-insecure-requests')

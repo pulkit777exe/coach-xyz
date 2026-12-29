@@ -4,7 +4,7 @@ import type { AnalysisSelection } from './analysisRoles'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
-import { startAnalysis, getJobStatus } from '@/lib/scan'
+import { startAnalysis, getJobStatus, cancelGuestAnalysis } from '@/lib/scan'
 import type { CoachAIError } from '@/types'
 import { toCoachAIError } from '@/lib/errors'
 import {
@@ -12,7 +12,6 @@ import {
   startJobPolling,
   type JobPollingController,
 } from '@/lib/jobPolling'
-import { mapEngineStateToPipeline } from '@/lib/pipelineState'
 import { subscribeReconnect } from '@/lib/reconnect'
 import { cancelAnalysis as cancelAnalysisRequest } from '@/lib/library'
 import { useScanFlow } from '@/lib/useScanFlow'
@@ -49,6 +48,8 @@ export interface Pipeline extends PipelineActions {
   jobStatus: JobStatus | null
   errorStatus: CoachAIError | null
   uploadProgress: UploadProgress | null
+  isCancelling: boolean
+  cancelError: string | null
   /** XState-inspired snapshot: one read-model for every renderer. */
   snapshot: PipelineSnapshot
   /** XState-inspired sender: one entry point for every pipeline event. */
@@ -185,6 +186,9 @@ export function usePipeline(
   const [jobId, setJobId] = useState<string | null>(null)
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null)
   const [jobError, setJobError] = useState<CoachAIError | null>(null)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const [cancelError, setCancelError] = useState<string | null>(null)
+  const cancelPendingRef = useRef<symbol | null>(null)
 
   const retryGenerationRef = useRef(0)
   const lastNotifyKeyRef = useRef<string | null>(null)
@@ -234,9 +238,9 @@ export function usePipeline(
         // complete, so the bar never reaches 100% on the loading screen.
         onStatus: (status) => {
           setJobStatus({ ...status, progress: capPipelineProgress(status.progress) })
-          if (status.state) {
-            setJobPhase(mapEngineStateToPipeline(status.state))
-          }
+          // A persisted job is already admitted. Its queued/detection states
+          // belong to job progress, which must retain server-side cancellation.
+          setJobPhase(status.state === 'rendering' ? 'rendering' : 'analyzing')
         },
         onComplete: (status) => {
           if (status.error) {
@@ -312,9 +316,9 @@ export function usePipeline(
         } else {
           // Job still in progress — resume polling (cap the first paint too).
           setJobStatus({ ...status, progress: capPipelineProgress(status.progress) })
-          if (status.state) {
-            setJobPhase(mapEngineStateToPipeline(status.state))
-          }
+          // A persisted job is already admitted. Its queued/detection states
+          // belong to job progress, which must retain server-side cancellation.
+          setJobPhase(status.state === 'rendering' ? 'rendering' : 'analyzing')
           startPolling(initialJobId)
         }
       } catch {
@@ -342,7 +346,7 @@ export function usePipeline(
     (navigateJobId: string) => {
       if (customNavigate) {
         customNavigate(navigateJobId)
-      } else if (!hasOverrides) {
+      } else if (!hasOverrides && auth0Id) {
         // Coach default (backward compat). The player card passes overrides
         // without navigate, so coach semantics never leak onto it.
         if (pathname !== `/dashboard/analysis/${navigateJobId}`) {
@@ -350,7 +354,7 @@ export function usePipeline(
         }
       }
     },
-    [customNavigate, hasOverrides, router, pathname],
+    [customNavigate, hasOverrides, auth0Id, router, pathname],
   )
 
   const defaultStartAnalysis = useCallback(
@@ -399,7 +403,9 @@ export function usePipeline(
   /** Queue each selected athlete against the same stored clip. */
   const startAnalysisForScan = useCallback(
     async (scan: ScanResult, playerIndex: number) => {
+      const generation = retryGenerationRef.current
       const { job_id } = await enqueueSelectedAnalyses(scan, playerIndex)
+      if (generation !== retryGenerationRef.current) return
       setJobId(job_id)
       startPolling(job_id)
       navigateToAnalysis(job_id)
@@ -444,6 +450,10 @@ export function usePipeline(
       // A fresh upload supersedes any prior job so the new scan always paints
       // (the player card reuses its dropzone after completion).
       lastNotifyKeyRef.current = null
+      cancelPendingRef.current = null
+      setIsCancelling(false)
+      setCancelError(null)
+      retryGenerationRef.current += 1
       stopPolling()
       setJobId(null)
       setJobStatus(null)
@@ -463,6 +473,10 @@ export function usePipeline(
   )
 
   const handleRetry = useCallback(() => {
+    cancelPendingRef.current = null
+    setIsCancelling(false)
+    setCancelError(null)
+    retryGenerationRef.current += 1
     stopPolling()
 
     const decision = decideRetryAction({
@@ -525,6 +539,10 @@ export function usePipeline(
   ])
 
   const handleReset = useCallback(() => {
+    cancelPendingRef.current = null
+    setIsCancelling(false)
+    setCancelError(null)
+    retryGenerationRef.current += 1
     stopPolling()
     lastNotifyKeyRef.current = null
     flow.reset()
@@ -539,22 +557,32 @@ export function usePipeline(
       handleReset()
       return
     }
+    if (cancelPendingRef.current) return
+    const attempt = Symbol('cancel')
+    cancelPendingRef.current = attempt
+    setIsCancelling(true)
+    setCancelError(null)
     const cancelImpl =
       overrides?.cancelAnalysisImpl ??
-      (auth0Id ? (id: string) => cancelAnalysisRequest(auth0Id, id) : null)
-    if (!cancelImpl) {
-      // Anonymous jobs have no account-scoped cancel route; stop watching
-      // and return to upload so the user is not stuck on progress.
-      handleReset()
-      return
-    }
+      (auth0Id ? (id: string) => cancelAnalysisRequest(auth0Id, id) : cancelGuestAnalysis)
     cancelImpl(jobId)
-      .then(() => {
+      .then((result) => {
+        if (cancelPendingRef.current !== attempt) return
+        if (!result.cancelled)
+          throw new Error('The analysis could not be cancelled. Try refreshing its status.')
         handleReset()
       })
       .catch((error: unknown) => {
+        if (cancelPendingRef.current !== attempt) return
         const err = toCoachAIError(error)
+        setCancelError(err.message)
         notifyErrorOnce(err.code, err.message)
+      })
+      .finally(() => {
+        if (cancelPendingRef.current === attempt) {
+          cancelPendingRef.current = null
+          setIsCancelling(false)
+        }
       })
   }, [auth0Id, jobId, overrides?.cancelAnalysisImpl, handleReset, notifyErrorOnce])
 
@@ -636,6 +664,8 @@ export function usePipeline(
     jobStatus: snapshot.job.status,
     errorStatus: snapshot.error,
     uploadProgress: flow.uploadProgress,
+    isCancelling,
+    cancelError,
     handleFileSelected,
     handlePlayerSelected: flow.handlePlayerSelected,
     handlePlayersSelected: flow.handlePlayersSelected,

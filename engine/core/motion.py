@@ -44,6 +44,8 @@ def _speed(track: Track, idx: int, scale: float) -> np.ndarray:
         return out
     dt = track.t[2:] - track.t[:-2]
     out[1:-1] = np.linalg.norm(pos[2:] - pos[:-2], axis=1) / dt / scale
+    for cut in track.cut_indices:
+        out[max(0, cut - 1):cut + 1] = 0
     out[~_visible(track, idx)] = 0
     return np.nan_to_num(out)
 

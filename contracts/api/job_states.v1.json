@@ -1,0 +1,39 @@
+{
+  "contract": "job_states",
+  "version": 1,
+  "engine_job_states": [
+    "queued",
+    "running",
+    "completed",
+    "degraded",
+    "failed",
+    "cancelled"
+  ],
+  "engine_persisted_states": [
+    "queued",
+    "running",
+    "completed",
+    "failed",
+    "cancelled"
+  ],
+  "server_job_states": [
+    "queued",
+    "processing",
+    "completed",
+    "failed",
+    "cancelled"
+  ],
+  "durable_job_kinds": [
+    "analysis",
+    "ai_report"
+  ],
+  "server_terminal_states": [
+    "completed",
+    "failed",
+    "cancelled"
+  ],
+  "default_max_attempts": 3,
+  "default_lease_ms": 780000,
+  "retry_backoff_ms": 5000,
+  "retry_backoff_cap_ms": 300000
+}

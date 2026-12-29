@@ -50,6 +50,7 @@ describe('me routes contract (real app, identity boundary)', () => {
         { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
       ],
       ['/api/me/attribution/mint', {}],
+      ['/api/me/features', {}],
     ]
 
     for (const [path, init] of cases) {

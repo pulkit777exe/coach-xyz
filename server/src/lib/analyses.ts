@@ -5,7 +5,7 @@ import type { SQL } from 'bun'
 import type { Player } from '../types'
 import type { RequestMeta } from './requestMeta'
 import { withHistoryStore, withHistoryStoreOrThrow, withTransaction } from './historyStore'
-import { envInt } from './env'
+import { envInt, envString } from './env'
 import { persistFindings, type FindingRecord } from './findings'
 import { persistPlayerEvents } from './registry'
 import { stopAnalysisJob } from './serverJobsStore'
@@ -125,9 +125,8 @@ export const ANALYSES_SELECT_COLUMNS = `
   v.player_count
 `
 
-const supabaseProjectUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim() || null
-const supabasePublishableKey =
-  (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ?? '').trim() || null
+const supabaseProjectUrl = envString('NEXT_PUBLIC_SUPABASE_URL') || null
+const supabasePublishableKey = envString('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY') || null
 
 export const persistVideoConversation = async (record: VideoConversationRecord): Promise<void> => {
   await withHistoryStore(async (db) => {
@@ -283,6 +282,7 @@ export const persistAnalysisStatus = async (
   record: AnalysisStatusRecord,
   requirePersistence = false,
   workerAttempt?: number,
+  leaseToken?: string | null,
 ): Promise<void> => {
   const summaryJson = record.status.summary ? JSON.stringify(record.status.summary) : null
   const errorCode = record.status.error_code ?? (record.status.error ? 'ANALYSIS_FAILED' : null)
@@ -321,6 +321,8 @@ export const persistAnalysisStatus = async (
         const [claim] = await tx`
           select key from server_jobs where kind = 'analysis' and key = ${record.serverJobId}
             and status = 'processing' and attempts = ${workerAttempt}
+            and lease_token is not distinct from ${leaseToken ?? null}::text
+            and lease_expires_at > now()
           for update;
         `
         if (!claim) throw new Error('Analysis queue claim expired.')
@@ -445,8 +447,9 @@ export const persistAnalysisStatus = async (
 }
 
 export const cancelAnalysis = async (
-  auth0Id: string,
+  auth0Id: string | null,
   serverJobId: string,
+  scope?: { studentId: string; requestedBy: string },
 ): Promise<string | null> =>
   withTransaction(async (tx) => {
     const [analysis] = await tx<{ engine_job_id: string }[]>`
@@ -459,7 +462,10 @@ export const cancelAnalysis = async (
             'complete', true, 'video_ready', false, 'summary', null,
             'error', 'Analysis cancelled.', 'error_code', 'ANALYSIS_CANCELLED', 'retryable', false
           )
-      where auth0_id = ${auth0Id} and server_job_id = ${serverJobId} and not complete
+      where auth0_id is not distinct from ${auth0Id}::text and server_job_id = ${serverJobId} and not complete
+        and (${auth0Id}::text is not null or (requested_by is null and student_id is null))
+        and (${scope?.studentId ?? null}::uuid is null or student_id = ${scope?.studentId ?? null}::uuid)
+        and (${scope?.requestedBy ?? null}::text is null or requested_by = ${scope?.requestedBy ?? null}::text)
       returning engine_job_id;
     `
     if (!analysis) return null

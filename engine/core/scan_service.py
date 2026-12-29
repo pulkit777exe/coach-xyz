@@ -133,14 +133,14 @@ async def run_scan(
     try:
         info, found = await asyncio.to_thread(work)
     except Exception as exc:
-        store.delete(key)
+        await asyncio.to_thread(store.delete, key)
         message = (
             exc.message
             if isinstance(exc, EngineError)
             else "Could not scan this video."
         )
-        events.emit(
-            stream,
+        await asyncio.to_thread(
+            events.emit, stream,
             "scan.failed",
             {
                 "session_token": token,
@@ -154,8 +154,8 @@ async def run_scan(
         )
         raise
 
-    sessions.add_angle(
-        token,
+    await asyncio.to_thread(
+        sessions.add_angle, token,
         angle,
         {
             "video_key": key,
@@ -178,8 +178,8 @@ async def run_scan(
             ],
         },
     )
-    events.emit(
-        stream,
+    await asyncio.to_thread(
+        events.emit, stream,
         "scan.completed",
         {
             "session_token": token,
@@ -196,7 +196,7 @@ async def run_scan(
         "session_token": token,
         "video_key": key,
         "angle": angle,
-        "angles": sessions.labels(token),
+        "angles": await asyncio.to_thread(sessions.labels, token),
         "player_count": len(found),
         "media": info,
         "players": [

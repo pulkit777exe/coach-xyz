@@ -8,6 +8,8 @@ import {
   loadSqlMigrations,
   migrationChecksum,
   splitSqlStatements,
+  verifySqlMigrations,
+  MigrationLedgerError,
   type SqlMigration,
 } from '../src/lib/migrations'
 
@@ -66,11 +68,15 @@ describe('migration files', () => {
     const names = loadSqlMigrations().map((m) => m.name)
     expect(names).toContain('0002_durable_job_leases_attempts_outbox.sql')
     expect(names).toContain('0003_rate_limit_buckets.sql')
+    expect(names).toContain('0004_query_indexes_and_ownership_indexes.sql')
     expect(names.indexOf('0002_durable_job_leases_attempts_outbox.sql')).toBeGreaterThan(
       names.indexOf('0001_existing_schema_baseline.sql'),
     )
     expect(names.indexOf('0003_rate_limit_buckets.sql')).toBeGreaterThan(
       names.indexOf('0002_durable_job_leases_attempts_outbox.sql'),
+    )
+    expect(names.indexOf('0004_query_indexes_and_ownership_indexes.sql')).toBeGreaterThan(
+      names.indexOf('0003_rate_limit_buckets.sql'),
     )
   })
 
@@ -130,6 +136,22 @@ describe('applySqlMigrations', () => {
     expect(result.applied).toEqual([])
     expect(result.skipped).toEqual(migrations.map((m) => m.name))
     expect(executed).toEqual([])
+  })
+
+  test('verifies a complete ledger and rejects pending or unknown migrations without writes', async () => {
+    const migrations = loadSqlMigrations()
+    const complete = fakeTx(migrations.map((m) => ({ name: m.name, checksum: m.checksum })))
+    await verifySqlMigrations(complete.tx, migrations)
+    expect(complete.executed).toEqual([])
+    const pending = fakeTx([])
+    await expect(verifySqlMigrations(pending.tx, migrations)).rejects.toBeInstanceOf(
+      MigrationLedgerError,
+    )
+    const unknown = fakeTx([{ name: '9999_unknown.sql', checksum: 'a' }])
+    await expect(applySqlMigrations(unknown.tx, migrations)).rejects.toBeInstanceOf(
+      MigrationLedgerError,
+    )
+    expect(unknown.executed).toEqual([])
   })
 
   test('rejects a changed checksum for an applied migration', async () => {

@@ -14,7 +14,8 @@
     "build": "cd web-next && npm run build",
     "smoke": "cd server && bun run smoke",
     "contracts:check": "node contracts/verify.mjs",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run format:check"
+    "architecture:check": "node scripts/architectureCheck.mjs",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run contracts:check && npm run architecture:check && npm run format:check"
   },
   "devDependencies": {
     "eslint": "^10.11.0",

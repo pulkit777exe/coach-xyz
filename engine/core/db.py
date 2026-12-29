@@ -10,7 +10,7 @@ import threading
 from contextlib import contextmanager
 from typing import Any
 
-from . import config
+from . import config, postgres_state
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -91,16 +91,35 @@ def conn() -> sqlite3.Connection:
     return c
 
 
-def run(sql: str, args: tuple = ()) -> sqlite3.Cursor:
+def initialize() -> None:
+    if postgres_state.enabled():
+        postgres_state.initialize()
+    else:
+        conn()
+
+
+def run(sql: str, args: tuple = ()):
+    if postgres_state.enabled():
+        return postgres_state.write(sql, args)
     return conn().execute(sql, args)
 
 
+def insert_returning(sql: str, args: tuple = ()) -> dict:
+    if postgres_state.enabled():
+        return postgres_state.write(sql, args, returning=True)
+    return dict(conn().execute(sql, args).fetchone())
+
+
 def one(sql: str, args: tuple = ()) -> dict[str, Any] | None:
+    if postgres_state.enabled():
+        return postgres_state.query(sql, args, one=True)
     row = conn().execute(sql, args).fetchone()
     return dict(row) if row else None
 
 
 def rows(sql: str, args: tuple = ()) -> list[dict[str, Any]]:
+    if postgres_state.enabled():
+        return postgres_state.query(sql, args)
     return [dict(r) for r in conn().execute(sql, args).fetchall()]
 
 
@@ -111,6 +130,10 @@ def dumps(value: Any) -> str:
 @contextmanager
 def transaction():
     """Make several statements visible to other connections all at once."""
+    if postgres_state.enabled():
+        with postgres_state.transaction():
+            yield
+        return
     c = conn()
     c.execute("BEGIN IMMEDIATE")
     try:

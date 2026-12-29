@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, test } from 'bun:test'
 import { Elysia } from 'elysia'
 import authRoute from '../src/routes/auth'
 import meRoute from '../src/routes/me'
+import statusRoute from '../src/routes/status'
 import orgRoute from '../src/routes/org'
 import membersRoute from '../src/routes/members'
 import teamsRoute from '../src/routes/teams'
@@ -347,11 +348,48 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
         status: 'done',
       })
       await expectStatus('player', 'GET', `${org}/students`, 403)
+      const personalJob = `personal-cancel-${suffix}`
+      const coachJob = `coach-cancel-${suffix}`
+      await withHistoryStoreOrThrow(async (db) => {
+        await db`insert into analysis_history (server_job_id, engine_job_id, model, auth0_id, student_id, requested_by, complete)
+          values (${personalJob}, ${personalJob}, 'fixture', ${ids.owner}, ${athlete}, ${ids.player}, false),
+                 (${coachJob}, ${coachJob}, 'fixture', ${ids.owner}, ${athlete}, ${ids.owner}, false)`
+      })
+      await expectStatus('foreign', 'POST', `/api/me/analyses/${personalJob}/cancel`, 404)
+      await expectStatus('player', 'POST', `/api/me/analyses/${coachJob}/cancel`, 404)
+      await expectStatus('player', 'POST', `/api/me/analyses/${personalJob}/cancel`, 200)
+      await expectStatus('player', 'POST', `/api/me/analyses/${personalJob}/cancel`, 200)
+      expect((await getAnalysisByServerJobId(personalJob))?.error_code).toBe('ANALYSIS_CANCELLED')
+      expect((await getAnalysisByServerJobId(coachJob))?.complete).toBe(false)
+      await confirmEngineCancellation(personalJob, false)
     } finally {
       if (previousToken === undefined) delete process.env.SERVICE_TOKEN
       else process.env.SERVICE_TOKEN = previousToken
     }
   }, 120_000)
+
+  test('guest cancellation accepts only an anonymous bearer job', async () => {
+    const guest = randomUUID()
+    const owned = randomUUID()
+    await withHistoryStoreOrThrow(async (db) => {
+      await db`insert into analysis_history (server_job_id, engine_job_id, model, auth0_id, complete) values
+        (${guest}, ${guest}, 'fixture', null, false), (${owned}, ${owned}, 'fixture', 'fixture-owner', false)`
+    })
+    const app = new Elysia().use(statusRoute)
+    const cancel = (id: string) =>
+      app.handle(
+        new Request(`http://localhost/api/job-status/${id}/cancel`, {
+          method: 'POST',
+          headers: { 'x-real-ip': `fixture-${guest}` },
+        }),
+      )
+    expect((await cancel(owned)).status).toBe(404)
+    expect((await cancel(guest)).status).toBe(200)
+    expect((await cancel(guest)).status).toBe(200)
+    expect((await getAnalysisByServerJobId(guest))?.error_code).toBe('ANALYSIS_CANCELLED')
+    expect((await getAnalysisByServerJobId(owned))?.complete).toBe(false)
+    await confirmEngineCancellation(guest, false)
+  })
 
   test('serializes concurrent roster imports and preserves successful rows around a failed insert', async () => {
     const org = `fixture|import-${randomUUID()}`
@@ -648,9 +686,11 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
     ).toBe('lease_lost')
     expect(await completeJob('ai_report', key, oldClaim.attempts, oldClaim.lease_token)).toBe(false)
     await withHistoryStoreOrThrow(async (db) => {
-      await db`update server_jobs set started_at = now() - interval '1 hour', lease_expires_at = now() - interval '1 hour' where key = ${key};`
+      await db`update server_jobs set started_at = now() - interval '1 hour' where key = ${key};`
     })
-    await renewJobClaim('ai_report', key, newClaim.attempts, newClaim.lease_token)
+    expect(await renewJobClaim('ai_report', key, newClaim.attempts, newClaim.lease_token)).toBe(
+      true,
+    )
     expect((await reclaimStuckJobs('ai_report', 60_000)).map((job) => job.key)).not.toContain(key)
     expect(await completeJob('ai_report', key, newClaim.attempts, newClaim.lease_token)).toBe(true)
   })

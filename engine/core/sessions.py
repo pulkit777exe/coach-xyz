@@ -9,7 +9,7 @@ import re
 import time
 import uuid
 
-from . import config, db, storage
+from . import config, db, postgres_state, storage
 from .errors import EngineError
 
 PRIMARY = "primary"
@@ -44,7 +44,7 @@ def save(token: str, data: dict) -> None:
 
 
 def _retire(key: str) -> None:
-    db.run("INSERT OR IGNORE INTO retired_uploads(key) VALUES (?)", (key,))
+    db.run("INSERT INTO retired_uploads(key) VALUES (?) ON CONFLICT(key) DO NOTHING", (key,))
 
 
 def add_angle(token: str, angle: str, entry: dict) -> str | None:
@@ -110,9 +110,10 @@ def expire(*, preview: bool = False) -> int:
 
 def purge_uploads(*, preview: bool = False) -> int:
     """Delete retired uploads after the last analysis reference is gone."""
+    source = "params::jsonb ->> 'video_key'" if postgres_state.enabled() else "json_extract(params, '$.video_key')"
     candidates = db.rows(
         "SELECT key FROM retired_uploads WHERE NOT EXISTS ("
-        "SELECT 1 FROM jobs WHERE json_extract(params, '$.video_key') = retired_uploads.key"
+        f"SELECT 1 FROM jobs WHERE {source} = retired_uploads.key"
         ") ORDER BY key LIMIT 100"
     )
     if preview:
@@ -124,12 +125,17 @@ def purge_uploads(*, preview: bool = False) -> int:
     for row in candidates:
         key = row["key"]
         try:
-            store.delete(key)
+            with db.transaction():
+                if not db.one(
+                    "SELECT key FROM retired_uploads WHERE key=? AND NOT EXISTS ("
+                    f"SELECT 1 FROM jobs WHERE {source} = retired_uploads.key)", (key,)
+                ):
+                    continue
+                store.delete(key)
+                db.run("DELETE FROM retired_uploads WHERE key=?", (key,))
+                removed += 1
         except Exception:
             log.exception("could not delete retired upload")
-            continue
-        db.run("DELETE FROM retired_uploads WHERE key=?", (key,))
-        removed += 1
     return removed
 
 
@@ -150,12 +156,16 @@ def purge_upload_intents(*, preview: bool = False) -> int:
         key = row["key"]
         try:
             with db.transaction():
-                referenced = db.one(
+                statement = (
+                    "SELECT 1 FROM sessions, jsonb_each(data::jsonb -> 'angles') AS angle "
+                    "WHERE angle.value ->> 'video_key' = ? "
+                    "UNION ALL SELECT 1 FROM jobs WHERE params::jsonb ->> 'video_key' = ? LIMIT 1"
+                    if postgres_state.enabled() else
                     "SELECT 1 FROM sessions, json_each(sessions.data, '$.angles') AS angle "
                     "WHERE json_extract(angle.value, '$.video_key') = ? "
-                    "UNION ALL SELECT 1 FROM jobs WHERE json_extract(params, '$.video_key') = ? LIMIT 1",
-                    (key, key),
+                    "UNION ALL SELECT 1 FROM jobs WHERE json_extract(params, '$.video_key') = ? LIMIT 1"
                 )
+                referenced = db.one(statement, (key, key))
                 if not referenced:
                     store.delete(key)
                 db.run("DELETE FROM upload_intents WHERE key=?", (key,))

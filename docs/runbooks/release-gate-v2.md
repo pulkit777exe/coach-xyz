@@ -7,16 +7,25 @@ Status: draft checklist for CoachXYZ release hardening and V2 increments. Use on
 Run from repo root unless noted.
 
 ```bash
-npm run check          # typecheck + lint + tests (server + web-next)
-npm run build          # web-next next build
-cd server && bun test  # server unit suite
-cd web-next && bunx vitest run
+npm run check            # typecheck + lint + tests + format:check (server + web-next)
+npm run build            # web-next next build
+node contracts/verify.mjs
+cd server && DATABASE_URL= bun test  # server unit suite (DB suites skip)
+cd web-next && npm test -- --no-file-parallelism
 cd engine && .venv/bin/pytest tests -q
 ```
+
+Mandatory DB suites run in the CI `postgres` job and are guarded by
+`bun scripts/assertJunit.ts` (skipped/empty tests fail). Locally follow
+`docs/runbooks/ci-parity.md#postgres-ci-job-postgres`. Capacity gates follow
+`docs/runbooks/capacity.md`; security/DR/rollout checklists live in
+`docs/runbooks/secrets-rotation.md`, `docs/runbooks/disaster-recovery.md` and
+`docs/runbooks/staged-rollout.md`.
 
 CI parity: follow `docs/runbooks/ci-parity.md`. Verify Node/npm parity for web-next as used by CI.
 
 **Known env-sensitive failures (not release evidence):**
+
 - `server/tests/clipsStore.test.ts` may timeout when DB unreachable/slow.
 - `web-next/lib/__tests__/dateSingleSource.test.ts` may ENOENT on `app/__fixture_parallel` in some environments; investigate before release if present.
 
@@ -59,6 +68,7 @@ create index if not exists schedule_events_team_id_idx on schedule_events (team_
 ```
 
 Checks:
+
 - App startup twice succeeds (schema init idempotent).
 - Existing schedule reads/writes unaffected.
 - Team-scoped schedule queries return expected rows; null-team legacy rows handled as intended.
@@ -87,6 +97,7 @@ select indexname, indexdef from pg_indexes where tablename = 'share_tokens';
 ```
 
 Checks:
+
 - App startup twice succeeds; migration is idempotent.
 - `null_hash = 0`, `token_mismatch = 0` after migration.
 - Existing valid share links resolve via hashed lookup; revoked/expired links behave as before.
@@ -112,19 +123,20 @@ from analysis_history;
 ```
 
 Checks:
+
 - App startup twice succeeds; alters idempotent.
 - New analyses persist `video_key` when available; old rows may have null `video_key` (expected).
 - Reanalysis endpoint refuses when `video_key` missing (409 `SOURCE_VIDEO_UNAVAILABLE`), enforces 24h/source cooldown, org quota, `analysis.manage` authz (TEAM_GATED, fail-closed on missing scope), and writes `reanalyzed_from_job_id`/`analysis_kind='reanalyze'`/audit `analysis.reanalyzed`.
 
 ## 4. Policy decisions (must resolve before changing behavior)
 
-| Decision | Current behavior | Options | Recommendation | Code hooks |
-|---|---|---|---|---|
-| Analysis mutation authz | **A2 implemented (2026-12-02):** dedicated `analysis.manage`/`analysis.delete` capabilities added to server/web permission matrices and TEAM_GATED; cancel/rename/reanalyze require `analysis.manage`, delete requires `analysis.delete`; UI gates detail/chat actions; tests added. | Keep TEAM_GATED fail-closed behavior; extend with explicit ownership/scope decisions if broadened | Done in code; verify in clean-worktree gate | `server/src/lib/permissions.ts`, `web-next/lib/permissions.ts`, `server/src/routes/auth.ts`, `web-next/components/AnalysisDetailClient.tsx`, tests |
-| Email export recipients | Org owner, active org members, or target student email allowed | A) keep; B) org owner/members only; C) student email only with explicit org setting + audit | Product/legal decision | email export/report routes, mailer, audit, tests |
-| Unlinked analysis sharing | Team-scoped staff denied for unlinked analyses; owner-only | A) keep owner-only; B) allow with explicit org-wide permission; C) require linking before sharing | A or C until ownership explicit | `server/src/routes/share.ts`, permissions, UI, tests |
-| Audit governance | **A5 partially implemented (2026-12-02):** `correlation_id` added to audit schema/type/write/read; request correlation IDs derived; sensitive meta redaction added in `audit()`; `AUDIT_RETENTION_DAYS` (default 365, clamped 30-3650) and `pruneAuditLogs()` added. | Apply DB migration via documented verified plan before staging/prod; wire/schedule pruning only with approved retention plan; assign Designated Product/Security Owner; configure central security alerts + operations email for sensitive exports/deletes/shares; expand emitter coverage and outcome conventions | Before release claim / before expanding audit surface | `server/src/lib/audit.ts`, `server/src/lib/dbSchema.ts`, `server/src/lib/orgRoute.ts`, web AuditLog type, runbook/docs |
-| Invite redeem confirmation | Explicit "Accept invitation" click required before redeeming single-use token (changed from auto-redeem on mount) | A) keep explicit confirmation; B) revert to auto-redeem; C) auto-redeem with clearer pre-redeem warning and audit | A preferred for single-use token safety; confirm with product | `web-next/components/AcceptInviteClient.tsx`, invite accept route/tests |
+| Decision                   | Current behavior                                                                                                                                                                                                                                                                     | Options                                                                                                                                                                                                                                                                                                            | Recommendation                                                | Code hooks                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Analysis mutation authz    | **A2 implemented (2026-12-02):** dedicated `analysis.manage`/`analysis.delete` capabilities added to server/web permission matrices and TEAM_GATED; cancel/rename/reanalyze require `analysis.manage`, delete requires `analysis.delete`; UI gates detail/chat actions; tests added. | Keep TEAM_GATED fail-closed behavior; extend with explicit ownership/scope decisions if broadened                                                                                                                                                                                                                  | Done in code; verify in clean-worktree gate                   | `server/src/lib/permissions.ts`, `web-next/lib/permissions.ts`, `server/src/routes/auth.ts`, `web-next/components/AnalysisDetailClient.tsx`, tests |
+| Email export recipients    | Org owner, active org members, or target student email allowed                                                                                                                                                                                                                       | A) keep; B) org owner/members only; C) student email only with explicit org setting + audit                                                                                                                                                                                                                        | Product/legal decision                                        | email export/report routes, mailer, audit, tests                                                                                                   |
+| Unlinked analysis sharing  | Team-scoped staff denied for unlinked analyses; owner-only                                                                                                                                                                                                                           | A) keep owner-only; B) allow with explicit org-wide permission; C) require linking before sharing                                                                                                                                                                                                                  | A or C until ownership explicit                               | `server/src/routes/share.ts`, permissions, UI, tests                                                                                               |
+| Audit governance           | **A5 partially implemented (2026-12-02):** `correlation_id` added to audit schema/type/write/read; request correlation IDs derived; sensitive meta redaction added in `audit()`; `AUDIT_RETENTION_DAYS` (default 365, clamped 30-3650) and `pruneAuditLogs()` added.                 | Apply DB migration via documented verified plan before staging/prod; wire/schedule pruning only with approved retention plan; assign Designated Product/Security Owner; configure central security alerts + operations email for sensitive exports/deletes/shares; expand emitter coverage and outcome conventions | Before release claim / before expanding audit surface         | `server/src/lib/audit.ts`, `server/src/lib/dbSchema.ts`, `server/src/lib/orgRoute.ts`, web AuditLog type, runbook/docs                             |
+| Invite redeem confirmation | Explicit "Accept invitation" click required before redeeming single-use token (changed from auto-redeem on mount)                                                                                                                                                                    | A) keep explicit confirmation; B) revert to auto-redeem; C) auto-redeem with clearer pre-redeem warning and audit                                                                                                                                                                                                  | A preferred for single-use token safety; confirm with product | `web-next/components/AcceptInviteClient.tsx`, invite accept route/tests                                                                            |
 
 No silent behavior change: implement only selected option with tests, audit, and docs.
 
@@ -160,18 +172,22 @@ No silent behavior change: implement only selected option with tests, audit, and
 ## 5. V2 completion status
 
 ### V2-A Conversation history/model — partial
+
 Done: recent analyses sidebar, search/filter/rename, chat switching.
 Remaining: dedicated conversation model/metadata, message counts/unread, server-side pagination/filter, pin/archive, clearer provenance.
 
 ### V2-B Structured drill cards — partial
+
 Done: `AnalysisSummaryDrillCard` read model + fallback from `priority_drill`/focus areas; ResultsSummary card rendering.
 Remaining: engine-emitted structured `drill_cards` in summary contract/prompt, export/PDF schema, chat drill-card rendering/actions, coach edit/assignment workflow.
 
 ### V2-C Comparison / deep-dive — partial
+
 Done: beta compare page (`/dashboard/compare`), compare/new-analysis/source-compare links from analysis detail; conservative reanalysis endpoint/UI with `analysis.manage` permission check, 24h/source cooldown, shared org daily analysis quota, source `video_key` guard, provenance fields (`reanalyzed_from_job_id`, `analysis_kind`), usage record `analysis_reanalyze`, and audit `analysis.reanalyzed`.
 Remaining: stricter reanalysis controls/gating (no separate reanalysis cost/tier gate today; reanalysis shares org daily analysis quota; model/params fixed to source/default); legacy analyses with null `video_key` cannot be deep-dive reanalyzed until backfilled (env/DB-gated manual process). Blocked by product/schema/instrumentation decisions: saved comparisons, trend comparisons, cost UI. Remaining UI: richer provenance diff visualization.
 
 ### V2-D Frame-space activity map — Phase 1 implemented (dirty worktree, release-gated)
+
 Done: additive `movement_map` in the engine summary contract (24×14 hip/foot-midpoint
 occupancy, samples/coverage/time range, translation-only camera gate), web read model,
 activity card, and tests. The card is hidden for old summaries and withholds the grid when
@@ -182,7 +198,6 @@ more visible wrist landmark (basketball/baseball/cricket/hockey/tennis) or more 
 Remaining: clean-worktree port and release gate; camera-motion estimation is
 translation-only (zoom reports `unknown`); no court calibration, ball tracking, distance,
 or shot charts until a separate CV workstream exists.
-
 
 ## 6. Release evidence to capture
 

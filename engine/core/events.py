@@ -90,11 +90,11 @@ def sse_stream(source, **kwargs) -> StreamingResponse:
 def emit(
     stream: str, type: str, data: dict | None = None, *, webhook: bool = True
 ) -> int:
-    cur = db.run(
-        "INSERT INTO events(stream, type, data, ts, delivered) VALUES (?,?,?,?,?)",
+    row = db.insert_returning(
+        "INSERT INTO events(stream, type, data, ts, delivered) VALUES (?,?,?,?,?) RETURNING seq",
         (stream, type, db.dumps(data or {}), time.time(), 0 if webhook else 1),
     )
-    return cur.lastrowid
+    return row["seq"]
 
 
 def read(stream: str, after: int = 0, limit: int = 200) -> list[dict]:
@@ -124,14 +124,14 @@ async def follow(
     or nothing happens for `idle_timeout`."""
     last_sent = last_event = time.monotonic()
     while True:
-        batch = read(stream, after)
+        batch = await asyncio.to_thread(read, stream, after)
         for e in batch:
             after = e["seq"]
             yield frame(e)
             last_sent = last_event = time.monotonic()
             if e["type"] in TERMINAL:
                 return
-        if not batch and finished is not None and finished():
+        if not batch and finished is not None and await asyncio.to_thread(finished):
             return
         if idle_timeout and time.monotonic() - last_event > idle_timeout:
             return
@@ -168,17 +168,32 @@ class Dispatcher(threading.Thread):
                 log.exception("webhook tick failed")
 
     def tick(self) -> int:
+        from . import postgres_state
+
+        if postgres_state.enabled():
+            with postgres_state.dispatch_lock() as held:
+                return self._tick() if held else 0
+        return self._tick()
+
+    def _tick(self) -> int:
         now = time.time()
         pending = db.rows(
             """SELECT e.seq, e.stream, e.type, e.data, e.ts, e.attempts, j.callback_url
                FROM events e JOIN jobs j ON j.id = e.stream
                WHERE e.delivered = 0 AND j.callback_url != '' AND e.next_try <= ?
+                 AND NOT EXISTS (
+                     SELECT 1 FROM events earlier
+                     WHERE earlier.stream = e.stream AND earlier.seq < e.seq
+                       AND earlier.delivered = 0 AND earlier.next_try > ?
+                 )
                ORDER BY e.seq LIMIT 50""",
-            (now,),
+            (now, now),
         )
         blocked: set[str] = set()
         sent = 0
         for e in pending:
+            if self.stop_flag.is_set():
+                break
             if e["stream"] in blocked:
                 continue
             if self.deliver(e):
@@ -229,4 +244,6 @@ class Dispatcher(threading.Thread):
 
     def stop(self) -> None:
         self.stop_flag.set()
+        if self.is_alive():
+            self.join()
         self.client.close()

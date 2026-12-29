@@ -3,6 +3,7 @@
 // orgAnalysisQueries; performance in orgPerformance; cross-entity views in
 // orgInsights. Everything is re-exported here so existing importers and the
 // orgData barrel keep one stable surface.
+import type { SQL } from 'bun'
 import { withHistoryStoreOrThrow } from './historyStore'
 import { REPORT_TYPES } from './orgEnums'
 import type { ReportType } from './orgEnums'
@@ -90,8 +91,9 @@ export const getReport = async (
 export const createReportRecord = async (
   auth0Id: string,
   input: ReportInput,
+  tx?: SQL,
 ): Promise<ReportRecord | null> => {
-  return withHistoryStoreOrThrow(async (db) => {
+  const write = async (db: SQL) => {
     const rows = await db<ReportRecord[]>`
       insert into coach_reports (
         auth0_id, student_id, report_type, title, period_start, period_end, content_json
@@ -107,7 +109,8 @@ export const createReportRecord = async (
       returning *;
     `
     return rows?.[0] ?? null
-  })
+  }
+  return tx ? write(tx) : withHistoryStoreOrThrow(write)
 }
 
 export const deleteReport = async (auth0Id: string, id: string): Promise<boolean> => {

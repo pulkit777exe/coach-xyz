@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 
-import { __setLimitBackendForTests, checkLimit } from '../src/lib/ratelimit'
+import {
+  __setLimitBackendForTests,
+  checkAnonymousScanCapacity,
+  checkLimit,
+} from '../src/lib/ratelimit'
 
 afterEach(() => {
   __setLimitBackendForTests(null)
@@ -46,4 +50,28 @@ describe('checkScanProgressLimit', () => {
       __setLimitBackendForTests(null)
     }
   })
+})
+
+test('a shared counter outage denies requests and global anonymous capacity uses shared keys', async () => {
+  const previous = process.env.RATE_LIMIT_BACKEND
+  process.env.RATE_LIMIT_BACKEND = 'postgres'
+  const keys: string[] = []
+  __setLimitBackendForTests({
+    async rateLimitIncrement(key) {
+      keys.push(key)
+      throw new Error('database unavailable')
+    },
+  })
+  try {
+    expect(await checkLimit({ key: 'per-ip', limit: 2, windowSec: 60 })).toMatchObject({
+      allowed: false,
+      remaining: 0,
+    })
+    expect((await checkAnonymousScanCapacity('scan')).allowed).toBe(false)
+    expect((await checkAnonymousScanCapacity('intent')).allowed).toBe(false)
+    expect(keys).toEqual(['per-ip', 'rl:anonymous-global:scan', 'rl:anonymous-global:intent'])
+  } finally {
+    if (previous === undefined) delete process.env.RATE_LIMIT_BACKEND
+    else process.env.RATE_LIMIT_BACKEND = previous
+  }
 })

@@ -66,7 +66,7 @@ async def scan(
         if size == 0:
             raise invalid("Missing video upload")
         store = storage.backend()
-        store.put(key, tmp)
+        await asyncio.to_thread(store.put, key, tmp)
         with store.local_copy(key) as path:
             return await _scan(key, path, token, label, digest.hexdigest())
     finally:
@@ -87,7 +87,8 @@ def upload_limit(value: object) -> int:
 async def upload_intent(request: Request):
     body = await request.json()
     limit = upload_limit(body.get("max_upload_bytes"))
-    return build_upload_intent(
+    return await asyncio.to_thread(
+        build_upload_intent,
         mime_type=body.get("mime_type"),
         filename=body.get("filename"),
         size_bytes=body.get("size_bytes"),
@@ -109,8 +110,8 @@ async def scan_from_key(request: Request):
     )
 
     store = storage.backend()
-    intent = db.one(
-        "SELECT max_bytes, expires_at FROM upload_intents WHERE key=?", (key,)
+    intent = await asyncio.to_thread(
+        db.one, "SELECT max_bytes, expires_at FROM upload_intents WHERE key=?", (key,)
     )
     if not intent or intent["expires_at"] <= time.time():
         raise EngineError(

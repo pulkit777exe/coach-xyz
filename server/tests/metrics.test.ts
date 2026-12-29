@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { Elysia } from 'elysia'
 
 import { metricsPlugin } from '../src/lib/httpMetrics'
+import { globalErrorHandler } from '../src/lib/httpErrors'
+import { requestIdFrom } from '../src/lib/requestMeta'
 import {
   incCounter,
   observeHistogram,
@@ -93,6 +95,29 @@ describe('metrics HTTP instrumentation', () => {
     expect(output).toContain('coachxyz_http_request_duration_seconds_count')
   })
 
+  test('records native response, named status and early-denial status codes', async () => {
+    const app = new Elysia()
+      .use(metricsPlugin)
+      .get('/partial', () => new Response('fixture', { status: 206 }))
+      .get('/named', ({ set }) => {
+        set.status = 'Forbidden'
+        return {}
+      })
+      .get('/early', () => 'not reached', { beforeHandle: ({ status }) => status(429, 'denied') })
+    for (const path of ['partial', 'named', 'early'])
+      await app.handle(new Request(`http://localhost/${path}`))
+    const output = renderMetrics()
+    expect(output).toContain(
+      'coachxyz_http_requests_total{method="GET",route="/partial",status="206"} 1',
+    )
+    expect(output).toContain(
+      'coachxyz_http_requests_total{method="GET",route="/named",status="403"} 1',
+    )
+    expect(output).toContain(
+      'coachxyz_http_requests_total{method="GET",route="/early",status="429"} 1',
+    )
+  })
+
   test('recordHttpRequest handles numeric status and method casing', () => {
     recordHttpRequest('post', '/api/org/:auth0Id/students', 201, 25)
     expect(renderMetrics()).toContain(
@@ -114,4 +139,32 @@ describe('metrics HTTP instrumentation', () => {
     expect(allowed.headers.get('content-type')).toContain('text/plain')
     expect(await allowed.text()).toContain('coachxyz_process_uptime_seconds')
   })
+})
+
+test('request correlation is stable, bounded and excluded raw paths from error logs', async () => {
+  const noId = new Request('http://localhost/')
+  expect(requestIdFrom(noId)).toBe(requestIdFrom(noId))
+  const invalidId = new Request('http://localhost/', {
+    headers: { 'x-request-id': 'invalid value' },
+  })
+  expect(requestIdFrom(invalidId)).not.toBe('invalid value')
+  const logger = spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const app = new Elysia().use(globalErrorHandler).get('/private/:token', () => {
+      throw new Error('private payload value')
+    })
+    const response = await app.handle(
+      new Request('http://localhost/private/capability-secret', {
+        headers: { 'x-request-id': 'trace-fixture' },
+      }),
+    )
+    expect(response.status).toBe(500)
+    const log = logger.mock.calls.flat().join(' ')
+    expect(log).toContain('/private/:token')
+    expect(log).toContain('trace-fixture')
+    expect(log).not.toContain('capability-secret')
+    expect(log).not.toContain('private payload value')
+  } finally {
+    logger.mockRestore()
+  }
 })

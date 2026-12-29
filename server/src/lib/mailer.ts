@@ -3,7 +3,7 @@
 // gracefully: if RESEND_API_KEY is missing, the caller gets a 501-style error
 // and no external request is made.
 
-import { envInt } from './env'
+import { envInt, envString } from './env'
 
 const RESEND_API_URL = 'https://api.resend.com/emails'
 const DEFAULT_FROM_ADDRESS = 'onboarding@resend.dev'
@@ -26,7 +26,7 @@ export const resolveFromAddress = (env: NodeJS.ProcessEnv = process.env): string
 export const resolveFromName = (env: NodeJS.ProcessEnv = process.env): string =>
   (env.RESEND_FROM_NAME ?? '').trim() || DEFAULT_FROM_NAME
 
-export const emailConfigured = (): boolean => !!process.env.RESEND_API_KEY
+export const emailConfigured = (): boolean => !!envString('RESEND_API_KEY')
 
 type SendEmailArgs = {
   to: string
@@ -42,7 +42,7 @@ export type MailResult = {
 }
 
 export async function sendEmail(args: SendEmailArgs): Promise<MailResult> {
-  const apiKey = process.env.RESEND_API_KEY
+  const apiKey = envString('RESEND_API_KEY')
   if (!apiKey) {
     throw Object.assign(new Error('Email sending is not configured (RESEND_API_KEY missing).'), {
       code: 'EMAIL_NOT_CONFIGURED',

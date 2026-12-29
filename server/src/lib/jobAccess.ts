@@ -4,6 +4,7 @@ import { buildError } from './errors'
 import { verifyAttributionToken } from './attribution'
 import { SERVICE_HEADERS, serviceGuardEnabled } from './serviceGuard'
 import type { ServerJob } from './jobs'
+import { envString } from './env'
 
 export type JobAccessCheck =
   | { ok: true; callerSub: string | null }
@@ -41,7 +42,7 @@ export function resolveJobCaller(request: Request, opts?: CallerOpts): string | 
   if (!serviceGuardEnabled()) return null
   const token = request.headers.get(SERVICE_HEADERS.token)
   const verified = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
-  const expected = process.env.SERVICE_TOKEN
+  const expected = envString('SERVICE_TOKEN')
   if (token && expected && verified) {
     try {
       if (timingSafeEqual(Buffer.from(token), Buffer.from(expected))) return verified

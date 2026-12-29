@@ -1,6 +1,7 @@
 import json
 import shutil
 import subprocess
+import threading
 
 import pytest
 
@@ -249,8 +250,33 @@ def test_outputs_are_published_as_artifacts_and_the_video_plays(video, wait, tmp
         storage.backend().path(storage.result_key("j2", "manifest.json")).read_text()
     )
     assert manifest["sport_pack"]["sha256"] and manifest["prompt"]["hash"]
-    assert manifest["stages"]["track"] == "1"
+    assert manifest["stages"]["track"] == "2"
     assert len(manifest["pipeline_contract"]) == 64
+    assert manifest["checkpoints"] == {
+        "track": "miss",
+        "judge": "miss",
+        "matchup": "miss",
+    }
+
+
+def test_second_run_hits_stage_checkpoints(video, wait):
+    p = params(video)
+    jobs.create("j-cache-1", p)
+    assert wait("j-cache-1")["state"] == "completed"
+    jobs.create("j-cache-2", p)
+    assert wait("j-cache-2")["state"] == "completed"
+    manifest = json.loads(
+        storage.backend()
+        .path(storage.result_key("j-cache-2", "manifest.json"))
+        .read_text()
+    )
+    # The second run reuses track, judge and matchup intermediates keyed by
+    # content + stage version.
+    assert manifest["checkpoints"] == {
+        "track": "hit",
+        "judge": "hit",
+        "matchup": "hit",
+    }
 
 
 def test_research_mode_is_fail_closed_and_stamped_on_the_manifest(video, wait):
@@ -407,12 +433,18 @@ def test_unreadable_video_fails_with_a_retryable_flag(tmp_path, wait):
     assert types("j5")[-1] == "job.failed"
 
 
-def test_cancel_a_queued_job_and_retry_it(video, wait, monkeypatch):
-    jobs.pool().submit(lambda: __import__("time").sleep(1.0))  # occupy the only worker
-    jobs.create("j6", params(video, render=False))
-    assert jobs.cancel("j6")["state"] == "cancelled"
-    assert types("j6")[-1] == "job.cancelled"
-    jobs.retry("j6")
+def test_cancel_a_queued_job_and_retry_it(video, wait):
+    # Hold the only worker until cancellation and retry have been recorded.
+    # A fixed sleep races video scanning on slower or busy test machines.
+    release = threading.Event()
+    jobs.pool().submit(release.wait)
+    try:
+        jobs.create("j6", params(video, render=False))
+        assert jobs.cancel("j6")["state"] == "cancelled"
+        assert types("j6")[-1] == "job.cancelled"
+        jobs.retry("j6")
+    finally:
+        release.set()
     assert wait("j6")["state"] == "completed"
 
 

@@ -117,7 +117,10 @@ export function useScanFlow({
         const result = await scanVideoWithProgress(
           file,
           (progress) => {
-            if (mountedRef.current && !scanCancelledRef.current) setUploadProgress(progress)
+            if (mountedRef.current && !scanCancelledRef.current && myGen === scanGenRef.current) {
+              setUploadProgress(progress)
+              if (progress.phase === 'scanning') setPhase('scanning')
+            }
           },
           auth0Id,
           append
@@ -188,7 +191,11 @@ export function useScanFlow({
           throw err
         }
 
+        if (myGen !== scanGenRef.current) throw new Error('__STALE_SCAN__')
         return result
+      } catch (err) {
+        if (myGen !== scanGenRef.current) throw new Error('__STALE_SCAN__')
+        throw err
       } finally {
         clearTimeout(scanTimeout)
         if (activeScanRef.current === scanAbort) {
@@ -203,6 +210,7 @@ export function useScanFlow({
   /** Enter the analyzing phase and delegate kickoff to the caller. */
   const beginAnalyze = useCallback(
     async (scan: ScanResult, playerIndex: number) => {
+      const generation = scanGenRef.current
       if (mountedRef.current) {
         setSelectedPlayerIndex(playerIndex)
         setPhase('analyzing')
@@ -211,6 +219,7 @@ export function useScanFlow({
       try {
         await onAnalyze(scan, playerIndex)
       } catch (e: unknown) {
+        if (generation !== scanGenRef.current) return
         if (mountedRef.current) {
           setErrorStatus(toCoachAIError(e))
           setPhase('error')
@@ -323,6 +332,7 @@ export function useScanFlow({
 
   const reset = useCallback(() => {
     scanCancelledRef.current = true
+    scanGenRef.current += 1
     activeScanRef.current?.abort()
     activeScanRef.current = null
     setPhase('idle')

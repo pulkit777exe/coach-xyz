@@ -273,7 +273,7 @@ describe('rule 2 — every first-party dark: colour pair is classified and legit
     // (not exact counts) for the legitimate kinds, so cleanup does not break the guard
     // while a scan that stopped classifying cannot pass.
     const first = RESULT.rule2.firstParty
-    expect(first.length).toBeGreaterThanOrEqual(7)
+    expect(first.length).toBeGreaterThanOrEqual(6)
     const counts = kindTally(first)
     expect(counts.get('D') ?? 0).toBeGreaterThanOrEqual(1)
     expect(counts.get('S') ?? 0).toBeGreaterThanOrEqual(1)

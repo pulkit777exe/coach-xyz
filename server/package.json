@@ -9,7 +9,9 @@
     "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
     "test": "bun test",
     "lint": "eslint .",
-    "smoke": "bun scripts/smokeOrgHttp.ts"
+    "smoke": "bun scripts/smokeOrgHttp.ts",
+    "load-smoke": "bun scripts/loadSmoke.ts",
+    "migrate": "bun scripts/migrate.ts"
   },
   "dependencies": {
     "@elysiajs/cors": "^1.4.2",

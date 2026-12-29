@@ -2,7 +2,7 @@
 
 Every published result file is recorded with its storage key, size and SHA-256
 so operators can detect missing or corrupt media after restarts, retention
-sweeps or storage incidents. The registry lives in the engine's SQLite state
+sweeps or storage incidents. The registry lives in the engine's state database
 next to jobs/events; the bytes stay in the configured object storage.
 """
 
@@ -12,7 +12,7 @@ import logging
 import time
 from pathlib import Path
 
-from . import db, events, provenance, storage
+from . import db, events, postgres_state, provenance, storage
 
 log = logging.getLogger("engine.artifacts")
 TERMINAL_STATES = ("completed", "failed", "cancelled")
@@ -23,7 +23,9 @@ def publish(job_id: str, store, name: str, path: str, kind: str) -> dict:
     local = Path(path)
     size = local.stat().st_size
     digest = provenance.sha256_file(local)
-    key = storage.result_key(job_id, name)
+    claim = postgres_state.current_claim()
+    key = f"engine-attempts/{claim[1]}/{name}" if claim else storage.result_key(job_id, name)
+    postgres_state.check_claim()
     store.put(key, path)
     now = time.time()
     db.run(
@@ -49,6 +51,52 @@ def publish(job_id: str, store, name: str, path: str, kind: str) -> dict:
         {"name": name, "kind": kind, "key": key, "size_bytes": size, "sha256": digest},
     )
     return record
+
+
+def resolve_key(job_id: str, name: str) -> str:
+    if postgres_state.enabled():
+        row = db.one("SELECT storage_key FROM job_artifacts WHERE job_id=? AND name=?", (job_id, name))
+        if row:
+            return row["storage_key"]
+        job = db.one("SELECT attempt_token FROM jobs WHERE id=?", (job_id,))
+        if job and job["attempt_token"]:
+            raise FileNotFoundError(name)
+    return storage.result_key(job_id, name)
+
+
+def exists(job_id: str, name: str) -> bool:
+    try:
+        return storage.backend().exists(resolve_key(job_id, name))
+    except FileNotFoundError:
+        return False
+
+
+def delete_bytes(job_id: str) -> None:
+    store = storage.backend()
+    if postgres_state.enabled():
+        # Include superseded attempts and imported legacy bytes. Keep the attempt
+        # records for the retention sweep in case a stale upload finishes late.
+        attempts = db.rows("SELECT token FROM execution_attempts WHERE job_id=?", (job_id,))
+        for attempt in attempts:
+            store.delete_prefix(f"engine-attempts/{attempt['token']}/")
+    store.delete_prefix(f"results/{job_id}/")
+
+
+def purge_attempts(*, preview=False) -> int:
+    if not postgres_state.enabled():
+        return 0
+    from . import config
+
+    cutoff = time.time() - config.settings.result_ttl_s
+    rows = db.rows("SELECT a.token FROM execution_attempts a LEFT JOIN jobs j ON j.attempt_token=a.token WHERE a.finished_at < ? AND (j.id IS NULL OR j.state='cancelled') ORDER BY a.finished_at LIMIT 100", (cutoff,))
+    if preview:
+        return len(rows)
+    removed = 0
+    for row in rows:
+        storage.backend().delete_prefix(f"engine-attempts/{row['token']}/")
+        db.run("DELETE FROM execution_attempts WHERE token=?", (row["token"],))
+        removed += 1
+    return removed
 
 
 def list_for_job(job_id: str) -> list[dict]:

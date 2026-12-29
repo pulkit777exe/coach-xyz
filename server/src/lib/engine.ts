@@ -1,6 +1,7 @@
 import type { CoachAIError, JobStatus, ScanResult } from '../types'
+import { envString } from './env'
 
-const engineAddress = process.env.ENGINE_URL?.trim() || 'http://localhost:8001'
+const engineAddress = envString('ENGINE_URL', 'http://localhost:8001')
 export const ENGINE_URL = (
   /^https?:\/\//i.test(engineAddress) ? engineAddress : `http://${engineAddress}`
 ).replace(/\/+$/, '')
@@ -13,14 +14,13 @@ export type EngineJobStatus = JobStatus & { created_at: string | null }
 
 /** Shared-secret header the engine enforces when SERVICE_TOKEN is set. */
 export const engineServiceHeaders = (requestId?: string | null): Record<string, string> => ({
-  ...(process.env.SERVICE_TOKEN ? { 'x-service-token': process.env.SERVICE_TOKEN } : {}),
+  ...(envString('SERVICE_TOKEN') ? { 'x-service-token': envString('SERVICE_TOKEN') } : {}),
   ...(requestId ? { 'x-request-id': requestId } : {}),
 })
 
 /** Correlation id for one client request: forwarded when the web sent one,
  * generated otherwise so every engine call is traceable end to end. */
-export const requestIdFrom = (request: Request): string =>
-  request.headers.get('x-request-id')?.trim() || crypto.randomUUID()
+export { requestIdFrom } from './requestMeta'
 
 function engineError(code: string, message: string, retryable = true): CoachAIError {
   return { code, message, layer: 'engine', retryable }

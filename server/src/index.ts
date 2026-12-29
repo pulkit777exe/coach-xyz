@@ -23,14 +23,20 @@ import aiReportsRoute from './routes/aiReports'
 import shareRoute from './routes/share'
 import { healthRoute, metricsRoute } from './routes/health'
 import { sportPositionsRoute } from './routes/sports'
-import { historyStoreEnabled, initializeHistoryStore, SchemaTooNewError } from './lib/historyStore'
+import {
+  historyStoreEnabled,
+  initializeHistoryStore,
+  schemaVerifyOnly,
+  SchemaTooNewError,
+} from './lib/historyStore'
+import { MigrationChecksumMismatchError, MigrationLedgerError } from './lib/migrations'
 import { globalErrorHandler } from './lib/httpErrors'
 import { buildError } from './lib/errors'
 import { assertServiceGuardConfigured, orgRoleGuard } from './lib/serviceGuard'
 import { ORG_MEMBER_ROLES } from './lib/orgMembers'
 import { checkDeclaredBody } from './lib/bodyLimits'
 import { maxNonUploadBodyBytes, maxRequestBodyBytes } from './lib/limits'
-import { envInt } from './lib/env'
+import { envInt, envString, validateEnv } from './lib/env'
 import { metricsPlugin } from './lib/httpMetrics'
 
 // Refuse to boot a production-configured instance without the identity
@@ -57,10 +63,9 @@ process.on('uncaughtException', (error) => {
 })
 
 // ── Validate Required Environment Variables ────────────────────────────────
-const requiredEnvVars = ['ENGINE_URL']
-const missingEnvVars = requiredEnvVars.filter((k) => !process.env[k])
-if (missingEnvVars.length > 0) {
-  logEvent('error', 'missing_required_env', { missing: missingEnvVars })
+const envIssues = validateEnv()
+if (envIssues.length > 0) {
+  logEvent('error', 'invalid_environment', { issues: envIssues })
   process.exit(1)
 }
 
@@ -79,7 +84,13 @@ try {
   })
   // A newer database means this build is older than the schema (a rollback).
   // Running would corrupt data, so fail the deploy instead of serving errors.
-  if (err instanceof SchemaTooNewError) process.exit(1)
+  if (
+    schemaVerifyOnly() ||
+    err instanceof SchemaTooNewError ||
+    err instanceof MigrationChecksumMismatchError ||
+    err instanceof MigrationLedgerError
+  )
+    process.exit(1)
   // Continue — history is non-critical
 }
 
@@ -88,18 +99,18 @@ try {
 await bootWorkers()
 
 // API docs are dev-only — don't expose the route surface in production.
-const swaggerPlugin =
-  process.env.NODE_ENV === 'production'
-    ? new Elysia({ name: 'swagger-disabled' })
-    : openapi({
-        path: '/swagger',
-        documentation: {
-          info: {
-            title: 'CoachAI Middleware API',
-            version: '2.0.0',
-          },
+const isProduction = envString('NODE_ENV') === 'production'
+const swaggerPlugin = isProduction
+  ? new Elysia({ name: 'swagger-disabled' })
+  : openapi({
+      path: '/swagger',
+      documentation: {
+        info: {
+          title: 'CoachAI Middleware API',
+          version: '2.0.0',
         },
-      })
+      },
+    })
 
 const app = new Elysia({
   serve: {
@@ -109,7 +120,7 @@ const app = new Elysia({
 })
   .use(
     cors({
-      origin: process.env.FRONTEND_URL ?? 'http://localhost:3000',
+      origin: envString('FRONTEND_URL', 'http://localhost:3000'),
       credentials: true,
     }),
   )
@@ -150,7 +161,7 @@ const app = new Elysia({
 
     // This process serves JSON and video bytes, not HTML. Production gets a
     // deny-everything policy; the dev docs UI needs the looser one.
-    const isDev = process.env.NODE_ENV !== 'production'
+    const isDev = !isProduction
     set.headers['Content-Security-Policy'] = isDev
       ? [
           "default-src 'self'",

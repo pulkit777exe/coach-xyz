@@ -121,8 +121,15 @@ async def report(request: Request):
     context, kind = body.get("report_context"), (body.get("report_type") or "").strip()
     if not isinstance(context, dict) or not context or not kind:
         raise invalid("report_context (object) and report_type required")
+    prompt_version = body.get("prompt_version") or "v1"
+    if prompt_version not in ("v1", "v2"):
+        raise invalid("prompt_version must be v1 or v2")
     prompt = prompts.report_prompt(
-        context, kind, body.get("sport"), body.get("student_name")
+        context,
+        kind,
+        body.get("sport"),
+        body.get("student_name"),
+        version=prompt_version,
     )
     try:
         model = pipeline.make_model()

@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from core import db, events, jobs, people, pipeline, storage
+from core import config, db, events, jobs, people, pipeline, storage
 
 
 def stage_up(video: Path, label: str = "primary") -> tuple[str, str]:
@@ -47,6 +47,9 @@ def main() -> int:
         print(f"not found: {args.video}", file=sys.stderr)
         return 1
 
+    if config.settings.state_database_url:
+        print("The local CLI requires SQLite execution state; use the HTTP service for distributed jobs.", file=sys.stderr)
+        return 1
     db.conn()
     detector = pipeline.make_detector()
     found = people.scan(str(args.video), detector)

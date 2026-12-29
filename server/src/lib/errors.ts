@@ -10,7 +10,7 @@ export type { CoachAIError }
 // Every error code used anywhere in the system has a user-friendly message here.
 // Engine errors pass through with their own messages; these are fallbacks.
 
-const FALLBACK_MESSAGES: Record<string, string> = {
+export const FALLBACK_MESSAGES: Record<string, string> = {
   // Engine errors (passed through, these are fallbacks)
   NO_PLAYERS_DETECTED: 'No players detected. Try better lighting or a less crowded frame.',
   VIDEO_DECODE_FAILED: 'Could not read this video. Try MP4 or MOV format.',

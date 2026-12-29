@@ -10,11 +10,11 @@ cached by content, so a retry, or the same clip analysed twice, skips straight
 past the expensive work.
 """
 
-import hashlib
 import json
 import logging
 import os
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -23,6 +23,7 @@ import numpy as np
 from . import (
     analysis_cache,
     artifacts,
+    checkpoints,
     config,
     events,
     exports,
@@ -36,6 +37,7 @@ from . import (
     motion,
     pose,
     provenance,
+    providers,
     render,
     result,
     sports,
@@ -51,8 +53,10 @@ from .track import Lock, Track, clean, identity_failures, track_athlete
 
 log = logging.getLogger("engine.pipeline")
 
-make_detector = pose.create
-make_model = llm.default
+# Provider factories are module-level seams: tests replace them with fakes and
+# future provider adapters can be selected without touching stage code.
+make_detector: Callable[[], providers.PoseDetector] = pose.create
+make_model: Callable[[], providers.LLMProvider] = llm.default
 
 
 class Reporter:
@@ -107,8 +111,7 @@ class Reporter:
         )
 
 
-def _digest(*parts) -> str:
-    return hashlib.sha1("|".join(str(p) for p in parts).encode()).hexdigest()[:20]
+_digest = checkpoints.digest
 
 
 def _publish(job_id: str, store, name: str, path: str, kind: str) -> None:
@@ -172,9 +175,12 @@ def _matchup_blocks(
     path: Path,
     progress,
     cancelled,
+    ckpt: checkpoints.Checkpoints | None = None,
 ) -> dict[int, dict]:
     cached = _read_matchups(path)
     if cached is not None:
+        if ckpt is not None:
+            ckpt.record("matchup", "hit")
         return cached
     try:
         with _detector() as detector:
@@ -192,6 +198,8 @@ def _matchup_blocks(
     except Exception:
         log.exception("matchup analysis failed")
         return {}
+    if ckpt is not None:
+        ckpt.record("matchup", "miss")
     if found:
 
         def _json_default(o):
@@ -212,8 +220,9 @@ def run(job_id: str, params: dict) -> dict:
     rep = Reporter(job_id)
     store = storage.backend()
     cache = s.data_dir / "cache"
-    work = s.data_dir / "work" / job_id
+    work = jobs.work_dir(job_id)
     cache.mkdir(parents=True, exist_ok=True)
+    ckpt = checkpoints.Checkpoints(cache)
     work.mkdir(parents=True, exist_ok=True)
     degraded: list[str] = []
     failure_list: list[dict] = []
@@ -238,14 +247,15 @@ def run(job_id: str, params: dict) -> dict:
         sport_known = bool(params.get("sport"))
         pack = sports.load_for_role(params.get("sport"), params.get("analysis_role"))
 
-        track_key = _digest(
+        track_key = ckpt.key(
+            "track",
             sha,
             json.dumps(params.get("player"), sort_keys=True),
             s.pose_model,
             s.analysis_fps,
             config.PIPELINE_VERSION,
         )
-        track_file = cache / f"{track_key}.npz"
+        track_file = ckpt.path("track", track_key, ".npz")
         with rep.stage("track") as tick:
             track = None
             if track_file.is_file():
@@ -256,7 +266,10 @@ def run(job_id: str, params: dict) -> dict:
                         "ignoring unreadable track cache: %s", track_file, exc_info=True
                     )
                     track = None
+            if track is not None:
+                ckpt.record("track", "hit")
             if track is None:
+                ckpt.record("track", "miss")
                 with _detector() as detector:
                     track = track_athlete(
                         src,
@@ -323,7 +336,8 @@ def run(job_id: str, params: dict) -> dict:
             judge_pack_checksums.extend(
                 sports.load(name).checksum for name in sports.KNOWN
             )
-        judge_key = _digest(
+        judge_key = ckpt.key(
+            "judge",
             track_key,
             params.get("sport"),
             pack.version,
@@ -336,11 +350,14 @@ def run(job_id: str, params: dict) -> dict:
             config.PROMPT_VERSION,
             provenance.prompts_source_hash(),
         )
-        judge_file = cache / f"{judge_key}.json"
+        judge_file = ckpt.path("judge", judge_key, ".json")
         pack_changed_after_judge = False
         with rep.stage("judge"):
             judgement = _load_judgement(judge_file)
+            if judgement is not None:
+                ckpt.record("judge", "hit")
             if judgement is None:
+                ckpt.record("judge", "miss")
                 judgement = judge.review(
                     track,
                     cands,
@@ -385,7 +402,8 @@ def run(job_id: str, params: dict) -> dict:
         with rep.stage("result") as tick:
             matchups: dict[int, dict] = {}
             if cands:
-                matchup_key = _digest(
+                matchup_key = ckpt.key(
+                    "matchup",
                     track_key,
                     pack.name,
                     pack.version,
@@ -397,9 +415,10 @@ def run(job_id: str, params: dict) -> dict:
                     track,
                     cands,
                     pack,
-                    cache / f"{matchup_key}.json",
+                    ckpt.path("matchup", matchup_key, ".json"),
                     tick,
                     rep.check,
+                    ckpt,
                 )
             out = result.build(
                 job_id,
@@ -419,6 +438,7 @@ def run(job_id: str, params: dict) -> dict:
                 research_mode=research_mode,
                 matchups=matchups,
                 measured=measured,
+                checkpoints=ckpt.snapshot(),
             )
             files = exports.write_all(out, str(work))
             overlay = work / "track.json"

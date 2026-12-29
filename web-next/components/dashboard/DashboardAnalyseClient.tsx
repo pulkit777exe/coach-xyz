@@ -4,9 +4,10 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { postJob } from '@/lib/data/client'
 import { orgUrl } from '@/lib/data/transport'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { usePipeline } from '@/lib/usePipeline'
 import AnalysisProgress from '@/components/AnalysisProgress'
+import UploadProgress from '@/components/UploadProgress'
 import PlayerSelector from '@/components/PlayerSelector'
 import ErrorScreen from '@/components/ErrorScreen'
 import ChatLayout from '@/components/ChatLayout'
@@ -23,63 +24,6 @@ const ResultsSummary = dynamic(() => import('@/components/ResultsSummary'), {
     </div>
   ),
 })
-
-/** Upload / scan progress panel shown while bytes move and the engine scans. */
-function UploadProgressView({
-  state,
-  percent,
-  onCancel,
-}: {
-  state: 'uploading' | 'scanning'
-  percent: number
-  onCancel?: () => void
-}) {
-  const messages =
-    state === 'uploading'
-      ? ['Uploading video…', 'Preparing upload…', 'Almost there…']
-      : [
-          'Finding players…',
-          'Detecting movement patterns…',
-          'Analyzing form…',
-          'Identifying key moments…',
-        ]
-
-  const [index, setIndex] = useState(0)
-  useEffect(() => {
-    const timer = setInterval(() => setIndex((i) => (i + 1) % messages.length), 2500)
-    return () => clearInterval(timer)
-  }, [messages.length])
-
-  return (
-    <div className="flex min-h-[560px] flex-col items-center justify-center bg-background">
-      <div className="max-w-[360px]">
-        <p className="text-lead font-semibold text-foreground text-center mb-1">
-          {state === 'uploading' ? 'Uploading your video' : 'Scanning for players'}
-        </p>
-        <p className="text-meta text-muted-foreground text-center mb-6">
-          {state === 'uploading'
-            ? 'Hang tight while the clip reaches the analysis pipeline.'
-            : 'MediaPipe is detecting athletes; Gemini will score the form next.'}
-        </p>
-        <div className="rounded-[6px] bg-muted px-4 py-3 text-center">
-          <span className="text-body font-medium text-foreground">
-            {percent > 0 ? percent : 0}%
-          </span>
-        </div>
-        <div className="mt-4 text-caption text-muted-foreground text-center leading-5">
-          {messages[index]}
-        </div>
-        {onCancel && (
-          <div className="mt-6 flex justify-center">
-            <Button variant="outline" size="sm" onClick={onCancel}>
-              Cancel
-            </Button>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
 
 /** Completed state: results summary with a path into the chat interface. */
 function AnalysisCompleteView({
@@ -137,6 +81,10 @@ export default function DashboardAnalyzeClient({
     handleAddAngle,
     handleAngleChange,
     handleRetry,
+    handleCancel,
+    handleRefreshStatus,
+    isCancelling,
+    cancelError,
     handleReset,
     handleStartChat,
     handleBackToResults,
@@ -218,7 +166,7 @@ export default function DashboardAnalyzeClient({
     case 'uploading':
     case 'scanning':
       return (
-        <UploadProgressView
+        <UploadProgress
           state={pipelineState}
           percent={uploadProgress?.percent ?? 0}
           onCancel={handleReset}
@@ -243,7 +191,15 @@ export default function DashboardAnalyzeClient({
 
     case 'analyzing':
     case 'rendering':
-      return <AnalysisProgress status={jobStatus} />
+      return (
+        <AnalysisProgress
+          status={jobStatus}
+          onCancel={jobId ? handleCancel : undefined}
+          onRefresh={jobId ? handleRefreshStatus : undefined}
+          isCancelling={isCancelling}
+          notice={cancelError}
+        />
+      )
 
     case 'completed':
       if (!jobStatus || !jobId) {

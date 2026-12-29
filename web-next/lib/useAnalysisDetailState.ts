@@ -38,10 +38,13 @@ export function useAnalysisDetailState(opts: {
   const [shareExpires, setShareExpires] = useState<string | null>(null)
   const shareLoadIdRef = useRef(0)
   const pollControllerRef = useRef<JobPollingController | null>(null)
+  const failedPollRef = useRef(false)
+  const [pollGeneration, setPollGeneration] = useState(0)
   const downloadUrl = useAuthorizedMediaUrl(jobId)
 
   useEffect(() => {
     let cancelled = false
+    failedPollRef.current = false
 
     const controller = startJobPolling({
       jobId,
@@ -60,6 +63,8 @@ export function useAnalysisDetailState(opts: {
         if (cancelled) return
         setStatus(s)
         setLoading(false)
+        setPollError(null)
+        setStuckWarning(false)
         if (s.error_code === 'JOB_NOT_FOUND' && !initialData) {
           setExpiredMessage(s.error ?? 'Analysis not found or expired.')
         }
@@ -74,12 +79,14 @@ export function useAnalysisDetailState(opts: {
       onError: (failure) => {
         if (cancelled) return
         setLoading(false)
-        if (!failure.hadSucceeded) {
-          if (!initialData) {
-            setExpiredMessage('Analysis not found or expired.')
-          }
+        failedPollRef.current = true
+        if (
+          !initialData &&
+          ['JOB_NOT_FOUND', 'NOT_FOUND', 'VIDEO_EXPIRED'].includes(failure.error?.code ?? '')
+        ) {
+          setExpiredMessage('Analysis not found or expired.')
         } else {
-          setPollError('Unable to update status. Please refresh the page.')
+          setPollError('Live status is unavailable. Your analysis may still be running.')
         }
       },
       onWarn: () => {
@@ -93,7 +100,7 @@ export function useAnalysisDetailState(opts: {
       cancelled = true
       controller.stop()
     }
-  }, [jobId, initialData])
+  }, [jobId, initialData, pollGeneration])
 
   const loadShare = useCallback(
     (loadId: number, serverJobId: string) => {
@@ -129,7 +136,13 @@ export function useAnalysisDetailState(opts: {
   }, [])
 
   const refreshStatus = useCallback(() => {
-    pollControllerRef.current?.refresh()
+    if (failedPollRef.current) {
+      failedPollRef.current = false
+      setExpiredMessage(null)
+      setPollGeneration((value) => value + 1)
+    } else {
+      pollControllerRef.current?.refresh()
+    }
   }, [])
 
   // Re-check as soon as the tab is visible / connectivity returns instead of

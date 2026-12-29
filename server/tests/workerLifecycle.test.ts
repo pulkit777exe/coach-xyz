@@ -166,7 +166,10 @@ describe('runAiReportProcessor retry mapping', () => {
           return null
         },
         generateAiReport: async () => ({ report: {}, raw: 'raw' }),
-        persistAiReportRecord: async () => ({ id: 'rep-1' }),
+        publishReport: async (id: string) => {
+          patches.push({ published: id })
+          return { id: 'rep-1' }
+        },
       },
     }
   }
@@ -193,11 +196,23 @@ describe('runAiReportProcessor retry mapping', () => {
     const { patches, deps } = baseDeps()
     const result = await runAiReportProcessor(reportData(), async () => 'active', deps)
     expect(result).toEqual({ ok: true })
-    expect(patches[patches.length - 1]).toEqual({
-      status: 'done',
-      progress: 100,
-      report_id: 'rep-1',
-    })
+    expect(patches[patches.length - 1]).toEqual({ published: reportData().report_job_id })
+  })
+
+  test('forwards prompt_version only when the flag-selected payload carries it', async () => {
+    const seen: unknown[] = []
+    const deps = {
+      updateAiReportJob: async () => null,
+      generateAiReport: async (payload: unknown) => {
+        seen.push(payload)
+        return { report: {}, raw: 'raw' }
+      },
+      publishReport: async () => ({ id: 'rep-1' }),
+    }
+    await runAiReportProcessor(reportData(), async () => 'active', deps)
+    await runAiReportProcessor(reportData({ prompt_version: 'v2' }), async () => 'active', deps)
+    expect(seen[0]).not.toHaveProperty('prompt_version')
+    expect((seen[1] as { prompt_version?: string }).prompt_version).toBe('v2')
   })
 })
 
@@ -240,7 +255,7 @@ describe('processor idempotency', () => {
         calls++
         return { report: {}, raw: 'raw' }
       },
-      persistAiReportRecord: async () => ({ id: 'rep-1' }),
+      publishReport: async () => ({ id: 'rep-1' }),
     }
     const result = await runAiReportProcessor(reportData(), async () => 'completed', deps)
     expect(result).toEqual({ ok: true, skipped: 'already_terminal' })

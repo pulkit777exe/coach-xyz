@@ -31,3 +31,19 @@ export const readRequestMeta = (request: Request): RequestMeta => {
     userAgent: normalize(request.headers.get('user-agent')),
   }
 }
+
+const requestIds = new WeakMap<Request, string>()
+
+export const validCorrelationId = (value: string | null | undefined): string | null => {
+  const trimmed = value?.trim()
+  return trimmed && /^[A-Za-z0-9_.:-]{1,128}$/.test(trimmed) ? trimmed : null
+}
+
+/** One stable, bounded identifier per request across audit, logging and engine calls. */
+export const requestIdFrom = (request: Request): string => {
+  const existing = requestIds.get(request)
+  if (existing) return existing
+  const id = validCorrelationId(request.headers.get('x-request-id')) ?? crypto.randomUUID()
+  requestIds.set(request, id)
+  return id
+}

@@ -3,9 +3,11 @@
 // call from the analysis worker (no queue hooks, no Redis). Persistence
 // lives in ./notificationsStore.
 
+import { evaluateFeatureFlags } from './featureFlags'
 import {
   createNotificationRow,
   getAnalysisOwnerRow,
+  type AnalysisOwner,
   type CreateNotificationInput,
   type NotificationRow,
 } from './notificationsStore'
@@ -53,6 +55,45 @@ export type AnalysisOutcome = 'completed' | 'failed'
 
 export const ANALYSIS_OUTCOME_EVENT = 'analysis.outcome'
 
+/**
+ * Build the persisted notification input for an analysis outcome. Legacy
+ * payloads remain byte-identical. With `notifications.outbox_v2` enabled the
+ * row also carries an explicit recipient-correct deep link and the terminal
+ * outcome so new clients do not have to reconstruct routing.
+ */
+export function buildAnalysisOutcomeNotification(
+  analysis: AnalysisOwner,
+  serverJobId: string,
+  engineJobId: string,
+  outcome: AnalysisOutcome,
+  opts: {
+    env?: Record<string, string | undefined>
+    outboxV2?: boolean
+  } = {},
+): CreateNotificationInput {
+  const outboxV2 =
+    opts.outboxV2 ??
+    (opts.env
+      ? evaluateFeatureFlags(analysis.auth0Id, opts.env)['notifications.outbox_v2']
+      : evaluateFeatureFlags(analysis.auth0Id)['notifications.outbox_v2'])
+  const data: Record<string, unknown> = {
+    server_job_id: serverJobId,
+    engine_job_id: engineJobId,
+  }
+  if (outboxV2) {
+    data.href = `/dashboard/analysis/${encodeURIComponent(serverJobId)}`
+    data.outcome = outcome
+    data.notification_version = 2
+  }
+  return {
+    auth0Id: analysis.auth0Id,
+    type: outcome === 'completed' ? 'analysis_complete' : 'analysis_failed',
+    title: outcome === 'completed' ? 'Analysis complete' : 'Analysis failed',
+    body: analysis.displayName || engineJobId,
+    data,
+  }
+}
+
 /** Build the transactional outbox payload for an analysis outcome. */
 export function analysisOutcomeOutbox(
   serverJobId: string,
@@ -79,16 +120,7 @@ async function deliverAnalysisOutcome(
   if (!analysis) return
 
   const created = await createNotification(
-    {
-      auth0Id: analysis.auth0Id,
-      type: outcome === 'completed' ? 'analysis_complete' : 'analysis_failed',
-      title: outcome === 'completed' ? 'Analysis complete' : 'Analysis failed',
-      body: analysis.displayName || engineJobId,
-      data: {
-        server_job_id: serverJobId,
-        engine_job_id: engineJobId,
-      },
-    },
+    buildAnalysisOutcomeNotification(analysis, serverJobId, engineJobId, outcome),
     eventId,
   )
   // Outbox deliveries use the event UUID as the notification ID. A duplicate

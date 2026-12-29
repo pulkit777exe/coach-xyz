@@ -92,6 +92,7 @@ async function load() {
     getMySchedule: vi.fn(async () => ({ events: [], linked: true })),
     getMyPerformance: vi.fn(async () => ({ points: [], linked: true })),
     getMyAnalyses,
+    cancelMyAnalysis: vi.fn(async () => ({ cancelled: true })),
     getMyReports: vi.fn(async () => ({ reports: [], linked: true })),
     getMyObjectives: vi.fn(async () => ({ objectives: [] })),
   }))
@@ -173,6 +174,13 @@ describe('PlayerHub AnalyzeVideoCard wiring', () => {
 
     const input = container.querySelector('input[type="file"]') as HTMLInputElement | null
     expect(input).toBeTruthy()
+    const choose = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Choose a video'),
+    )
+    expect(choose).toBeTruthy()
+    const open = vi.spyOn(input!, 'click')
+    await act(async () => choose!.click())
+    expect(open).toHaveBeenCalledOnce()
     const file = new File(['video'], 'clip.mp4', { type: 'video/mp4' })
 
     await act(async () => {

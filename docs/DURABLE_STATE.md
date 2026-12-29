@@ -10,10 +10,12 @@ concern now lives in Postgres or in bounded in-memory state.
 | Analysis + AI report worker | BullMQ queues | `server_jobs` table, claimed with `FOR UPDATE SKIP LOCKED` by a bounded drain loop in `bootWorkers()` |
 | Share tokens | Redis, 72 h TTL | Postgres `share_tokens` (pruned on write; filtered on read) |
 | AI report job records | Redis, 2 h TTL | Postgres `ai_report_jobs` |
-| Rate limiting | Redis `INCR` + in-memory fallback | Bounded in-memory limiter (per instance, 10k entries with eviction); multi-instance deployments should raise `*_RATE_LIMIT` or reintroduce a shared store behind the `RateLimitBackend` seam |
+| Rate limiting | Redis `INCR` + in-memory fallback | Bounded in-memory limiter (per instance, 10k entries with eviction); multi-instance deployments can use `RATE_LIMIT_BACKEND=postgres` for shared counters |
 | Notifications fan-out | BullMQ QueueEvents → SSE | Direct `notifyAnalysisOutcome()` call from the worker + in-process EventEmitter for SSE |
 | Stuck/crashed jobs | BullMQ stuck sweep | `reclaimStuckJobs` (requeue with attempts left) + `failStuckJobs` (mark exhausted jobs failed, engine + persist + notify) |
 | Ephemeral queue stats | BullMQ counts | `queueCounts()` SQL over `server_jobs` |
+
+The engine has an independent execution database. SQLite is the default; the opt-in PostgreSQL/S3 runtime supports fenced cross-replica execution. See [shared engine execution](runbooks/engine-shared-state.md) for provisioning, qualification and cutover.
 
 ## Notes for operators
 

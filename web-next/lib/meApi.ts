@@ -87,6 +87,9 @@ export const submitPrivacyRequest = async (kind: PrivacyRequestKind) =>
   mutateJson<{ request: PrivacyRequest }>(meUrl('/privacy/requests'), 'POST', { kind })
 export const getPersonalExport = () => queryJson<Record<string, unknown>>(meUrl('/privacy/export'))
 
+export type MyFeatures = { flags: Record<string, boolean> }
+export const getMyFeatures = () => queryJson<MyFeatures>(meUrl('/features'))
+
 const me = (path: string) => meUrl(path)
 
 export async function getMyOrgs(): Promise<MyOrgs> {
@@ -215,4 +218,11 @@ export async function startMyAnalysis(params: MeAnalyzeInput): Promise<{ job_id:
 
 export async function getNotificationPrefs(): Promise<{ inApp: boolean }> {
   return { inApp: true }
+}
+
+export function cancelMyAnalysis(jobId: string): Promise<{ cancelled: boolean }> {
+  return mutateJson<{ cancelled: boolean }>(
+    meUrl(`/analyses/${encodeURIComponent(jobId)}/cancel`),
+    'POST',
+  )
 }

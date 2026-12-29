@@ -4,127 +4,24 @@ import { badRequest, buildError } from '../lib/errors'
 import { SESSION_TOKEN_RE } from '../types'
 import { getUserByAuth0Id, updateUserProfile, resolveAuth0Id } from '../lib/users'
 import { admitAnalysis } from '../lib/admission'
-import {
-  decidePlayerAnalysis,
-  playerScheduleScope,
-  resolvePlayerScope,
-  withPlayerScope,
-  withVerified,
-} from '../lib/playerScope'
+import { decidePlayerAnalysis, resolvePlayerScope, withVerified } from '../lib/playerScope'
 import { readJsonBody } from '../lib/capability'
-import { attendanceSummary, listAttendance, listSchedule } from '../lib/orgAttendance'
-import {
-  getReport,
-  getStudentAnalyses,
-  getStudentPerformanceSeries,
-  listReports,
-} from '../lib/orgReports'
-import { applyCoachFindingReviews } from '../lib/coachFindingReviews'
-import { getUserAnalysisById } from '../lib/analyses'
-import { listObjectives, submitObjectiveFollowup } from '../lib/orgObjectives'
 import { serviceGuard } from '../lib/serviceGuard'
-import { redactWellness } from '../lib/permissions'
 import { listMembershipsForUser } from '../lib/orgMembers'
 import { mintAttributionToken } from '../lib/attribution'
 import { checkLimit } from '../lib/ratelimit'
 import { acceptInvite } from '../lib/invites'
 import { auditRoute } from '../lib/audit'
+import { mePrivacyRoute } from './me/privacy'
+import { mePlayerRoute } from './me/player'
 import { logEvent } from '../lib/log'
-import {
-  exportPersonalData,
-  listPrivacyRequests,
-  submitPrivacyRequest,
-  PRIVACY_REQUEST_KINDS,
-  type PrivacyRequestKind,
-} from '../lib/privacy'
-import { boundedInt, envInt } from '../lib/env'
+import { envInt } from '../lib/env'
+import { evaluateFeatureFlags } from '../lib/featureFlags'
 
 export default new Elysia()
   .use(serviceGuard)
-
-  .get('/api/me/privacy/requests', async ({ request, set }) =>
-    withVerified(request, set, async (verified) => {
-      const account = await getUserByAuth0Id(verified)
-      if (!account) {
-        set.status = 404
-        return buildError('NOT_FOUND', 'Account unavailable', false)
-      }
-      return { requests: await listPrivacyRequests(account.auth0_id) }
-    }),
-  )
-  .post('/api/me/privacy/requests', async ({ request, body, set }) =>
-    withVerified(request, set, async (verified) => {
-      const account = await getUserByAuth0Id(verified)
-      if (!account) {
-        set.status = 404
-        return buildError('NOT_FOUND', 'Account unavailable', false)
-      }
-      const kind = (body as { kind?: unknown } | null)?.kind
-      if (!PRIVACY_REQUEST_KINDS.includes(kind as PrivacyRequestKind))
-        return badRequest(set, 'Unknown privacy request type')
-      const limit = await checkLimit({
-        key: `rl:privacy-request:${account.auth0_id}`,
-        limit: 10,
-        windowSec: 3600,
-      })
-      if (!limit.allowed) {
-        set.status = 429
-        return buildError('RATE_LIMITED', 'Too many privacy requests. Try again later.', true)
-      }
-      const result = await submitPrivacyRequest(account.auth0_id, kind as PrivacyRequestKind)
-      if (!result) {
-        set.status = 409
-        return buildError(
-          'REQUEST_FAILED',
-          'Request could not be recorded. Please try again.',
-          true,
-        )
-      }
-      if (result.created) {
-        auditRoute(
-          request,
-          account.auth0_id,
-          'settings.changed',
-          'privacy_request',
-          result.request.id,
-          { kind },
-        )
-      }
-      set.status = result.created ? 201 : 200
-      return { request: result.request }
-    }),
-  )
-  .get('/api/me/privacy/export', async ({ request, set }) =>
-    withVerified(request, set, async (verified) => {
-      const primary = await resolveAuth0Id(verified)
-      if (!primary) {
-        set.status = 404
-        return buildError('NOT_FOUND', 'Account unavailable', false)
-      }
-      const limit = await checkLimit({
-        key: `rl:privacy-export:${primary}`,
-        limit: 3,
-        windowSec: 3600,
-      })
-      if (!limit.allowed) {
-        set.status = 429
-        return buildError('RATE_LIMITED', 'Too many export requests. Try again later.', true)
-      }
-      const data = await exportPersonalData(verified)
-      if (!data) {
-        set.status = 404
-        return buildError('NOT_FOUND', 'Account unavailable', false)
-      }
-      auditRoute(request, primary, 'settings.changed', 'privacy_export', null)
-      return new Response(JSON.stringify(data, null, 2), {
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Content-Disposition': 'attachment; filename="coachxyz-personal-records.json"',
-          'Cache-Control': 'private, no-store',
-        },
-      })
-    }),
-  )
+  .use(mePrivacyRoute())
+  .use(mePlayerRoute())
 
   // Org context: which orgs does the verified caller belong to (as owner or
   // member)? The web app uses the primary one to scope every /api/org|email and
@@ -189,202 +86,6 @@ export default new Elysia()
       set.status = 200
       return { user }
     })
-  })
-
-  // Own attendance history + summary (joined with the linked player scope)
-  .get('/api/me/attendance', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { records: [], summary: null, linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const url = new URL(request.url)
-        const from = url.searchParams.get('from') ?? undefined
-        const to = url.searchParams.get('to') ?? undefined
-
-        const [records, summary] = await Promise.all([
-          listAttendance(coachAuth0Id, { from, to, studentId: student.id }),
-          attendanceSummary(coachAuth0Id, { from, to, studentId: student.id }),
-        ])
-
-        set.status = 200
-        return { records, summary, linked: true }
-      },
-    )
-  })
-
-  // Team schedule (all events for the owning coach's org)
-  .get('/api/me/schedule', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { events: [], linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const url = new URL(request.url)
-        const from = url.searchParams.get('from') ?? undefined
-        const to = url.searchParams.get('to') ?? undefined
-
-        // Players see only their own team's events (never the whole org).
-        // Team-less players get none; org-wide rows with a null team_id are
-        // intentionally not exposed to players.
-        const scope = playerScheduleScope(student.team_id)
-        const events = scope ? await listSchedule(coachAuth0Id, { from, to, scope }) : []
-        set.status = 200
-        return { events, linked: true }
-      },
-    )
-  })
-
-  // Own performance trends (analysis form scores + any manual metrics)
-  .get('/api/me/performance', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { points: [], linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const url = new URL(request.url)
-        const from = url.searchParams.get('from') ?? undefined
-        const to = url.searchParams.get('to') ?? undefined
-
-        const points = await getStudentPerformanceSeries(coachAuth0Id, student.id, {
-          from,
-          to,
-        })
-        set.status = 200
-        return { points, linked: true }
-      },
-    )
-  })
-
-  // Own training objectives (read-only player view of the coaching loop)
-  .get('/api/me/objectives', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { objectives: [], linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const objectives = await listObjectives(coachAuth0Id, { studentId: student.id })
-        set.status = 200
-        return { objectives, linked: true }
-      },
-    )
-  })
-
-  .post('/api/me/objectives/:id/followup', async ({ params, body, request, set }) => {
-    const { id } = params
-    const jobId = (body as { job_id?: unknown } | null)?.job_id
-    if (!SESSION_TOKEN_RE.test(id) || typeof jobId !== 'string' || !jobId || jobId.length > 200) {
-      return badRequest(set, 'A valid objective and follow-up analysis are required.')
-    }
-    return withPlayerScope(
-      request,
-      set,
-      { objective: null, linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const objective = await submitObjectiveFollowup(coachAuth0Id, student.id, id, jobId)
-        if (!objective) {
-          set.status = 404
-          return buildError('NOT_FOUND', 'Assignment or eligible follow-up not available.', false)
-        }
-        return { objective, linked: true }
-      },
-    )
-  })
-
-  // Own analyses (analysis_history rows linked to the player's student row)
-  .get('/api/me/analyses', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { analyses: [], linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const url = new URL(request.url)
-        const limit = boundedInt(url.searchParams.get('limit'), 50, 1, 100)
-
-        const analyses = await getStudentAnalyses(coachAuth0Id, student.id, limit)
-        // Player scope never carries wellness signals (§5) — strip injury_risk.
-        set.status = 200
-        return {
-          analyses: analyses.map((a) => ({
-            ...a,
-            summary_json: redactWellness(a.summary_json),
-          })),
-          linked: true,
-        }
-      },
-    )
-  })
-
-  .get('/api/me/analyses/:jobId', async ({ params, request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { analysis: null, linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const analysis = await getUserAnalysisById(coachAuth0Id, params.jobId)
-        if (!analysis || analysis.student_id !== student.id) {
-          set.status = 404
-          return buildError('NOT_FOUND', 'Analysis not found', false)
-        }
-        const {
-          server_job_id,
-          display_name,
-          requested_at,
-          completed_at,
-          complete,
-          video_ready,
-          error_code,
-          summary_json,
-        } = analysis
-        return {
-          linked: true,
-          analysis: {
-            server_job_id,
-            display_name,
-            requested_at,
-            completed_at,
-            complete,
-            video_ready,
-            error_code,
-            summary_json: redactWellness(
-              await applyCoachFindingReviews(params.jobId, summary_json),
-            ),
-          },
-        }
-      },
-    )
-  })
-
-  // Reports that mention me (student-scoped)
-  .get('/api/me/reports', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { reports: [], linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const reports = await listReports(coachAuth0Id, { studentId: student.id })
-        set.status = 200
-        return { reports, linked: true }
-      },
-    )
-  })
-
-  .get('/api/me/reports/:id', async ({ request, params, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { report: null, linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const report = await getReport(coachAuth0Id, params.id)
-        if (!report || report.student_id !== student.id) {
-          set.status = 404
-          return buildError('NOT_FOUND', 'Report not found', false)
-        }
-
-        set.status = 200
-        return { report, linked: true }
-      },
-    )
   })
 
   // Self-scoped analysis kickoff: the player uploads/scans a video through the
@@ -520,6 +221,16 @@ export default new Elysia()
       )
       set.status = 200
       return { org_auth0_id: result.orgAuth0Id, role: result.role }
+    })
+  })
+
+  // Server-evaluated feature flags for staged rollouts and kill switches.
+  // Flags are bucketed by the verified account id; configuration never comes
+  // from the browser.
+  .get('/api/me/features', async ({ request, set }) => {
+    return withVerified(request, set, async (verified) => {
+      set.status = 200
+      return { flags: evaluateFeatureFlags(verified) }
     })
   })
 

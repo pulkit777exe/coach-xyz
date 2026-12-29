@@ -12,6 +12,33 @@ const SENTRY_CONNECT = [
   'https://*.ingest.us.sentry.io',
 ]
 
+/** Direct presigned uploads may connect only to explicitly configured object-store origins. */
+function configuredOrigins(configured: string): string[] {
+  const origins = new Set<string>()
+  for (const entry of configured.split(',')) {
+    const value = entry.trim()
+    if (!value) continue
+    try {
+      const url = new URL(value)
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      if (
+        (url.protocol === 'https:' || (url.protocol === 'http:' && local)) &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash &&
+        url.pathname === '/' &&
+        !url.hostname.includes('*')
+      ) {
+        origins.add(url.origin)
+      }
+    } catch {
+      // Invalid values never become CSP source expressions.
+    }
+  }
+  return [...origins]
+}
+
 /**
  * Build the CSP for one request. `script-src` carries a nonce plus
  * `strict-dynamic`: Next.js adds the nonce to its own script tags, and any
@@ -19,7 +46,10 @@ const SENTRY_CONNECT = [
  * only as a CSP2 fallback — CSP3 browsers ignore it whenever a nonce is
  * present, so injected inline scripts are still blocked.
  */
-export function buildCsp(nonce: string, opts: { dev?: boolean } = {}): string {
+export function buildCsp(
+  nonce: string,
+  opts: { dev?: boolean; storageUploadOrigins?: string; newsImageOrigins?: string } = {},
+): string {
   const dev = opts.dev ?? isDev
   const scriptSrc = [
     "'self'",
@@ -31,15 +61,24 @@ export function buildCsp(nonce: string, opts: { dev?: boolean } = {}): string {
   ]
   if (dev) scriptSrc.push("'unsafe-eval'")
 
-  const connectSrc = ["'self'", ...SENTRY_CONNECT, 'https://*.auth0.com', API_PROXY]
+  const connectSrc = [
+    "'self'",
+    ...SENTRY_CONNECT,
+    'https://*.auth0.com',
+    API_PROXY,
+    ...configuredOrigins(opts.storageUploadOrigins ?? process.env.STORAGE_UPLOAD_ORIGINS ?? ''),
+  ]
   if (dev) connectSrc.push('http://localhost:*', 'ws://localhost:*')
+
+  const newsImageOrigins = configuredOrigins(opts.newsImageOrigins ?? process.env.NEWS_IMAGE_ORIGINS ?? '')
+    .filter((origin) => origin.startsWith('https://'))
 
   return [
     "default-src 'self'",
     `script-src ${scriptSrc.join(' ')}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https://*.auth0.com https://s.gravatar.com https://*.googleusercontent.com https://*.githubusercontent.com",
+    `img-src 'self' data: blob: https://*.auth0.com https://s.gravatar.com https://*.googleusercontent.com https://*.githubusercontent.com${newsImageOrigins.length ? ` ${newsImageOrigins.join(' ')}` : ''}`,
     `connect-src ${connectSrc.join(' ')}`,
     "worker-src 'self' blob:",
     "media-src 'self' blob:",

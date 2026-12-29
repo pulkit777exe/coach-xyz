@@ -3,7 +3,7 @@ re-derive: node scripts/colourCensus.mjs   (freshness pinned by lib/__tests__/co
 
 scope
   roots: app/, components/, lib/ — *.ts/*.tsx; *.test.* and __tests__/ excluded
-  first-party files: 238 (app 61, components 105, lib 72)
+  first-party files: 240 (app 61, components 106, lib 73)
   vendored path exemption: components/9ui/, components/interior/ — 31 files
   colour utilities resolvable from @theme (--color-*): 52
 
@@ -16,7 +16,7 @@ rule 1 — raw hex literals in className / inline style
 
 rule 2 — dark: colour pairs, first-party (classified)
   D same token, alpha shifted: 1
-  S sanctioned non-colour (none): 6
+  S sanctioned non-colour (none): 5
   violations: 0
   vendored (path-exempt, rule 2): 7 pairs
     B literal over literal (scrim pair; vendored registry exempt, first-party = violation): 3

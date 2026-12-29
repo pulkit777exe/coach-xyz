@@ -1,187 +1,130 @@
 'use client'
 
-import { useRef, useEffect, useMemo, useState } from 'react'
+import { Check, Circle, LoaderCircle, RotateCw } from 'lucide-react'
 import { ProgressBar } from '@/components/interior/progress-bar'
+import { Button } from '@/components/9ui/ui/button'
 import type { JobStatus } from '@/types'
 
 interface AnalysisProgressProps {
   status: JobStatus | null
+  onCancel?: () => void
+  cancelLabel?: string
+  isCancelling?: boolean
+  notice?: string | null
+  onRefresh?: () => void
 }
 
-const STAGES = [
-  { name: 'Queued', label: '01' },
-  { name: 'Detecting Players', label: '02' },
-  { name: 'Analyzing Technique', label: '03' },
-  { name: 'Rendering Video', label: '04' },
-  { name: 'Complete', label: '05' },
-]
+const STAGES = ['Queued', 'Detecting players', 'Analyzing technique', 'Rendering video', 'Complete']
 
-export default function AnalysisProgress({ status }: AnalysisProgressProps) {
-  const progress = status?.progress ?? 0
-  const stageName = status?.stage_name ?? 'Queued'
-  const maxProgress = status?.complete ? 100 : 99
-  const boundedProgress = Math.max(0, Math.min(maxProgress, progress))
-  const lastProgressRef = useRef<number>(0)
-  const lastTimeRef = useRef<number>(0)
+function activeStage(status: JobStatus | null): number {
+  if (!status) return 0
+  if (status.complete && !status.error) return 4
+  const label = status.stage_name.toLowerCase()
+  if (label.includes('queue') || label.includes('upload')) return 0
+  if (label.includes('detect') || label.includes('scan')) return 1
+  if (label.includes('analy') || label.includes('quota')) return 2
+  if (label.includes('render')) return 3
+  return Math.max(0, Math.min(3, status.stage))
+}
 
-  const currentStageIndex = useMemo(() => {
-    const idx = STAGES.findIndex((s) => stageName.toLowerCase().startsWith(s.name.toLowerCase()))
-    if (idx >= 0) return idx
-    if (stageName.toLowerCase().includes('queue')) return 0
-    if (stageName.toLowerCase().includes('detect')) return 1
-    if (stageName.toLowerCase().includes('analy')) return 2
-    if (stageName.toLowerCase().includes('render')) return 3
-    if (stageName.toLowerCase().includes('complete')) return 4
-    return Math.min(status?.stage ?? 0, STAGES.length - 1)
-  }, [stageName, status?.stage])
-
-  const [startMark, setStartMark] = useState<{ progress: number; time: number } | null>(null)
-
-  useEffect(() => {
-    if (boundedProgress > 0 && boundedProgress < 100) {
-      lastProgressRef.current = boundedProgress
-      lastTimeRef.current = Date.now()
-    }
-  }, [boundedProgress])
-
-  useEffect(() => {
-    if (startMark || boundedProgress <= 0 || boundedProgress >= 100) return
-    const t = setTimeout(() => setStartMark({ progress: boundedProgress, time: Date.now() }), 0)
-    return () => clearTimeout(t)
-  }, [boundedProgress, startMark])
-
-  const [now, setNow] = useState(0)
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [])
-
-  const estimatedSeconds = useMemo(() => {
-    if (boundedProgress <= 0 || boundedProgress >= 100) return 0
-    if (!startMark) return 0
-    const elapsedMs = now - startMark.time
-    const progressMade = boundedProgress - startMark.progress
-    if (progressMade <= 0) return 0
-    const msPerPercent = elapsedMs / progressMade
-    const remaining = 100 - boundedProgress
-    const etaSec = Math.round((msPerPercent * remaining) / 1000)
-    return Math.min(etaSec, 900)
-  }, [boundedProgress, startMark, now])
-
-  const isWaitingForQuota = stageName.toLowerCase().includes('waiting for ai quota')
+export default function AnalysisProgress({
+  status,
+  onCancel,
+  cancelLabel = 'Cancel analysis',
+  isCancelling = false,
+  notice,
+  onRefresh,
+}: AnalysisProgressProps) {
+  const stage = activeStage(status)
+  const complete = status?.complete && !status.error
+  const progress = Math.max(0, Math.min(complete ? 100 : 99, status?.progress ?? 0))
+  const waitingForQuota = status?.stage_name.toLowerCase().includes('waiting for ai quota')
+  const description = waitingForQuota
+    ? 'AI capacity is temporarily busy. Your analysis will retry automatically.'
+    : stage === 0
+      ? 'Your video is queued. Analysis will begin when a worker is available.'
+      : 'We will update your progress as the athlete is tracked and your report is prepared.'
 
   return (
-    <div className="min-h-screen bg-transparent p-6 flex flex-col items-center justify-center pt-20">
-      <div className="w-full max-w-3xl">
-        <div className="mb-9 text-center">
-          <p className="mb-3 text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-            Analysis in progress
-          </p>
-          <h1 className="text-[26px] sm:text-[30px] font-bold tracking-[-0.015em] text-foreground">
-            Reading the athlete&apos;s movement
-          </h1>
-          <p className="mx-auto mt-3 max-w-xl text-body leading-6 text-muted-foreground">
-            Detecting body position, scoring key events, and preparing the annotated video.
-          </p>
+    <div className="mx-auto flex min-h-[min(38rem,75dvh)] w-full max-w-2xl flex-col justify-center px-4 py-10 sm:px-6">
+      <header className="mb-6">
+        <p className="mb-2 text-label font-medium text-muted-foreground">Video analysis</p>
+        <h1 className="text-[26px] font-semibold tracking-[-0.02em] text-foreground sm:text-[30px]">
+          {complete ? 'Analysis complete' : 'Analyzing your video'}
+        </h1>
+        {!complete && (
+          <p className="mt-2 text-body leading-6 text-muted-foreground">{description}</p>
+        )}
+      </header>
+
+      <section
+        className="overflow-hidden rounded-xl border border-border bg-card"
+        aria-label="Analysis progress"
+      >
+        <div className="border-b border-border p-5 sm:p-6">
+          <ProgressBar
+            value={progress > 0 || complete ? progress : null}
+            label={status?.stage_name ?? 'Queued'}
+            pendingLabel="Waiting"
+            completeLabel="Analysis complete"
+          />
         </div>
-
-        {currentStageIndex === 0 && (
-          <div className="mb-5 border border-border bg-muted rounded-[6px] p-4">
-            <p className="text-body leading-5 text-muted-foreground">
-              Queued and waiting for analysis capacity.
-            </p>
-          </div>
-        )}
-
-        {isWaitingForQuota && (
-          <div className="mb-5 border border-destructive/20 bg-destructive/10 rounded-[6px] p-4">
-            <p className="text-body text-destructive">
-              AI capacity is busy. Retrying automatically.
-            </p>
-          </div>
-        )}
-
-        <div className="flex flex-col gap-8 border border-border bg-card rounded-[6px] p-6 sm:p-8">
-          <div className="flex flex-col gap-5 border border-border bg-muted rounded-[6px] p-5 sm:p-6">
-            {boundedProgress === 100 && (
-              <div className="flex items-center gap-2 text-foreground" aria-live="polite">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  className="size-6 shrink-0"
+        <ol className="divide-y divide-border px-5 sm:px-6" aria-label="Analysis steps">
+          {STAGES.map((name, index) => {
+            const done = index < stage || Boolean(complete)
+            const current = index === stage && !complete
+            return (
+              <li
+                key={name}
+                aria-current={current ? 'step' : undefined}
+                className="flex items-center gap-3 py-3.5"
+              >
+                <span
+                  className={`flex size-8 shrink-0 items-center justify-center rounded-md border ${current ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground'}`}
                 >
-                  <path
-                    fillRule="evenodd"
-                    d="M19.916 4.626a.75.75 0 0 1 .208 1.04l-9 13.5a.75.75 0 0 1-1.154.114l-6-6a.75.75 0 0 1 1.06-1.06l5.353 5.353 8.493-12.74a.75.75 0 0 1 1.04-.207Z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                <span>Analysis complete</span>
-              </div>
+                  {done ? (
+                    <Check className="size-4" aria-hidden />
+                  ) : current ? (
+                    <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
+                  ) : (
+                    <Circle className="size-3" aria-hidden />
+                  )}
+                </span>
+                <span
+                  className={`flex-1 text-body ${current ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                >
+                  {name}
+                </span>
+                <span className="text-caption text-muted-foreground">
+                  {done ? 'Done' : current ? 'In progress' : 'Pending'}
+                </span>
+              </li>
+            )
+          })}
+        </ol>
+        {notice && (
+          <p
+            role="status"
+            className="border-t border-border bg-muted px-5 py-3 text-meta leading-5 text-foreground sm:px-6"
+          >
+            {notice}
+          </p>
+        )}
+        {(onCancel || onRefresh) && !complete ? (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border p-4 sm:px-6">
+            {onRefresh && (
+              <Button type="button" variant="outline" onClick={onRefresh}>
+                <RotateCw className="size-4" aria-hidden /> Refresh status
+              </Button>
             )}
-
-            <ProgressBar
-              value={boundedProgress}
-              label={stageName}
-              completeLabel="Analysis complete"
-            />
-
-            <div className="flex justify-end text-meta text-muted-foreground" aria-live="polite">
-              <span className="tabular-nums">
-                {boundedProgress >= 100
-                  ? 'Finished'
-                  : estimatedSeconds > 0
-                    ? `ETA ${estimatedSeconds}s`
-                    : 'Timing estimate pending'}
-              </span>
-            </div>
+            {onCancel && (
+              <Button type="button" variant="ghost" disabled={isCancelling} onClick={onCancel}>
+                {isCancelling ? 'Cancelling…' : cancelLabel}
+              </Button>
+            )}
           </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {STAGES.map((stage, index) => {
-              const isCompleted = index < currentStageIndex
-              const isActive = index === currentStageIndex
-
-              return (
-                <div
-                  key={index}
-                  className={`flex min-h-16 items-center gap-4 rounded-[6px] border p-3 transition-colors ${
-                    isActive
-                      ? 'bg-primary/10 border-primary'
-                      : isCompleted
-                        ? 'bg-muted border border-border'
-                        : 'bg-transparent border border-border opacity-60'
-                  }`}
-                >
-                  <div
-                    className={`shrink-0 w-10 h-10 flex items-center justify-center rounded-[6px] border text-caption leading-4 font-medium tabular-nums transition-colors ${
-                      isActive
-                        ? 'bg-primary text-primary-foreground border-primary'
-                        : isCompleted
-                          ? 'bg-accent text-foreground border-border'
-                          : 'bg-transparent text-muted-foreground border-border'
-                    }`}
-                  >
-                    {isCompleted ? 'OK' : stage.label}
-                  </div>
-                  <span
-                    className={`text-body ${
-                      isActive
-                        ? 'text-foreground font-semibold'
-                        : isCompleted
-                          ? 'text-muted-foreground'
-                          : 'text-muted-foreground font-medium'
-                    }`}
-                  >
-                    {stage.name}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      </div>
+        ) : null}
+      </section>
     </div>
   )
 }

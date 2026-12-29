@@ -1,7 +1,7 @@
 import { retainRows } from './retention'
 import { withHistoryStoreOrThrow, ensureInitialized } from './historyStore'
 import { SERVICE_HEADERS } from './serviceGuard'
-import { readRequestMeta } from './requestMeta'
+import { readRequestMeta, requestIdFrom, validCorrelationId } from './requestMeta'
 import { logEvent } from './log'
 import { envInt } from './env'
 
@@ -101,6 +101,7 @@ export const audit = async (entry: {
   result?: string | null
   meta?: Record<string, unknown> | null
   clientIp?: string | null
+  correlationId?: string | null
 }): Promise<void> => {
   try {
     await withHistoryStoreOrThrow(async (db) => {
@@ -109,7 +110,7 @@ export const audit = async (entry: {
       await db`
         insert into audit_logs (
           org_auth0_id, actor_auth0_id, action, resource_type, resource_id,
-          result, meta, client_ip
+          result, meta, client_ip, correlation_id
         ) values (
           ${entry.orgAuth0Id},
           ${entry.actorAuth0Id},
@@ -118,7 +119,8 @@ export const audit = async (entry: {
           ${entry.resourceId ?? null},
           ${entry.result ?? 'ok'},
           ${JSON.stringify(redactAuditMeta(entry.meta ?? {}))}::text::jsonb,
-          ${entry.clientIp ?? null}
+          ${entry.clientIp ?? null},
+          ${validCorrelationId(entry.correlationId) ?? crypto.randomUUID()}
         );
       `
     })
@@ -140,6 +142,7 @@ export type AuditLog = {
   result: string | null
   meta: Record<string, unknown>
   client_ip: string | null
+  correlation_id: string | null
   created_at: string
 }
 
@@ -156,7 +159,7 @@ export const auditRoute = (
   resourceId?: string | null,
   meta?: Record<string, unknown> | null,
   actorOverride?: string | null,
-  _correlationId?: string | null,
+  correlationId?: string | null,
 ): void => {
   const actor =
     actorOverride !== undefined
@@ -170,6 +173,7 @@ export const auditRoute = (
     resourceId: resourceId ?? null,
     meta: meta ?? null,
     clientIp: readRequestMeta(request).clientIp,
+    correlationId: validCorrelationId(correlationId) ?? requestIdFrom(request),
   })
 }
 
@@ -179,7 +183,7 @@ export const listAuditLogs = async (orgAuth0Id: string, limit = 50): Promise<Aud
     await ensureInitialized()
     const rows = await db<AuditLog[]>`
     select id, org_auth0_id, actor_auth0_id, action, resource_type,
-      resource_id, result, meta, client_ip, created_at
+      resource_id, result, meta, client_ip, correlation_id, created_at
     from audit_logs
     where org_auth0_id = ${orgAuth0Id}
     order by created_at desc

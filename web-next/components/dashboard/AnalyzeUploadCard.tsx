@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
+import { Button } from '@/components/9ui/ui/button'
 import BrandMark from '@/components/BrandMark'
 import { Upload, FileVideo, Play } from 'lucide-react'
 import { MAX_FILE_SIZE_BYTES } from '@/lib/uploadLimits'
@@ -16,6 +17,7 @@ interface AnalyzeUploadCardProps {
  */
 export function AnalyzeUploadCard({ onFileSelected }: AnalyzeUploadCardProps) {
   const [dragActive, setDragActive] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
@@ -71,22 +73,20 @@ export function AnalyzeUploadCard({ onFileSelected }: AnalyzeUploadCardProps) {
           </p>
         </div>
         <input
-          id="analyze-video-upload"
+          ref={fileInputRef}
           type="file"
+          aria-label="Video file"
           accept="video/*"
-          className="sr-only"
+          hidden
           onChange={handleFileInput}
         />
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <span className="text-caption text-muted-foreground">
             Next, choose the athlete and camera view.
           </span>
-          <label
-            htmlFor="analyze-video-upload"
-            className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-foreground px-4 py-2 text-body font-medium text-background transition-colors hover:bg-foreground/85"
-          >
+          <Button type="button" onClick={() => fileInputRef.current?.click()}>
             <FileVideo className="size-4" aria-hidden="true" /> Choose a video
-          </label>
+          </Button>
         </div>
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-caption text-muted-foreground">

@@ -180,10 +180,10 @@ describe('useAnalysisDetailState', () => {
     expect(h.current.pollError).toBe('Connection issue. Retrying... (2/4)')
   })
 
-  test('onError before any success without initialData sets expiredMessage', async () => {
+  test('a confirmed not-found error without initialData sets expiredMessage', async () => {
     const h = await load({ initialData: null })
     await act(async () => {
-      h.pollConfig.onError?.({ hadSucceeded: false })
+      h.pollConfig.onError?.({ hadSucceeded: false, error: { code: 'JOB_NOT_FOUND' } })
     })
     expect(h.current.expiredMessage).toBe('Analysis not found or expired.')
   })
@@ -193,7 +193,24 @@ describe('useAnalysisDetailState', () => {
     await act(async () => {
       h.pollConfig.onError?.({ hadSucceeded: true })
     })
-    expect(h.current.pollError).toBe('Unable to update status. Please refresh the page.')
+    expect(h.current.pollError).toBe(
+      'Live status is unavailable. Your analysis may still be running.',
+    )
+  })
+
+  test('network failure on first read offers a fresh poll instead of claiming expiry', async () => {
+    const h = await load({ initialData: null })
+    const previous = h.pollConfig
+    await act(async () => {
+      previous.onError?.({ hadSucceeded: false, error: { code: 'NETWORK_ERROR' } })
+    })
+    expect(h.current.expiredMessage).toBeNull()
+    expect(h.current.pollError).toContain('may still be running')
+    await act(async () => {
+      h.current.refreshStatus()
+    })
+    expect(h.stop).toHaveBeenCalled()
+    expect(h.pollConfig).not.toBe(previous)
   })
 
   test('stuck warning can be dismissed and refreshes polling', async () => {
@@ -215,6 +232,19 @@ describe('useAnalysisDetailState', () => {
       h.current.refreshStatus()
     })
     expect(h.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  test('reconnect events refresh polling immediately', async () => {
+    const h = await load()
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(h.refresh).toHaveBeenCalledTimes(2)
   })
 
   test('share open loads token and exposes URL/expiry', async () => {

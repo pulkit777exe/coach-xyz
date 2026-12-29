@@ -5,7 +5,7 @@ import re
 
 from fastapi.responses import FileResponse, RedirectResponse
 
-from core import storage
+from core import artifacts, storage
 from core.errors import invalid, not_found
 
 FILE_NAME = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$")
@@ -16,7 +16,7 @@ def serve(job_id: str, name: str):
     if not FILE_NAME.match(name) or ".." in name:
         raise invalid("bad file name")
     try:
-        kind, target = storage.backend().serve(storage.result_key(job_id, name))
+        kind, target = storage.backend().serve(artifacts.resolve_key(job_id, name))
     except FileNotFoundError:
         raise not_found("FILE_NOT_FOUND", "File not available.") from None
     if kind == "url":

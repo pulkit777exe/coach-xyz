@@ -10,6 +10,17 @@ import {
   canonicalizeOrgRole,
 } from '../src/lib/orgMembers'
 import { GRANTS, PERMISSIONS, hasPermission } from '../src/lib/permissions'
+import { FALLBACK_MESSAGES, buildError, isCoachAIError, wrapEngineError } from '../src/lib/errors'
+import {
+  DEFAULT_LEASE_MS,
+  DEFAULT_MAX_ATTEMPTS,
+  RETRY_BACKOFF_CAP_MS,
+  RETRY_BACKOFF_MS,
+  retryDelayMs,
+} from '../src/lib/serverJobsStore'
+import { MAX_CHAT_MESSAGE_CHARS, MAX_ENGINE_HISTORY_MESSAGES } from '../src/routes/chat'
+import { DEFAULT_CHAT_PAGE_LIMIT, MAX_CHAT_PAGE_LIMIT } from '../src/lib/chatMessages'
+import { boundedInt } from '../src/lib/env'
 
 // Shared contract files live at the repository root (contracts/README.md).
 const contractDir = resolve(import.meta.dir, '../../contracts')
@@ -78,5 +89,57 @@ describe('shared analysis summary contract fixture', () => {
       expect(summary).toHaveProperty(key)
     }
     expect(Array.isArray(summary.shot_events)).toBe(true)
+  })
+})
+
+describe('shared errors contract', () => {
+  const errors = readContract('api/errors.v1.json')
+
+  test('server fallback error code catalogue matches exactly', () => {
+    expect(Object.keys(FALLBACK_MESSAGES)).toEqual(errors.server_fallback_codes as string[])
+  })
+
+  test('error builders emit the canonical envelope and layers', () => {
+    const built = buildError('RATE_LIMITED', undefined, true)
+    expect(Object.keys(built).sort()).toEqual([...(errors.envelope_fields as string[])].sort())
+    expect(built.layer).toBe('server')
+    expect(built.retryable).toBe(true)
+    expect(isCoachAIError(built)).toBe(true)
+
+    const wrapped = wrapEngineError({ code: 'GEMINI_TIMEOUT', message: 'slow' })
+    expect(wrapped.layer).toBe('engine')
+    expect(isCoachAIError(wrapped)).toBe(true)
+    expect((errors.layers as string[]).includes(wrapped.layer)).toBe(true)
+  })
+})
+
+describe('shared job-states contract', () => {
+  const jobs = readContract('api/job_states.v1.json')
+
+  test('durable queue constants match the contract', () => {
+    expect(DEFAULT_MAX_ATTEMPTS).toBe(jobs.default_max_attempts as number)
+    expect(DEFAULT_LEASE_MS).toBe(jobs.default_lease_ms as number)
+    expect(RETRY_BACKOFF_MS).toBe(jobs.retry_backoff_ms as number)
+    expect(RETRY_BACKOFF_CAP_MS).toBe(jobs.retry_backoff_cap_ms as number)
+    expect(retryDelayMs(1)).toBe(RETRY_BACKOFF_MS)
+    expect(retryDelayMs(10)).toBe(RETRY_BACKOFF_CAP_MS)
+  })
+})
+
+describe('shared chat contract', () => {
+  const chat = readContract('api/chat.v1.json')
+
+  test('server chat limits and page bounds match the contract', () => {
+    expect(MAX_CHAT_MESSAGE_CHARS).toBe(chat.max_message_chars as number)
+    expect(MAX_ENGINE_HISTORY_MESSAGES).toBe(chat.max_engine_history_messages as number)
+    const bounds = (
+      readContract('api/pagination.v1.json').limits as Record<
+        string,
+        { default_limit: number; max_limit: number }
+      >
+    ).chat_messages
+    expect(DEFAULT_CHAT_PAGE_LIMIT).toBe(bounds.default_limit)
+    expect(MAX_CHAT_PAGE_LIMIT).toBe(bounds.max_limit)
+    expect(boundedInt('9999', 100, 1, MAX_CHAT_PAGE_LIMIT)).toBe(bounds.max_limit)
   })
 })

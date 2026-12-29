@@ -173,6 +173,41 @@ export function loadSqlMigrations(dir: string = MIGRATIONS_DIR): SqlMigration[] 
   return parsed.sort((a, b) => a.prefix - b.prefix)
 }
 
+export class MigrationLedgerError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'MigrationLedgerError'
+  }
+}
+
+type RecordedMigration = { name: string; checksum: string }
+
+function validateLedger(
+  migrations: SqlMigration[],
+  rows: RecordedMigration[],
+): Map<string, string> {
+  const expected = new Map(migrations.map((migration) => [migration.name, migration.checksum]))
+  const recorded = new Map(rows.map((row) => [row.name, row.checksum]))
+  for (const [name, checksum] of recorded) {
+    const current = expected.get(name)
+    if (current === undefined) throw new MigrationLedgerError(`Unknown applied migration ${name}`)
+    if (current !== checksum) throw new MigrationChecksumMismatchError(name, checksum, current)
+  }
+  return recorded
+}
+
+/** Verify the entire migration ledger without applying any changes. */
+export async function verifySqlMigrations(
+  tx: TransactionSQL,
+  migrations: SqlMigration[],
+): Promise<void> {
+  const rows = await tx<RecordedMigration[]>`select name, checksum from coachxyz_ddl_migrations;`
+  const recorded = validateLedger(migrations, rows)
+  const pending = migrations.filter((migration) => !recorded.has(migration.name))
+  if (pending.length)
+    throw new MigrationLedgerError(`Pending migrations: ${pending.map((m) => m.name).join(', ')}`)
+}
+
 export interface ApplyMigrationsResult {
   applied: string[]
   skipped: string[]
@@ -193,16 +228,13 @@ export async function applySqlMigrations(
   const rows = await tx<{ name: string; checksum: string }[]>`
     select name, checksum from coachxyz_ddl_migrations;
   `
-  const recorded = new Map((rows ?? []).map((row) => [row.name, row.checksum]))
+  const recorded = validateLedger(migrations, rows ?? [])
   const applied: string[] = []
   const skipped: string[] = []
 
   for (const migration of migrations) {
     const previous = recorded.get(migration.name)
     if (previous !== undefined) {
-      if (previous !== migration.checksum) {
-        throw new MigrationChecksumMismatchError(migration.name, previous, migration.checksum)
-      }
       skipped.push(migration.name)
       continue
     }

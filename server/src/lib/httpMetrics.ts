@@ -1,4 +1,4 @@
-import { Elysia } from 'elysia'
+import { Elysia, ElysiaCustomStatusResponse, StatusMap } from 'elysia'
 
 import { recordHttpRequest } from './metrics'
 
@@ -21,7 +21,9 @@ export const finishRequestMetric = (
       ? status
       : typeof status === 'string' && /^\d+$/.test(status)
         ? Number(status)
-        : 200
+        : typeof status === 'string' && Object.hasOwn(StatusMap, status)
+          ? StatusMap[status as keyof typeof StatusMap]
+          : 200
   recordHttpRequest(
     request.method,
     route || '/:unmatched',
@@ -31,11 +33,17 @@ export const finishRequestMetric = (
 }
 
 // Request-level RED metrics. `onRequest` stamps the start time and
-// `onAfterHandle` records the final status + duration after every handler
-// response. Thrown errors are recorded by the shared global error handler so
+// `onAfterHandle` records the final status + duration, including early
+// responses and native Response objects. Thrown errors are recorded by the shared global error handler so
 // 4xx/5xx throws are still visible in the metrics scrape.
 export const metricsPlugin = new Elysia({ name: 'metrics' })
   .onRequest(({ request }) => startRequestMetric(request))
-  .onAfterHandle({ as: 'global' }, ({ request, set, route }) =>
-    finishRequestMetric(request, set.status, route),
-  )
+  .onAfterHandle({ as: 'global' }, ({ request, set, route, responseValue }) => {
+    const status =
+      responseValue instanceof Response
+        ? responseValue.status
+        : responseValue instanceof ElysiaCustomStatusResponse
+          ? responseValue.code
+          : set.status
+    finishRequestMetric(request, status, route)
+  })

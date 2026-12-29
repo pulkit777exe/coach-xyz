@@ -14,7 +14,9 @@ import { DEFAULT_MODEL } from '../types'
 import {
   generateAiReport,
   initAiReportJob,
-  persistAiReportRecord,
+  getAiReportJob,
+  publishClaimedAiReport,
+  updateClaimedAiReportJob,
   updateAiReportJob,
 } from './aiReportData'
 import { lockAnalysisAdmission, reserveAnalysisAdmission } from './analysisPolicy'
@@ -83,7 +85,7 @@ import {
   takePendingCancellations,
 } from './serverJobsStore'
 import { isDbBackingOff } from './historyStore'
-import { envInt } from './env'
+import { envBool, envInt } from './env'
 import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
 import { pruneExpiredShareTokens } from './shareTokens'
 import { pruneNotifications } from './notificationsStore'
@@ -278,7 +280,7 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
         getEngineJobStatus,
         getJob,
         persistAnalysisStatus: (record, required) =>
-          persistAnalysisStatus(record, required, job.attempts),
+          persistAnalysisStatus(record, required, job.attempts, job.lease_token),
       },
       DEFAULT_MODEL,
     )
@@ -338,12 +340,22 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
   const payload = job.payload
   const startedAt = performance.now()
   try {
-    await runAiReportProcessor(payload, async () => 'processing', {
-      generateAiReport,
-      updateAiReportJob,
-      persistAiReportRecord,
-    })
-    if (await completeJob('ai_report', job.key, job.attempts, job.lease_token)) {
+    const result = await runAiReportProcessor(
+      payload,
+      async () => {
+        const prior = await getAiReportJob(payload.report_job_id)
+        return prior?.status === 'done' ? 'completed' : 'processing'
+      },
+      {
+        generateAiReport,
+        updateAiReportJob: (id, patch) => updateClaimedAiReportJob(job, id, patch),
+        publishReport: (id, input) => publishClaimedAiReport(job, id, input),
+      },
+    )
+    if (
+      !result.skipped ||
+      (await completeJob('ai_report', job.key, job.attempts, job.lease_token))
+    ) {
       recordJobOutcome('ai_report', 'completed')
       recordJobDuration('ai_report', performance.now() - startedAt)
     } else {
@@ -664,7 +676,7 @@ const doBootReal = async () => {
                 error: err instanceof Error ? err.message : String(err),
               })
             })
-          if (process.env.AUDIT_PRUNE_ENABLED === 'true') {
+          if (envBool('AUDIT_PRUNE_ENABLED')) {
             void pruneAuditLogs(AUDIT_RETENTION_DAYS)
               .then((pruned) => {
                 if (pruned > 0)

@@ -517,6 +517,7 @@ def build(
     research_mode: bool = False,
     detected_angle: str | None = None,
     measured: list[dict] | None = None,
+    checkpoints: dict[str, str] | None = None,
 ) -> dict:
     failures_list = list(failures_list or [])
     angle = angle or params.get("angle")
@@ -545,6 +546,7 @@ def build(
         detected_angle=detected_angle,
         pack_changed_after_judge=pack_changed_after_judge,
         research_mode=research_mode,
+        checkpoints=checkpoints,
         preprocessing={
             "analysis_fps": config.settings.analysis_fps,
             "proxy_fps": config.settings.proxy_fps,
@@ -716,6 +718,8 @@ def build(
         and (selected["first_seen"] > 1 or selected["last_seen"] < media.duration - 1)
     ):
         issues.append("subject_interval_limited")
+    if getattr(track, "camera_cuts", 0) > 0:
+        issues.append("camera_cut_detected")
     if track.coverage < quality_policy.MIN_TRACK_COVERAGE:
         issues.append("low_track_coverage")
         failures_list.append(
@@ -838,6 +842,7 @@ def build(
             if median_height is not None
             else None,
             "longest_gap_s": round(track.longest_gap_s, 2),
+            "camera_cuts": int(getattr(track, "camera_cuts", 0)),
         },
         "movement_map": movement.build(
             track,

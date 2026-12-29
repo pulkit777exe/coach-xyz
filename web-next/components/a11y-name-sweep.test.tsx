@@ -1702,6 +1702,13 @@ add(
     },
   },
   {
+    id: 'components/UploadProgress.tsx',
+    render: async () => {
+      const { default: UploadProgress } = await import('@/components/UploadProgress')
+      return h(UploadProgress, { state: 'scanning', percent: 0, onCancel: noop })
+    },
+  },
+  {
     id: 'components/AnalysisProgress.tsx',
     render: async () => {
       const { default: AnalysisProgress } = await import('@/components/AnalysisProgress')

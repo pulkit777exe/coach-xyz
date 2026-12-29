@@ -1,10 +1,10 @@
 # Coach-XYZ Architecture
 
-> **Current state (2026-11-06):** the application is **Redis-free**. Durable
+> **Current state (2026-12-28):** the application is **Redis-free**. Durable
 > jobs live in Postgres (`server_jobs`, `FOR UPDATE SKIP LOCKED`), the engine
-> keeps its own job/event/session state in SQLite, share tokens and AI-report
-> records are Postgres tables, request-rate limits are in-process, and daily
-> organization and anonymous analysis quotas are reserved in Postgres. See
+> keeps its own job/event/session state in SQLite by default or opt-in PostgreSQL, share tokens and AI-report
+> records are Postgres tables, request-rate limits are in-process by default (shared PostgreSQL opt-in), and daily
+> organization and anonymous analysis quotas are reserved in Postgres. Engine SQLite state is protected by a single-process lock. PostgreSQL/S3 mode supports fenced multi-process execution and requires staged cutover qualification. See `docs/runbooks/engine-shared-state.md` and
 > `docs/DURABLE_STATE.md` for the authoritative migration record. Sections
 > below were updated for that change; anything still describing Redis/BullMQ is
 > historical and should be treated as a bug in this document.
@@ -63,13 +63,13 @@ objects. Backup and restoration are described in `docs/BACKUP_RESTORE.md`.
 | mediapipe | 1.1.1 | `engine/requirements.txt:6` |
 | opencv-contrib-python | (via mediapipe) | `engine/requirements.txt` |
 | sentry-sdk | 2.73.0 | `engine/requirements.txt` |
-| Job/event state | SQLite (`DATA_DIR`) | `engine/core/db.py` |
+| Job/event state | SQLite (`DATA_DIR`) or PostgreSQL | `engine/core/db.py` |
 
 ### Infrastructure
 | Component | Technology | Source |
 |-----------|------------|--------|
 | Queue | Postgres `server_jobs` (`FOR UPDATE SKIP LOCKED`) | `server/src/lib/serverJobsStore.ts` |
-| Job Storage (engine) | SQLite `jobs` table | `engine/core/db.py` |
+| Job Storage (engine) | SQLite or PostgreSQL `jobs` table | `engine/core/db.py` |
 | Server Redis | **none** — removed | `docs/DURABLE_STATE.md` |
 | Database | Configured PostgreSQL (DDL in code; Neon in the current deployment guidance) | `server/src/lib/historyStore.ts:11` |
 | Video Storage | Local disk (default) or S3-compatible | `engine/core/storage.py:46-52` |
@@ -668,12 +668,12 @@ Player data endpoints resolve one linked student via `students.account_auth0_id`
 - **Usage:** Video analysis with structured JSON output (Pydantic schema validation in `llm.structured`; no numeric score is ever written by the model)
 - **Timeouts:** analysis job submission 30 seconds with subsequent status monitoring and a configurable idle watchdog (`server/src/lib/workerJobs.ts`); engine Gemini calls use `GEMINI_TIMEOUT_S` (default 240s) with model-level backoff; conversational calls stream with SSE comment heartbeats on `/chat/stream` during token gaps. Prompts carry `UNTRUSTED-USER-CONTENT` / `ORG-DATA` delimiters (`core/prompts.py`); every summary is stamped with engine/prompt/sport-pack provenance.
 
-### Postgres Job Queue + Engine SQLite (CONFIRMED)
+### Postgres job queue and engine runtime state
 
 - **Server queue:** `server_jobs` table, claimed with `FOR UPDATE SKIP LOCKED` by the bounded drain loop in `server/src/lib/workerLifecycle.ts`; no Redis/BullMQ.
-- **Engine state:** one SQLite file under `DATA_DIR` holds jobs, the event log and scan sessions (`engine/core/db.py`); the engine owns retry/resume for its own work.
+- **Engine state:** SQLite under `DATA_DIR` is the default. Opt-in PostgreSQL (`ENGINE_STATE_DATABASE_URL`) with shared S3 stores jobs, events, scan sessions, uploads and artifact references. Attempt-token fencing protects the registry from stale workers. Provision explicitly using `python -m cli.migrate_state`.
 - **Rate limits and quotas:** request counters and fixed anonymous scan/intent capacities are in-process (`server/src/lib/ratelimit.ts`). Postgres reserves daily analysis capacity in the same transaction as history and queue creation, including the shared anonymous budget. Share tokens, privacy review requests and AI-report records are durable rows.
-- **Env vars:** none for Redis. The only durable dependency is `DATABASE_URL` (server) plus the engine's `DATA_DIR` volume.
+- **Env vars:** none for Redis. Durable dependencies are `DATABASE_URL` (server) and either the engine data volume or its dedicated state database plus shared object storage.
 
 ### Configured PostgreSQL
 

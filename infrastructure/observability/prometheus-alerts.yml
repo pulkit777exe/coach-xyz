@@ -1,0 +1,92 @@
+# Initial staging thresholds. Tune with measured traffic before production use.
+groups:
+  - name: coachxyz-availability
+    rules:
+      - alert: CoachXYZServerErrorRate
+        expr: >-
+          (sum(increase(coachxyz_http_requests_total{status=~"5.."}[5m]))
+          / clamp_min(sum(increase(coachxyz_http_requests_total[5m])), 1)) > 0.01
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Server HTTP error rate exceeds 1 percent
+      - alert: CoachXYZHealthLatency
+        expr: >-
+          histogram_quantile(0.95, sum by (le)
+          (rate(coachxyz_http_request_duration_seconds_bucket{route="/health"}[5m]))) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Server health endpoint p95 exceeds 500 milliseconds
+      - alert: CoachXYZMetricsScrapeUnavailable
+        expr: up{job=~"coachxyz-server|coachxyz-engine"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: CoachXYZ metrics endpoint is unavailable
+  - name: coachxyz-execution
+    rules:
+      - alert: CoachXYZAnalysisFailureRate
+        expr: >-
+          (sum(increase(coachxyz_job_outcomes_total{kind="analysis",outcome="failed"}[15m]))
+          / clamp_min(sum(increase(coachxyz_job_outcomes_total{kind="analysis",outcome=~"completed|failed"}[15m])), 1)) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Analysis job terminal failure rate exceeds 5 percent
+      - alert: CoachXYZQueueFailedBacklog
+        expr: max(coachxyz_queue_jobs{kind="analysis",status="failed"}) > 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Failed analysis queue backlog exceeds 10 jobs
+      - alert: CoachXYZOutboxLag
+        expr: max(coachxyz_outbox_oldest_pending_seconds) > 60
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Oldest pending outbox event is more than 60 seconds old
+      - alert: CoachXYZOutboxPermanentFailure
+        expr: sum(increase(coachxyz_outbox_deliveries_total{result="failed"}[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: An outbox delivery permanently failed
+      - alert: CoachXYZEngineFailureRate
+        expr: >-
+          (sum(increase(coachxyz_engine_job_outcomes_total{state="failed"}[15m]))
+          / clamp_min(sum(increase(coachxyz_engine_job_outcomes_total{state=~"completed|failed"}[15m])), 1)) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Engine job terminal failure rate exceeds 5 percent
+      - alert: CoachXYZEngineDuration
+        expr: >-
+          histogram_quantile(0.95, sum by (le)
+          (rate(coachxyz_engine_job_duration_seconds_bucket[15m]))) > 600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Engine job p95 duration exceeds 10 minutes
+      - alert: CoachXYZEngineStateUnavailable
+        expr: min(coachxyz_engine_state_ready) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Engine execution state is unavailable
+      - alert: CoachXYZEngineExpiredLeases
+        expr: max(coachxyz_engine_expired_leases) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Engine execution leases remain expired after recovery window

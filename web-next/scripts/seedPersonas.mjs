@@ -38,6 +38,10 @@ const SESSION_DIR = path.join(WEB_ROOT, '.personas')
 const API = process.env.SERVER_API_URL ?? 'http://localhost:8000'
 const SESSIONS_ONLY = process.argv.includes('--sessions')
 
+if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(API).hostname)) {
+  throw new Error('The synthetic persona seeder requires a loopback API URL.')
+}
+
 /** Read a KEY=value from a .env file without adding a dotenv dependency. */
 function readEnv(file, key) {
   if (!fs.existsSync(file)) return undefined
@@ -158,6 +162,8 @@ if (!SESSIONS_ONLY) {
       p.sub,
     )
     check(`${p.key} user row`, r.status === 200, r.json)
+    if (r.status !== 200)
+      throw new Error(`Could not sync ${p.key}; verify the isolated API and service token.`)
   }
 
   const owner = PERSONAS[0]
@@ -214,6 +220,8 @@ if (!SESSIONS_ONLY) {
       p.sub,
     )
     check(`${p.key} user row`, r.status === 200, r.json)
+    if (r.status !== 200)
+      throw new Error(`Could not sync ${p.key}; verify the isolated API and service token.`)
   }
   const linked = await call('GET', `/api/org/${orgId}/students`, undefined, owner.sub)
   for (const [name, key] of [
@@ -269,6 +277,7 @@ if (!SESSIONS_ONLY) {
   const headcoach = PERSONAS.find((p) => p.key === 'headcoach')
   const playerA = byName.get('Player A')
   check('Player A resolves to a student id', Boolean(playerA?.id), playerA?.id)
+  if (!playerA?.id) throw new Error('Persona roster seeding failed.')
   // Idempotent: a re-run reuses the objective instead of stacking duplicates.
   const listedObjectives = await call(
     'GET',

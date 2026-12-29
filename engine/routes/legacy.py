@@ -6,8 +6,8 @@ import asyncio
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from core import jobs, storage
-from core.errors import invalid
+from core import artifacts, jobs
+from core.errors import invalid, not_found
 from core.job_params import JobRequest, build_params
 
 from .files import serve
@@ -30,7 +30,7 @@ from core.summary_contract import build_summary, legacy_summary  # noqa: F401
 def _legacy_state(job: dict) -> tuple[str, int, str, int]:
     state = job["state"]
     if state == "queued":
-        return "uploading", 0, "Uploading", 0
+        return "uploading", 0, "Queued", 0
     if state == "completed":
         return "completed", 6, "Complete", 100
     if state in ("failed", "cancelled"):
@@ -56,13 +56,13 @@ async def analyze(request: Request):
         sport=body.get("sport"),
         render=body.get("render", True),
     )
-    existing = jobs.get(job_id)
+    existing = await asyncio.to_thread(jobs.get, job_id)
     if existing is None:
-        jobs.create(job_id, lambda: build_params(req))
+        await asyncio.to_thread(jobs.create, job_id, lambda: build_params(req))
     elif existing["state"] == "failed":
-        jobs.retry(job_id)
+        await asyncio.to_thread(jobs.retry, job_id)
     while True:
-        job = jobs.require(job_id)
+        job = await asyncio.to_thread(jobs.require, job_id)
         if job["state"] == "completed":
             return {"ok": True}
         if job["state"] == "failed":
@@ -99,9 +99,7 @@ def status(job_id: str):
         "summary": legacy_summary(jobs.load_result(job_id))
         if job["state"] == "completed"
         else None,
-        "video_ready": storage.backend().exists(
-            storage.result_key(job_id, "analysis.mp4")
-        ),
+        "video_ready": job["state"] == "completed" and artifacts.exists(job_id, "analysis.mp4"),
         "error": err["message"] if err else None,
         "error_code": err["code"] if err else None,
         "retryable": err["retryable"] if err else True,
@@ -110,5 +108,6 @@ def status(job_id: str):
 
 @router.get("/download/{job_id}")
 def download(job_id: str):
-    jobs.require(job_id)
+    if jobs.require(job_id)["state"] != "completed":
+        raise not_found("FILE_NOT_FOUND", "File not available.")
     return serve(job_id, "analysis.mp4")

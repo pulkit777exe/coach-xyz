@@ -17,11 +17,12 @@ import {
   Users,
   Video,
 } from 'lucide-react'
-import { ANON_MAX_FILE_SIZE_BYTES } from '@/lib/uploadLimits'
+import { ANON_MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES } from '@/lib/uploadLimits'
 import { Button } from '@/components/9ui/ui/button'
 
 interface LandingPageProps {
   onFileSelected: (file: File) => void
+  isAuthenticated?: boolean
 }
 
 const workflows = [
@@ -211,7 +212,7 @@ function AnalysisPreview() {
   )
 }
 
-export default function LandingPage({ onFileSelected }: LandingPageProps) {
+export default function LandingPage({ onFileSelected, isAuthenticated = false }: LandingPageProps) {
   const input = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
@@ -223,8 +224,13 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
       setFileError('Please select a video file (MP4, MOV, AVI, MKV).')
       return
     }
-    if (file.size > ANON_MAX_FILE_SIZE_BYTES) {
-      setFileError('Guest uploads are limited to 20 MB. Sign in for up to 150 MB.')
+    const limit = isAuthenticated ? MAX_FILE_SIZE_BYTES : ANON_MAX_FILE_SIZE_BYTES
+    if (file.size > limit) {
+      setFileError(
+        isAuthenticated
+          ? 'Video uploads are limited to 150 MB.'
+          : 'Guest uploads are limited to 20 MB. Sign in for up to 150 MB.',
+      )
       return
     }
     setFileError(null)
@@ -450,7 +456,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
           <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
           <p className="mt-4 text-lead font-medium">Drop your training video here</p>
           <p className="mt-2 text-meta text-muted-foreground">
-            MP4, MOV, AVI, MKV · Up to 20 MB guest / 150 MB signed in
+            MP4, MOV, AVI, MKV · Up to {isAuthenticated ? 150 : 20} MB
           </p>
           <input
             ref={input}
@@ -458,7 +464,7 @@ export default function LandingPage({ onFileSelected }: LandingPageProps) {
             accept="video/*"
             id="analyze-file"
             aria-label="Upload a video to analyse"
-            className="sr-only"
+            hidden
             onChange={(e) => {
               pick(e.target.files?.[0])
               e.target.value = ''

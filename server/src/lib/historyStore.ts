@@ -15,11 +15,16 @@
 import { createHash } from 'node:crypto'
 import { SQL } from 'bun'
 import { logEvent } from './log'
-import { envInt } from './env'
+import { envInt, envString } from './env'
 import { SCHEMA_VERSION, schemaVersionVerdict } from './dbSchema'
-import { applySqlMigrations, loadSqlMigrations } from './migrations'
+import {
+  applySqlMigrations,
+  loadSqlMigrations,
+  MigrationLedgerError,
+  verifySqlMigrations,
+} from './migrations'
 
-const databaseUrl = (process.env.DATABASE_URL ?? '').trim()
+const databaseUrl = envString('DATABASE_URL')
 
 const sql = databaseUrl
   ? new SQL(databaseUrl, {
@@ -237,6 +242,8 @@ export class SchemaTooNewError extends Error {
   }
 }
 
+export const schemaVerifyOnly = (): boolean => envString('SCHEMA_MIGRATION_MODE') === 'verify'
+
 export const ensureInitialized = async (): Promise<void> => {
   if (!sql) return
 
@@ -245,6 +252,26 @@ export const ensureInitialized = async (): Promise<void> => {
       try {
         const migrations = loadSqlMigrations()
         await sql.connect()
+        if (schemaVerifyOnly()) {
+          await sql.begin(async (tx) => {
+            await tx`set transaction read only;`
+            const [meta] = await tx<{ version: number }[]>`
+              select version from coachxyz_schema_meta where id = 1;
+            `
+            if (meta?.version !== SCHEMA_VERSION) {
+              throw new MigrationLedgerError(
+                `Expected schema version ${SCHEMA_VERSION}, found ${meta?.version ?? 'none'}`,
+              )
+            }
+            await verifySqlMigrations(tx, migrations)
+            const [legacy] = await tx<{ pending: boolean }[]>`
+              select exists(select 1 from share_tokens where token_hash is null) as pending;
+            `
+            if (legacy?.pending)
+              throw new MigrationLedgerError('Legacy share token backfill is incomplete')
+          })
+          return
+        }
         // One transaction under an advisory lock: concurrent instances
         // serialize instead of racing on ALTER TABLE, and a failure leaves
         // the schema untouched. The version row is a downgrade guard.

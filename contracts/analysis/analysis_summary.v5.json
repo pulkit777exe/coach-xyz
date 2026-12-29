@@ -246,7 +246,8 @@
   "athlete": {
     "track_coverage": 0.95,
     "mean_confidence": 0.88,
-    "longest_gap_s": 0.2
+    "longest_gap_s": 0.2,
+    "camera_cuts": 0
   },
   "drill_cards": [
     {
