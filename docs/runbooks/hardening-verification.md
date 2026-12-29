@@ -262,3 +262,12 @@ analysis. The resulting eight completed jobs had all 112 S3 artifact checksums
 verified, one anonymous cancellation remained durably cancelled, and both
 execution queues were fully drained. All disposable qualification services were
 stopped after verification.
+
+### Hosted staging qualification — 29 December 2026
+
+- Staging-only revisions `547c83d` and `5c017cd` were pushed with user approval. `main` and the existing production Render services were untouched. The GitHub `staging` environment now requires the repository owner to review deployments and restricts them to `codex/staging`.
+- GitHub Actions run `52491450117` passed the Bun server, Python engine, production container images, PostgreSQL academy workflows and six-persona Chromium qualification (plus guest). The web job failed a formatter check. Revision `5c017cd` corrected formatting and added a publisher image origin regression test; the next web run exposed stale reachability documentation, regenerated from `scripts/webReachability.mjs`.
+- Actual Neon staging PostgreSQL 17.12 was reachable, with 33 public tables and existing staging data. A separate release verification branch was created from the staging parent. Its migration must be verified through a secure provider connection; a local command embedding the credential was rejected by automatic approval review.
+- Actual Auth0 OpenID discovery and Resend domain metadata both returned HTTP 200. The configured Gemini credential returned HTTP 401. No email was sent. Both engine and server had the same failing Gemini key. Staging Vercel lacked its own Auth0 client credentials and backend URL.
+- All four approved ESPN feeds returned HTTP 200 with 77 total articles and zero media entries. News cards display source-supplied images only where specifically licensed. Optional `NEWS_LICENSED_IMAGE_SOURCES` and `NEWS_IMAGE_ORIGINS` support separately licensed image feeds without enabling pending or prohibited headline sources.
+- Local storage remains selectable for a single engine, with a persistent data volume required for retention across restarts. Multi-replica configuration requires a shared database and object store; hosted CI uses isolated PostgreSQL and MinIO for these tests.
