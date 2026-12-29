@@ -81,7 +81,7 @@ than a slow one:
   (`engine/evaluation/harness.py`) before any user traffic; compare against
   the previous implementation with the same annotation/protocol and record
   abstention/confidence outcomes (see
-  [analysis-quality-validation.md](../analysis-quality-validation.md)).
+  [analysis-quality-validation.md](analysis-quality-validation.md)).
 - In staging, dual-run new and old model/prompt settings on synthetic clips;
   persist only the evaluated output, compare schema validity, event counts,
   quality/abstention flags, latency and cost. Never expose shadow output to

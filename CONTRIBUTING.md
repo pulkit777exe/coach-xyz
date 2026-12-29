@@ -1,74 +1,20 @@
-# Contributing to CoachAI
+# Contributing to CoachXYZ
 
-## Development Setup
+## Development
 
-### Server (Node.js/TypeScript)
+1. Read [setup](setup.md), [architecture](ARCHITECTURE.md) and [repository conventions](AGENTS.md).
+2. Create a feature branch and keep changes scoped to the issue.
+3. Use `npm ci` in `web-next/`, `bun install --frozen-lockfile` in `server/`, and install Python dependencies from `engine/requirements.txt` in a virtual environment.
+4. Use isolated database, media and provider test fixtures. Keep environment files and credentials out of Git.
 
-```bash
-cd server
-npm install
-cp .env.example .env
-# Edit .env with your values
-bun install
-bun test
-bun run type-check
-bun run lint
-```
+## Verification
 
-### Engine (Python)
+From the root, run `DATABASE_URL= npm run check` and `npm run build`. For database-independent server tests use `cd server && DATABASE_URL= bun test`. Run the engine tests from `engine/` with `python -m pytest tests -q` and `python -m ruff check .` when the development tooling is installed. Consult [CI parity](docs/runbooks/ci-parity.md) for database, browser and container integration checks.
 
-```bash
-cd engine
-python -m pip install -r requirements.txt
-.venv/bin/python -m pytest tests -q
-```
+Update shared contracts and their consumers together. Follow [schema integrity](docs/runbooks/schema-integrity.md) for migration changes and refresh generated documentation when a checked-in snapshot changes.
 
-### Common
+## Pull requests
 
-```bash
-git checkout -b feature/your-feature
-# Make your changes
-# Run tests
-bun test  # server
-# or
-pytest tests -q  # engine
-# Type-check
-bun run type-check  # server
-# or
-python -m py_compile engine/core/*.py  # engine
-```
+Describe the change, verification, known limitations and any migration or rollback implications. Attach relevant screenshots for UI changes. The [release workflow](docs/runbooks/deploy.md) governs staged and production deployments.
 
-## Pull Request Process
-
-1. Fill out the [pull request template](/.github/pull_request_template.md)
-2. Ensure all checks pass (`bun test`, `bun run lint`, `python -m py_compile`)
-3. Address any feedback from maintainers
-2. Squash merge or rebase squash merge is preferred
-
-## Code Style
-
-### Server (TypeScript)
-
-- Follow the existing code style in the repository
-- Run `bun run lint` before committing
-- Ensure all new functions have JSDoc docstrings
-- Ensure all new public functions are typed
-
-### Engine (Python)
-
-- Follow PEP 8 style guidelines
-- Run `flake8` before committing
-- Ensure all new functions have docstrings
-- Ensure all new public functions have type hints
-
-## Issue Reporting
-
-Use the [issue template](/github/issue_template.md) to report bugs or request features.
-
-## Recognizing Contributors
-
-Contributors are recognized in the README and release notes.
-
-## Code of Conduct
-
-Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report security issues privately using [SECURITY.md](SECURITY.md). Follow the [code of conduct](CODE_OF_CONDUCT.md).

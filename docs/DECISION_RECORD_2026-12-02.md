@@ -41,13 +41,13 @@ Owner decisions received from user. These decisions are binding for implementati
 
 | ID | Decision | Choice | Notes |
 |---|---|---|---|
-| D1 | Newsroom licensing | **Restrict to permitted sources** | Text-only headlines/links; remove images and summary edits; per-source licence registry and kill switch. Implemented. |
+| D1 | Newsroom licensing | **Restrict to permitted sources** | Licensed headlines and links with attribution; separately licensed publisher-supplied images are supported following the 29 December update. Per-source registry and kill switch remain required. |
 | D2 | Stats provider | **Quality review before selection** | Sportradar for official six-sport provenance; SportsDataIO + Sportmonks/Cricsheet for commercial mid-market; BALLDONTLIE prototype only. Budget decision pending. |
 | D3 | Cricket source | **Cricsheet historical; Sportmonks live if needed** | Sportradar if official ICC/ECB/CPL provenance is required. |
 | D4 | Heatmap scope | **Frame-space activity first** | No shot chart, court position, or distance claims until calibration and ball tracking exist. Phase 1 `movement_map` (24×14 hip/foot occupancy, translation-only camera gate) is implemented in the dirty worktree; release gate pending. |
 | D5 | Post-game linkage | **Manual link + context card** | Read-only external context with source, timestamp, attribution; never merge into measured form scores. |
 
-See `docs/PUBLIC_SPORTS_DATA_PLAN_2026-12-03.md` for licensing, quality, and phasing.
+See `docs/SPORTS_DATA.md` for licensing, quality, and phasing.
 
 ## Implementation status (2026-12-02, this session)
 
@@ -65,3 +65,7 @@ See `docs/PUBLIC_SPORTS_DATA_PLAN_2026-12-03.md` for licensing, quality, and pha
 - Do not claim release readiness until clean-worktree gate, staging DB checks, CI parity, and applicable live smoke tests have evidence.
 - Implement in small, independently reviewable changes.
 - Complete release blockers before expanding V2 functionality.
+
+## 29 December 2026 release update
+
+The owner approved the staging-only candidate, free-tier staging setup, and publisher-supplied news images subject to source rights. Hosted CI passed; Render free-tier quota blocks hosted staging until reset. No production deployment is authorized. The owner declined an automatic retry schedule. See [release verification](runbooks/hardening-verification.md).

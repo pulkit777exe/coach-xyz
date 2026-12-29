@@ -1,15 +1,14 @@
-# Coach-XYZ Setup Instructions
+# CoachXYZ Setup Instructions
 
 ## Overview
 
-This document explains how to run the Coach-XYZ system locally. The project has three tiers:
+This document explains how to run the CoachXYZ system locally. The project has three tiers:
 
 - **`engine/`** — Python (3.11+ locally, 3.12-slim in Docker) + FastAPI video-analysis pipeline (MediaPipe + Gemini)
-- **`server/`** — Bun + Elysia middleware (Postgres-backed durable queue, org data layer, Supabase persistence)
+- **`server/`** — Bun + Elysia middleware (Postgres-backed durable queue, org data layer, PostgreSQL persistence)
 - **`web-next/`** — Next.js 16 + React 19 frontend (npm, not bun)
 
-There is **no Android / React Native app** and no `backend/`, `web/`, or root `cli/` directory anymore.
-The CLI tool lives at `engine/cli/`.
+The engine CLI lives at `engine/cli/`.
 
 ## Prerequisites
 
@@ -22,14 +21,15 @@ The CLI tool lives at `engine/cli/`.
 
 ```bash
 cp .env.prod.example .env
-# Fill in DATABASE_URL, SERVICE_TOKEN (+ REQUIRE_SERVICE_TOKEN=1), Auth0 vars.
-# GEMINI_API_KEY is optional: without it the engine still completes analysis
-# from pose measurements and deterministic coaching text.
+# Fill in SERVICE_TOKEN, Auth0 vars and GEMINI_API_KEY (required by Compose interpolation).
+# The development Compose file uses its bundled local PostgreSQL database.
 docker compose up --build
 ```
 
 - Engine: http://localhost:8001 (`/health`)
 - Server: http://localhost:8000 (`/health`, Swagger at `/swagger`)
+- Web: http://localhost:3000
+- PostgreSQL: localhost:5432 (disposable development data by default)
 
 The server depends on the engine being healthy and will wait (`condition: service_healthy`). For a migration-role connection, run `cd server && SCHEMA_MIGRATION_MODE=apply bun run migrate`. Application deployments can then use `SCHEMA_MIGRATION_MODE=verify` with runtime credentials after verifying the matching ledger. See `docs/runbooks/schema-integrity.md`.
 
@@ -39,15 +39,14 @@ The server depends on the engine being healthy and will wait (`condition: servic
 
 ```bash
 cd engine
-python3.11 -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env           # optional: GEMINI_API_KEY, SERVICE_TOKEN, DATA_DIR
 python -m uvicorn main:app --host 0.0.0.0 --port 8001
 ```
 
-`GEMINI_API_KEY` is optional: without it (or when quota is exhausted) the engine
-still completes analysis from pose measurements and deterministic coaching text.
+`GEMINI_API_KEY` is optional for local development. Without a working provider, supported analysis paths use pose measurements, deterministic feedback and explicit review limitations. Live model review requires a valid key.
 Production (`ENVIRONMENT=production`) refuses to start without `SERVICE_TOKEN`.
 
 Run the test suite:
@@ -78,7 +77,7 @@ org (see `server/.env.example`). `RETENTION_DAYS` (default 365) drives the daily
 
 ```bash
 cd web-next
-npm install
+npm ci
 cp .env.example .env.local     # set NEXT_PUBLIC_API_URL, Auth0 vars, NEXT_PUBLIC_SENTRY_DSN, SERVICE_TOKEN
 npm run dev
 ```
@@ -91,18 +90,18 @@ Auth0 is required for `/dashboard/*`, `/account`, and authenticated uploads. Min
 
 `SERVICE_TOKEN` must match the server's value — it authenticates the identity-bearing
 proxy (`web-next/app/api/service/[[...path]]/route.ts`) to the server. Unset only in local dev,
-where the server guard is inert and logs a warning on startup. See ARCHITECTURE.md §6.
+where the server guard is inert and logs a warning on startup. See [architecture authentication](ARCHITECTURE.md#4-authentication-and-authorization).
 
 ## Root orchestration
 
-The repo-root `package.json` drives both TypeScript apps (the engine stays separate):
+Install the repository development tooling with `npm ci` from the root. The repo-root `package.json` drives both TypeScript apps (the engine stays separate):
 
 ```bash
 npm run dev          # node .scripts/dev.mjs: server (:8000) + web (:3000)
-npm run check        # typecheck + lint + tests + format check (both TS apps)
+DATABASE_URL= npm run check # typecheck + lint + tests + format check (both TS apps)
 npm run typecheck    # server tsc + web tsc
 npm run lint         # server eslint + web eslint
-npm run test         # server bun test + web vitest
+DATABASE_URL= npm run test  # server unit tests + web vitest without live DB
 npm run build        # web next build
 npm run smoke        # server live HTTP smoke (needs .env + running server + Neon DB)
 ```
@@ -118,6 +117,7 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `GEMINI_MIN_INTERVAL_S` / `GEMINI_TIMEOUT_S` / `GEMINI_THINKING_BUDGET` | engine | `2` / `240` / `0` | no |
 | `DATA_DIR` | engine | `./data` | no (persistent disk in production) |
 | `STORAGE_BACKEND` | engine | `local` (`s3` for S3-compatible buckets) | no |
+| `ENGINE_STATE_DATABASE_URL` | engine | empty (SQLite state) | yes for shared PostgreSQL/S3 execution |
 | `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT_URL` (+ AWS creds) | engine | — | yes (when `STORAGE_BACKEND=s3`) |
 | `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no (the server caps browser uploads lower: 150 MB signed in, 20 MB guest) |
 | `ENVIRONMENT` | engine | `development` | no (`production` enforces the token + CORS checks) |
@@ -213,11 +213,11 @@ selection.
 
 ```bash
 cd engine   && python -m pytest tests/ -q
-cd server   && bun test
+cd server   && DATABASE_URL= bun test
 cd web-next && npm test
 ```
 
-Or run everything TypeScript with `npm run check` from the repo root (adds
+Or run everything TypeScript with `DATABASE_URL= npm run check` from the repo root (adds
 `tsc --noEmit`, eslint, and prettier checks). The live smoke suite
 (`server/scripts/smokeOrgHttp.ts`) needs `.env` + a running server backed by
 Neon. DB-integration tests run against the live DB locally (Bun autoloads

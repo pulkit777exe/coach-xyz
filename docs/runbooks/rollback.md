@@ -2,7 +2,7 @@
 
 Use when a release is bad and rolling forward is slower than going back.
 Record the deployed revisions (web, server, engine) and the database schema
-version before you start. Automatic Git deploys are disabled; releases are
+version before you start. Repository configuration disables automatic Git deploys. Confirm provider settings before any rollback; releases are
 dispatched from `.github/workflows/deploy.yml` with an explicit SHA and
 environment approval. Platform rollback actions stay available in the Vercel
 and Render dashboards.
@@ -13,7 +13,7 @@ and Render dashboards.
 |---|---|---|
 | Web | Vercel | Deployments → the last good deployment → **Promote to Production** (instant alias move), or redeploy the previous commit. |
 | Server | Render | Service → Deploys → the last good deploy → **Rollback**, or deploy the previous commit. |
-| Engine | Render | Same as the server. Engine SQLite uses `CREATE TABLE IF NOT EXISTS`, so an older engine tolerates newer additive columns. |
+| Engine | Render | Same as the server. Confirm the engine state schema and storage compatibility first, especially when using shared PostgreSQL execution. |
 | Database | Postgres | **Not** rolled back automatically. See below. |
 
 ## Database compatibility (the part that bites)
@@ -21,8 +21,7 @@ and Render dashboards.
 `coachxyz_schema_meta.version` is the schema version this build expects
 (`SCHEMA_VERSION` in `server/src/lib/dbSchema.ts`). At boot:
 
-- DB version **equal or older** → the server applies the idempotent schema and
-  continues.
+- DB version **equal or older** → apply-mode startup runs pending ordered migrations; verify-mode startup requires an exact, complete migration ledger.
 - DB version **newer** than the build → the server logs
   `SchemaTooNewError` and exits. This is deliberate: an old build must not
   write against a newer schema.

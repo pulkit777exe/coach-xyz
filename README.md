@@ -1,74 +1,35 @@
-# CoachAI
+# CoachXYZ
 
-An AI-powered video analysis platform for sports coaching.
+CoachXYZ is an evidence-aware sports video analysis and coaching workspace for individual athletes and academies. It supports baseball, basketball, cricket, football, hockey and tennis.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![GitHub repo stars](https://img.shields.io/github/stars/coachai/coachai.svg)](https://github.com/pulkit777exe/coach-xyz/stars)
-[![GitHub forks](https://img.shields.io/github/forks/coachai/coachai.svg)](https://github.com/pulkit777exe/coach-xyz/forks)
+[![CI](https://github.com/pulkit777exe/coach-xyz/actions/workflows/ci.yml/badge.svg?branch=codex%2Fstaging)](https://github.com/pulkit777exe/coach-xyz/actions/workflows/ci.yml) [MIT license](LICENSE)
 
-## Quick Start
+## What the application does
 
-```bash
-# Server (Node.js/TypeScript)
-cd server && bun install
-cp .env.example .env
-bun dev
+- Upload a clip, identify the athlete, run analysis and review timestamped findings and annotated video.
+- Review measured and uncertain evidence, ask follow-up questions, and turn actionable feedback into practice objectives.
+- Manage academy teams, students, staff, schedules, attendance, reports and player progress with scoped access for coaches and athletes.
+- Follow licensed sports headlines and publisher-supplied images where available.
 
-# Engine (Python)
-cd engine && python -m pip install -r requirements.txt
-.venv/bin/python -m uvicorn main:app
-```
+## Get started
 
-## Badges
+Follow [local setup](setup.md) to configure PostgreSQL, Auth0, the engine and the web app. The engine can use persistent local storage or an S3-compatible bucket. Gemini and Resend credentials enable model review and email respectively.
 
-| Badge | Status |
-|------|--------|
-| **License** | [MIT](LICENSE) |
-| **Tests** | Server: [![Tests](https://github.com/coachai/coachai/actions/workflows/ci.yml/badge.svg)](https://github.com/coachai/coachai/actions/workflows/ci.yml) |
-| **Engine Tests** | [![Tests](https://img.shields.io/badge/Engine-pytest- orange.svg)](https://github.com/coachai/engine/actions/workflows/tests.yml) |
-| **Security** | [Security Policy](SECURITY.md) |
+| Component | Stack | Directory |
+| --- | --- | --- |
+| Web | Next.js 16, React 19, TypeScript, Tailwind 4 | `web-next/` |
+| API and worker | Bun, Elysia, PostgreSQL | `server/` |
+| Analysis | Python, FastAPI, MediaPipe, Gemini | `engine/` |
+| Shared contracts | Versioned JSON definitions | `contracts/` |
 
-## OSS Readiness
+From the repository root, `npm run dev` starts the web and API. Start the engine separately or use Docker as explained in [setup](setup.md). Use `DATABASE_URL= npm run check` for TypeScript checks, lint, tests, contracts, architecture and formatting.
 
-This project is intended to be an open-source AI coaching tool. See the [Code of Conduct](CODE_OF_CONDUCT.md) for contribution guidelines.
+## Documentation
 
-### Supported Versions
+- [Documentation index](docs/README.md) — product, engineering and operations guides.
+- [Architecture](ARCHITECTURE.md) — service boundaries, data model and request flows.
+- [Deployment](docs/runbooks/deploy.md) — staging and production configuration.
+- [Release verification](docs/runbooks/hardening-verification.md) — latest verified evidence and remaining gates.
+- [Contributing](CONTRIBUTING.md), [security](SECURITY.md), [code of conduct](CODE_OF_CONDUCT.md), [changelog](CHANGELOG.md).
 
-| Version | Supported |
-| ------- | :--------: |
-| main | :white_check_mark: |
-
-## Projects
-
-### Server
-
-- Next.js 16 App Router + React 19 + TS + Tailwind v4
-- Elysia API framework + BullMQ orchestration
-- Supabase persistence + Resend email
-
-### Engine
-
-- Python FastAPI + MediaPipe + Gemini
-- Video analysis pipeline
-- Multi-sport scoring configs
-
-### Sports
-
-- Baseball, Basketball, Cricket, Football, Hockey, Tennis
-- Per-sport scoring configuration JSON
-
-## Contributing
-
-Please see [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, code style, and pull request process.
-
-### Code of Conduct
-
-Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-
-## Security
-
-Please see [SECURITY.md](SECURITY.md) for reporting vulnerabilities and supported versions.
-
-## Changelog
-
-Please see [CHANGELOG.md](CHANGELOG.md) for release history.
+The staging candidate passed all six hosted CI jobs on 29 December 2026. Live staging deployment remains blocked by Render free-tier capacity, and actual Gemini inference and Auth0 staging login require valid credentials. See the release verification runbook before promoting any revision.

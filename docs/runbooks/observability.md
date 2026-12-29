@@ -10,7 +10,7 @@ this runbook defines the contract they should consume.
 | -------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Browser request      | `x-request-id` header (generated if absent) | Server response header, JSON logs, audit rows (`correlation_id`), forwarded to engine          |
 | Durable analysis job | `server_jobs.key` / `server_job_id`         | `server_jobs`, `job_attempts`, `job_events`, outbox payload, logs, engine `x-request-id`       |
-| Engine job           | `engine_job_id` (equals the server job id)  | Engine SQLite `jobs`/`events`/`job_artifacts`, engine logs, server logs                        |
+| Engine job           | `engine_job_id` (equals the server job id)  | Engine SQLite or PostgreSQL `jobs`/`events`/`job_artifacts`, engine logs, server logs                        |
 | Engine stages        | `stage`, `version`                          | Engine `stage.started` / `stage.completed` events (versions come from `engine/core/stages.py`) |
 | Artifacts            | `name`, `key`, `sha256`, `size_bytes`       | Engine `artifact.ready` events and `job_artifacts` registry                                    |
 | Outbox delivery      | event `id`, `aggregate_key`, `dedupe_key`   | `outbox_events`, `outbox_*` logs/metrics                                                       |

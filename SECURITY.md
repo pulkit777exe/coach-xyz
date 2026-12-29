@@ -12,28 +12,12 @@ Please report security vulnerabilities through GitHub's private security advisor
 
 We aim to acknowledge reports within 5 business days and provide a remediation timeline after triage.
 
-## Troubleshooting
+## Security controls and release verification
 
-### Common Issues
+- Auth0 sessions establish identity. The API verifies service credentials, signed attribution and scoped capabilities for private data and media.
+- PostgreSQL holds durable job state and organization data. Server authorization, tenant scoping and audit redaction are covered by tests.
+- Keep `SERVICE_TOKEN`, database credentials, Auth0 secrets, Gemini and Resend credentials in protected environment settings. See [secret rotation](docs/runbooks/secrets-rotation.md).
+- Run dependency audits and the full CI workflow on the exact intended revision. Staging and production approval are recorded in the [release runbook](docs/runbooks/deploy.md).
+- Use [privacy requests](docs/runbooks/privacy-requests.md) for export and deletion workflows, and [disaster recovery](docs/runbooks/disaster-recovery.md) for recovery drills.
 
-**Database Connection Failed**
-- Ensure PostgreSQL is running: `docker compose up -d database`
-- Check connection string in `.env` file
-- Verify `DATABASE_URL` is set correctly
-
-The application is Redis-free; there is no Redis service or `UPSTASH_*`
-variable to configure. Job state, share tokens, report jobs and org data live in
-Postgres, and rate limiting is a bounded in-memory limiter per instance (see
-`docs/DURABLE_STATE.md`).
-
-**Node.js Version Mismatch**
-- Ensure Node.js 20+ is installed
-- Use `nvm use 20` or `fnm use 20`
-
-**Python Version Mismatch**
-- Ensure Python 3.11+ is installed
-- Use `pyenv install 3.11.0` and `pyenv global 3.11.0`
-
-**Pre-commit Hooks Failing**
-- Run `pre-commit autoupdate` to update hooks
-- Run `pre-commit run --all-files` to run all hooks manually
+The 29 December staging candidate passed hosted CI. This does not establish production provider configuration, privacy compliance or vulnerability-free operation. See [release verification](docs/runbooks/hardening-verification.md) for outstanding checks.

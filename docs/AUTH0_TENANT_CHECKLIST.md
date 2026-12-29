@@ -1,8 +1,7 @@
 # Auth0 Tenant Checklist
 
 Provisioning checklist for the Auth0 tenant backing CoachXYZ (`@auth0/nextjs-auth0`
-v4, env-driven — see `web-next/lib/auth0.ts`). Complete top to bottom when
-creating a tenant or rotating credentials.
+v4, env-driven — see `web-next/lib/auth0.ts`). Complete when creating or rotating credentials. Use a separate regular web application for staging and production. The staging Vercel project had a session secret but still lacked a configured Auth0 client as of 29 December 2026.
 
 ## 1. Tenant
 
@@ -13,7 +12,7 @@ creating a tenant or rotating credentials.
 ## 2. Application (Regular Web Application)
 
 - [ ] Application type: Regular Web Application.
-- [ ] Allowed Callback URLs (one per environment, comma-separated):
+- [ ] Allowed Callback URLs (configure only the URL for the corresponding application):
   - local: `http://localhost:3000/auth/callback`
   - staging: `https://coachxyz-staging.vercel.app/auth/callback`
   - prod: `<APP_BASE_URL>/auth/callback`

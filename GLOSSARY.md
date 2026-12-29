@@ -22,16 +22,17 @@ depth, seam, adapter, leverage, locality).
 - **page shell** — the single RSC helper owning session + gate + org context + fetchers + fallback for dashboard pages.
 - **detection seam** — the one pose-candidate module with tuning options (scan vs tracking presets) (`engine/core`).
 - **session registry** — the engine module owning scan-session resolve, scan-result store, progress, eviction, teardown (`engine/core`).
-- **analysis driver** — the single staged pipeline (`engine/core/pipeline.py`: prepare → track → candidates → judge → result → render → publish) crossed by server, CLI, and retries; job state in engine SQLite.
+- **analysis driver** — the single staged pipeline (`engine/core/pipeline.py`: prepare → track → candidates → judge → result → render → publish) crossed by server, CLI, and retries; job state in engine SQLite or shared PostgreSQL.
 - **user-job adapter** — the server adapter owning the curatorial handler chain (params → guard → store → audit → errors) behind `withUserJob` (`server/src/lib/userJob.ts`).
 - **analysis policy** — the server module owning org quota/tier/usage + retention policy, split from the analyses persistence seam (`server/src/lib/analysisPolicy.ts`).
 - **org subdomains (web)** — per-domain entity facades under `web-next/lib/org/` (students, attendance, schedule, reports, objectives, findings, compete, plans, wellness, subscription, performance, overview, email) re-exported via the `lib/org.ts` shim.
 - **capability kernel** — the server adapter owning the browser-direct route chain (rate gate → job access → engine error map) (`server/src/lib/capability.ts`).
 - **player scope** — the server adapter owning the self-scoped chain (verified guard → linked scope → uniform linked handling) (`server/src/lib/playerScope.ts`).
-- **scoring** — the engine module owning criterion + weighted-composite form scoring (`engine/core/scoring.py`).
-- **biomechanics** — the engine module owning nearest-track metric attach + injury-risk delegation (`engine/core/biomechanics.py`).
+- **scoring** — the engine module owning criterion + weighted-composite form scoring (`engine/core/result.py`).
+- **biomechanics** — the engine module owning nearest-track metric attach + injury-risk delegation (`engine/core/measure.py`).
 - **storage backend** — the engine seam with Local/S3 adapters behind capability methods (`engine/core/storage.py`).
-- **analysis summary read model** — the deep web module normalizing `summary_json` into a typed semantic view for analysis surfaces (`web-next/lib/analysisSummary.ts`); `analysisDisplay.ts` remains formatting-only.- **route kernel (engine)** — shared JSON-route preambles in `engine/main.py` + `engine/core/errors.py` (content guard, body parse, job lookup, summary check, Gemini map, timestamp refs).
+- **analysis summary read model** — the deep web module normalizing `summary_json` into a typed semantic view for analysis surfaces (`web-next/lib/analysisSummary.ts`); `analysisDisplay.ts` remains formatting-only.
+- **route kernel (engine)** — shared JSON-route preambles in `engine/main.py` + `engine/core/errors.py` (content guard, body parse, job lookup, summary check, Gemini map, timestamp refs).
 - **curation policy** — pure findings/clips rules in `server/src/lib/findingsPolicy.ts` + `clipsPolicy.ts`, split from the persistence seam (single-transaction `createClip`).
 - **notifications split** — store (`notificationsStore.ts`) vs fan-out (`notificationsEvents.ts`); the worker calls `notifyAnalysisOutcome()` directly and SSE listens on an in-process EventEmitter.
 - **profile data** — `web-next/lib/useStudentProfileData.ts` owning StudentProfile's server-data states + loaders.

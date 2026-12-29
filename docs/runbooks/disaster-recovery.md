@@ -1,14 +1,10 @@
 # Disaster recovery checklist
 
-Status: local DR procedures and drills consolidated 2026-12-28 (Architecture
-V2 Phase 13). Hosted managed-provider backup/PITR and object-storage restore
-remain unverified and are required before claiming production recovery
-guarantees. Companion docs: [BACKUP_RESTORE.md](../BACKUP_RESTORE.md),
+Status: isolated local database/media recovery and managed Neon staging snapshot restore passed on 29 December 2026. Hosted bucket recovery, production PITR and measured recovery objectives remain open. See [verification evidence](hardening-verification.md). Companion docs: [BACKUP_RESTORE.md](../BACKUP_RESTORE.md),
 [rollback.md](rollback.md), [capacity.md](capacity.md).
 
 CI note: the `postgres` job performs a `pg_dump -Fc` → restore into a fresh
-database → `verifyMigration.ts` rehearsal on every run. Hosted provider PITR
-and object-storage restore still require the manual drill below.
+database → `verifyMigration.ts` rehearsal on every run. Production PITR and hosted object-storage recovery still require the manual drill below.
 
 ## 1. Recovery objectives (proposed, confirm with product)
 
@@ -114,7 +110,7 @@ Run on an isolated branch/database and record results in
 - [ ] Alerting on backup failure and `/health/deep` dependency loss configured
       in the chosen monitoring stack.
 
-### Local evidence already available
+### Recovery evidence already available
 
 - 2026-12-23/26: local Postgres 17/16 synthetic dump → restore drills passed
   (schema init, row checks, retention regression); see
@@ -122,3 +118,5 @@ Run on an isolated branch/database and record results in
 - 2026-12-27: isolated managed Neon staging branch schema 3 → 5 upgrade with a
   pre-upgrade recovery branch, row counts preserved; see
   [hardening-verification.md](hardening-verification.md).
+
+- 2026-12-29: schema 6 local backup/restore and shared engine/S3 artifact recovery passed. Neon staging snapshot restored into a separate branch with source counts preserved. See [release verification](hardening-verification.md).

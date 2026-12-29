@@ -18,6 +18,13 @@ Layout:
   route floors mirrored by `server/src/lib/{userRoles,orgMembers,permissions}.ts`
   and `web-next/lib/{userRoles,members,permissions}.ts`.
 
+- `api/route_permissions.v1.json` — route permission floors and scopes.
+- `api/errors.v1.json` — shared error codes and response conventions.
+- `api/job_states.v1.json` — durable job lifecycle and terminal state semantics.
+- `api/upload.v1.json` — upload capabilities, constraints and request shapes.
+- `api/chat.v1.json` — chat and stream message contract.
+- `api/pagination.v1.json` — shared pagination contract.
+
 Rules:
 
 1. Additive fields within a contract version are allowed.

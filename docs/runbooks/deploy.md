@@ -1,8 +1,12 @@
-# Production deploy runbook
+# Staging and production deploy runbook
 
 End-to-end steps for the three-tier deploy: **web on Vercel**, **server and
 engine on Render**, **Postgres** (Neon/Supabase), plus Auth0, Resend, Gemini
 and Sentry. Keep secrets in the platform dashboards — never in this file.
+
+## Current staging status
+
+On 29 December 2026 the exact staging candidate `0661c8c` passed hosted CI. GitHub staging reviewers and branch restriction are configured. The separate Vercel project is configured for `web-next` but has no deployed revision, and the Render workspace rejected creation of staging services because free usage was exhausted. Wait for the free quota reset, then create isolated services and provision staging Auth0 and a valid Gemini key. The prior production Render services tracked `main` with automatic deployments enabled. Correct provider configuration before a production promotion. See [verification evidence](hardening-verification.md).
 
 ## 0. Accounts and inputs
 
@@ -56,7 +60,7 @@ schema version before dispatching so rollback targets stay identifiable.
 Run from the repo root unless noted:
 
 ```bash
-npm run check                       # typecheck + lint + tests + format
+DATABASE_URL= npm run check # typecheck + lint + tests + format
 cd engine && python -m pytest tests -q
 docker compose -f docker-compose.prod.yml config --quiet   # compose validity
 ```
@@ -87,7 +91,7 @@ Deploy `render.yaml` or create a Docker web service with `rootDir: engine`.
 | `SERVER_URL` | the production web origin (CORS) |
 | `SENTRY_DSN` | optional |
 
-Attach a persistent disk at `/app/data`. Verify:
+For single-instance local storage, attach a persistent disk at `/app/data` when media must survive restarts. Free staging uses ephemeral SQLite and media, suitable only for disposable qualification. For shared execution select S3 and a dedicated PostgreSQL state schema following [shared engine state](engine-shared-state.md). Verify:
 
 ```bash
 curl -s https://<engine>/health

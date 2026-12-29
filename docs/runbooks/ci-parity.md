@@ -2,7 +2,7 @@
 
 This runbook documents the **expected** local commands and environment prerequisites to mirror CI, based on repo scripts and `.github/workflows/ci.yml`.
 
-The local release work exercised Node 22.24.0 with a lockfile install, TypeScript checks, lint, 1,006 Vitest cases and a production build. Hosted CI and provider-specific staging remain separate release gates.
+The December 29 release candidate passed hosted CI on all six jobs, including the web production build and 1,039 Vitest cases. Provider-specific staging remains a separate gate. See [verification evidence](hardening-verification.md).
 
 ## CI sources of truth
 
@@ -68,7 +68,7 @@ bun install --frozen-lockfile
 bun audit
 bun run type-check
 bun run lint
-bun test
+DATABASE_URL= bun test
 
 # Liveness load smoke (matches CI server job)
 PORT=18000 SERVICE_TOKEN=ci-load-token ENGINE_URL=http://127.0.0.1:18001 \
@@ -209,10 +209,10 @@ pytest tests -q
 From repo root (Node/npm + Bun required where invoked):
 
 ```bash
-npm run check      # typecheck + lint + test + format:check
+DATABASE_URL= npm run check # typecheck + lint + test + format:check
 npm run typecheck
 npm run lint
-npm run test
+DATABASE_URL= npm run test
 npm run build      # web-next build
 npm run smoke      # server live HTTP smoke (needs .env + running server + DB)
 npm run contracts:check

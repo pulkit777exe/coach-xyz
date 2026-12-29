@@ -18,12 +18,14 @@ Verified against <https://render.com/docs/free> and
 
 ## Services
 
+The production names below are those declared in `render.yaml`. Actual connected services observed on 29 December were `coached-server` and `coached-engine`; verify dashboard plan, disk and revision before changing a deployment.
+
 | Service | Plan | Notes |
 | --- | --- | --- |
 | `coachai-server` (prod) | **Free** | API + Postgres queue worker |
 | `coachai-engine` (prod) | Starter (paid) | Always on, 20 GB persistent disk |
-| `coachxyz-staging-server` | **Free** | Staging API |
-| `coachxyz-staging-engine` | **Free** | Local SQLite/media are ephemeral |
+| `coachxyz-staging-server` | **Free (planned)** | Isolated staging API; creation blocked by exhausted quota on 29 December |
+| `coachxyz-staging-engine` | **Free (planned)** | Creation blocked by quota; local SQLite/media are ephemeral |
 | `web-next` | Vercel | Not on Render; public pages do not call the API for anonymous visitors |
 
 ## What wakes a service
@@ -40,22 +42,21 @@ Verified against <https://render.com/docs/free> and
   keep-alive. Monitor the Vercel frontend instead if you want a signal without
   waking Render. (Owned by the user; handled separately.)
 
-Nothing in the engine wakes the server: the server never sets a webhook
-`callback_url`, and the engine only calls out when one is configured.
+The engine may call a configured webhook callback. Account for that traffic and the durable API reconciliation loop when estimating wake usage.
 
 ## Queue behavior when the server sleeps
 
 - **Queued** jobs are durable in Postgres `server_jobs`; sleep only delays them
   until the next wake.
 - **Running** jobs can be interrupted mid-claim. On wake, boot-time recovery
-  requeues claims older than 13 minutes (or fails jobs that exhausted their
+  reclaims jobs whose durable leases expired (or fails jobs that exhausted their
   attempts), then the drain runs. The engine job itself is idempotent by
   `engine_job_id`, so a retry attaches to the existing work instead of
   duplicating it.
 - A client retry of `POST /api/analyze-video` or `/api/me/analyze` carries an
   `Idempotency-Key`; the server returns the first job for that caller/key
   instead of admitting a second one.
-- Worst case after a sleep: an interrupted analysis waits up to 13 minutes
+- Worst case after a sleep: an interrupted analysis waits for service wake and lease expiry
   before recovery, unless a user request reconciles it first via status polling.
 
 ## Neon

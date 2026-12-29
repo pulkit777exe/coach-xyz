@@ -1,10 +1,10 @@
 # Production hardening verification and rollout
 
-Status as of 2026-12-28: V2 Phases 2–15 increments are implemented locally (contracts, migrations, durable leases/outbox, artifacts, stages/providers/checkpoints, quality/abstention harness, pipeline UX, shared rate limits, metrics/request correlation, feature flags, dual-secret rotation, JUnit-gated DB CI, capacity/DR/rollout runbooks). The original hardening revision passed hosted CI.
-The subsequent schema 5 release includes versioned migrations, durable job
-leases, transactional outbox delivery, shared contracts, and artifact integrity
-verification. Isolated managed-database rehearsal has passed. Hosted staging
-application deployment, provider integrations and approval remain release gates.
+## Current release status (29 December 2026)
+
+**Candidate:** `0661c8c485f548944818cd4623b39b76a5e260bb` on `codex/staging`. All six [hosted CI jobs](https://github.com/pulkit777exe/coach-xyz/actions/runs/52492553816) passed. Local full checks, six browser personas plus guest, shared execution and S3-compatible media tests, schema 6 backup/restore and managed Neon snapshot recovery passed. Earlier measurements below are retained as dated checkpoints.
+
+**Remaining release gates:** Render free-tier quota blocks isolated staging deployment. Auth0 staging client configuration is incomplete, Gemini returns HTTP 401, hosted application migration and full provider-backed browser/media flows remain pending, and independent annotated quality validation is still required. Production provider auto-deploy settings need alignment with repository release controls. Production was not deployed. See [deployment](deploy.md) and [release gates](release-gate-v2.md).
 
 ## Local results
 
@@ -91,7 +91,7 @@ The principal-engineering review identified and fixed out-of-order webhook deliv
 
 The execution-state inventory CLI provides a read-only reconciliation manifest for SQLite migration rehearsal. The isolated PostgreSQL import rehearsal now preserves and reconciles all six SQLite tables and both sequence high-water marks with idempotent replay. The initial rehearsal left the runtime backend and distributed worker fencing open. The December 29 qualification below supersedes that status. SQLite still requires one authoritative engine instance.
 
-Hosted CI, staging and production qualification, managed provider backups and media recovery, hosted observability configuration, annotated sports datasets, privacy counsel review and deployment approvals remain open. Local runs use synthetic fixtures and the working tree; hosted release evidence must reference a committed revision.
+At this earlier checkpoint hosted CI, managed recovery and staging qualification were open. The current release status above supersedes that checkpoint. Hosted media recovery, observability, annotated sports datasets, privacy counsel review and deployment approvals remain open. Local runs use synthetic fixtures; hosted release evidence must reference a committed revision.
 
 ## Approval gates
 
@@ -222,10 +222,7 @@ CI now provisions PostgreSQL, MinIO and two synthetic engine replicas in the
 browser job. It runs real uploads for all six personas and the guest via
 `PERSONA_MEDIA_FILE`, decoded playback, cancellation and scope checks. The
 synthetic pose/model fixture deliberately avoids external provider calls.
-Hosted CI on the release revision, staging deployment approval, live managed
-provider recovery/capacity and independently annotated sports accuracy remain
-separate release gates. No production deployment or hosted data mutation was
-performed.
+At this local checkpoint hosted CI and managed-provider verification were still pending. See the current release status for their subsequent outcomes and the remaining staging gates.
 
 ## Concurrent workload and failover qualification (2026-12-29)
 
@@ -269,5 +266,9 @@ stopped after verification.
 - GitHub Actions run `52491450117` passed the Bun server, Python engine, production container images, PostgreSQL academy workflows and six-persona Chromium qualification (plus guest). The web job failed a formatter check. Revision `5c017cd` corrected formatting and added a publisher image origin regression test; the next web run exposed stale reachability documentation, regenerated from `scripts/webReachability.mjs`.
 - Actual Neon staging PostgreSQL 17.12 was reachable, with 33 public tables and existing staging data. A separate release verification branch was created from the staging parent. Its migration must be verified through a secure provider connection; a local command embedding the credential was rejected by automatic approval review.
 - Actual Auth0 OpenID discovery and Resend domain metadata both returned HTTP 200. The configured Gemini credential returned HTTP 401. No email was sent. Both engine and server had the same failing Gemini key. Staging Vercel lacked its own Auth0 client credentials and backend URL.
-- All four approved ESPN feeds returned HTTP 200 with 77 total articles and zero media entries. News cards display source-supplied images only where specifically licensed. Optional `NEWS_LICENSED_IMAGE_SOURCES` and `NEWS_IMAGE_ORIGINS` support separately licensed image feeds without enabling pending or prohibited headline sources.
+- Four probed ESPN feeds returned HTTP 200 with 77 total articles and zero media entries. News cards display source-supplied images only where specifically licensed. Optional `NEWS_LICENSED_IMAGE_SOURCES` and `NEWS_IMAGE_ORIGINS` support separately licensed image feeds without enabling pending or prohibited headline sources.
 - Local storage remains selectable for a single engine, with a persistent data volume required for retention across restarts. Multi-replica configuration requires a shared database and object store; hosted CI uses isolated PostgreSQL and MinIO for these tests.
+
+Final hosted gate: `0661c8c485f548944818cd4623b39b76a5e260bb` passed all six jobs in [GitHub Actions run 52492553816](https://github.com/pulkit777exe/coach-xyz/actions/runs/52492553816). The local full check was also green (1,039 web tests, 661 server unit tests and 59 database-gated skips, nine shared contracts, no architecture cycles). The Render service creation request returned HTTP 400 because the workspace had exhausted its free-tier quota; no staging Render service or paid resource was created. The existing Vercel staging project was configured for `web-next` and received a new staging-only service token, but has no deployment yet. The user elected to wait for the next free quota reset and declined automatic rescheduling.
+
+Managed database recovery: actual Neon snapshot `snap-noisy-smoke-bgjln4j8` of staging restored into the independent `staging-recovery-0661c8c` branch. PostgreSQL 17.12, 33 public tables, 1 coach user, 3 organizations and 1 analysis matched both the source staging branch and the separate release verification clone. No parent branch was replaced. The application schema migration on a real staging clone, provider-backed hosted browser journeys, valid Gemini inference and Auth0 login still require the isolated hosting and credentials. The production `main` SHA remained `5b094d88cc83a80e2309ad02be002d3adf0fd5f9`.

@@ -1,12 +1,12 @@
-# Backup & Restore Runbook (§31)
+# Backup and restore
 
 ## What is backed up (and by whom)
 
 | Data | Store | Backup mechanism |
 |---|---|---|
 | `analysis_history`, `findings`, `clips`, `player_events`, `chat_messages`, objectives/plans, seasons/matches, wellness, subscriptions, `audit_logs`, org tables, users | Configured PostgreSQL (`DATABASE_URL`) | Provider-plan-dependent backups and point-in-time recovery; confirm availability and retention with the operator |
-| Server jobs, share tokens, AI-report jobs, privacy requests, daily analysis quotas | PostgreSQL (`server_jobs`, `share_tokens`, `ai_report_jobs`, `privacy_requests`, `usage_records`) | Durable rows; short request-rate counters are instance-local |
-| Engine job/session state, source uploads, rendered videos | Engine SQLite and local persistent disk or S3-compatible object storage | Separate storage backup and restore; database backups do not cover engine media |
+| Server jobs, share tokens, AI-report jobs, privacy requests, daily analysis quotas | PostgreSQL (`server_jobs`, `share_tokens`, `ai_report_jobs`, `privacy_requests`, `usage_records`) | Durable rows; rate counters are instance-local by default or shared via PostgreSQL |
+| Engine job/session state, source uploads, rendered videos | Engine SQLite or PostgreSQL and local persistent disk or S3-compatible object storage | Separate storage backup and restore; database backups do not cover engine media |
 
 ## Restore testing (do this quarterly — an untested backup is not a backup)
 
@@ -22,10 +22,7 @@
 |---|---|---|---|---|
 | 2026-12-23 | Local Postgres 17 test database (shipped schema + academy fixtures) | `pg_dump` → new database → `psql` restore → server `ensureInitialized()` + row checks | **Passed**: `schema_version=1`, `analysis_history=7`, `coach_users=8`, `server_jobs=6`; the app booted against the restored copy | Phase 2 audit |
 
-This proves the dump/restore procedure and that the app can boot on a restored
-schema. It does **not** prove the managed Supabase/Neon backup or PITR path:
-that still needs step 1 above against the real project (dashboard access) and a
-recorded result here.
+This historical drill proves local dump/restore and application boot on that restored schema. The later managed Neon staging snapshot restore is recorded below.
 
 ## Retention
 
@@ -60,8 +57,7 @@ reference disappears. Analysis summaries can outlive the media.
 ## What this does NOT cover (explicit gaps)
 
 - Cross-region copies and backup geography require verification against the configured provider.
-- Rate-limit counters: in-process per instance; a restart resets them. Raise
-  `*_RATE_LIMIT` or add a shared `RateLimitBackend` for multi-instance deploys.
+- Rate-limit counters: in-process per instance; a restart resets them. For multi-instance deployments configure `RATE_LIMIT_BACKEND=postgres`.
 - In-flight job rows: `server_jobs` is durable, but a job lost mid-engine-call is
   re-claimed by `reclaimStuckJobs` (attempts left) or failed by `failStuckJobs`;
   the analysis is reproducible from the source video.
@@ -72,8 +68,7 @@ reference disappears. Analysis summaries can outlive the media.
 A fresh PostgreSQL 16 container exercised all ten server retention policies
 using synthetic rows. A custom-format dump was restored into a separate
 database in the same disposable container. Restored checks returned one
-protected active analysis and two pending cancellation rows. Managed-provider
-backups and S3 object restoration need a separate hosted rehearsal.
+protected active analysis and two pending cancellation rows. Hosted object recovery and production PITR require a separate rehearsal.
 
 
 ### Schema version 3 restore, 2026-12-27
@@ -83,3 +78,7 @@ format and restored to a second database. The restored metadata reported
 schema version 3, nine analysis history rows, and one synthetic privacy
 request. The backup and restore commands used only the local test container.
 This does not establish managed-provider backup recovery or object restoration.
+
+### Schema 6 and managed staging recovery, 2026-12-29
+
+Local schema 6 restore and shared engine/S3 artifact recovery passed. The managed Neon staging snapshot was restored to an independent branch with matching counts for 33 public tables, 1 user, 3 organizations and 1 analysis. The parent remained intact. Production PITR and hosted object recovery still require their own drills. See [hardening verification](runbooks/hardening-verification.md).

@@ -110,88 +110,19 @@ bounded action to the other sports or unrelated football actions.
 - Confirm pricing, access and usage limits with the institution before onboarding paying customers.
 - Record all three deploy revisions before opening access. On databases upgraded from the legacy `reports` table, verify that reports appear in `coach_reports` and preserve backups before rolling back to a build that still writes the old table.
 
-## Local verification, 20 December 2026
+## Current qualification (29 December 2026)
 
-The combined application changes passed the Node 24 web suite serially (973 tests in 105
-files), the Bun server suite with the database disabled (519 tests, 24 database-dependent
-skips), both TypeScript checks and web lint. The Python engine suite passed 219 tests with
-its existing uvloop applied before pytest and ambient proxy environment variables cleared.
-This works around a local Python 3.14 TestClient event-loop stall.
+The exact staging commit passed all six hosted CI jobs, with PostgreSQL, synthetic engine providers, S3-compatible media and Chromium for six authenticated personas plus guest. Role journeys, linked student scope, cross-scope media denial, cancellation, playback and range requests passed. Managed Neon staging snapshot recovery also passed. See [verification evidence](hardening-verification.md) for counts and tested revision.
 
-The standard Next production build remains unverified in this environment. Turbopack
-reported a process-port restriction and unavailable Google Fonts. The webpack fallback
-failed while parsing TypeScript's `--showConfig` child process output. The Render workspace
-listed the existing coached-server and coached-engine services with no separate staging
-service or preview. Local Docker access was also unavailable. Real Postgres integration,
-Auth0 personas, Resend receipt, storage recovery and the consented-footage pilot therefore
-remain open release checks. The four-role tests exercise local route policies and UI behavior.
+Run the hosted journeys above once the isolated Render services exist and valid staging Gemini and Auth0 credentials are configured. The approved free-tier staging plan remains blocked by Render quota. Confirm email delivery only with an approved test inbox. The consented-footage pilot and real provider review still require evidence.
 
-## Isolated staging setup — 20 December 2026
-
-- Source branch: `codex/staging`. The Render Blueprint lives at `render.staging.yaml` and
-  uses separate free server and engine services with ephemeral local media. The production deploy
-  workflow still targets main/master only. CI also runs for the staging branch.
-- Database: fresh `coachxyz-staging` Neon project (Postgres 17), with a dedicated
-  `coachxyz_staging_app` database and separate synthetic integration-test databases.
-- Frontend: dedicated Vercel project `coachxyz-staging`, verified domain
-  `https://coachxyz-staging.vercel.app`. Its service token and Auth0 session secret
-  are generated independently and stored in project secrets.
-- The temporary free Render engine uses its public HTTPS URL and shared service token. Upgrade to a paid engine with a persistent disk before restart-recovery validation.
-  Auth0 admin sign-in is required to configure the separate staging application and connection.
-  Keep test accounts and external email/model credentials isolated.
-
-Database-backed verification completed locally against the new Neon project:
-
-- Fresh-schema academy suite: 11 passed, including the DDL dependency regression,
-  assignment follow-up, attendance and queue transactions, cancellation, retention,
-  byte-range media and legacy report migration.
-- Separate four-role HTTP test: 47 assertions passed for invitations, team access,
-  objectives, attendance, report creation and player isolation. It exposed an absolute-URL
-  membership guard defect, now corrected.
-- Authenticated organization smoke: 51 checks passed. Email routes returned their expected
-  configuration error because real mail delivery was intentionally disabled.
-- Synthetic media smoke: real Bun server and FastAPI engine, test database and temporary
-  local media storage passed upload, tracking selection, analysis completion, byte ranges,
-  rerun and deletion. The fixture uses mocked pose/model outputs.
-
-Hosted browser sessions with actual Auth0 personas, persistent-disk restart, real model
-quality and approved inbox delivery remain release gates.
-
-The first staging CI run passed engine and academy Postgres jobs. The server/web dependency
-checks detected advisory versions of semver and Vite. The staging lockfiles now pin semver
-7.8.6 (6.3.2 for existing 6.x web consumers) and Vite 8.3.7. Local Bun and npm audits both
-reported zero vulnerabilities after regeneration. CI on `codex/staging` is now green
-(engine, server, academy Postgres and web build).
-
-## Staging follow-up — 21 December 2026
-
-- Render's approved Blueprint sync still lists no managed resources. Direct creation of the isolated free engine was rejected because the workspace's free-tier usage quota is exhausted. Hosted engine/server and browser verification remain blocked by compute capacity and the separate Auth0 staging application's configuration.
-- The responsive sidebar, brand, theme switch, role-gated navigation and player section links were inspected in a local browser using synthetic personas. This confirms rendering and navigation presentation; the browser fixture does not exercise hosted sign-in.
-- The expanded academy Postgres integration exercises owner, head coach, junior coach, and linked and foreign player identities, including coach-reviewed findings, assignments, follow-up clip access, and role and team boundaries. Run it on a fresh test database with the private media fixture URL; reused databases contain migration markers and durable queue rows that can invalidate fresh-schema assertions.
-- Fresh database verification completed with **12 passing tests, 138 assertions, zero failures** on the isolated Neon project. The expanded role HTTP journey passed alongside report migration, attendance transactions, job queue and cancellation, artifact cleanup, private range downloads and quota counters. Media fixture URL: local loopback on port 18001. Hosted browser verification is still pending.
-
-## Staging follow-up — 22 December 2026
-
-Local browser verification with the current four-role model now passes against a fresh local
-Postgres: six synthetic personas (owner, head coach, junior coach on Team A, junior coach on
-Team B, two linked players) authenticate with their expected roles; each sees exactly its
-scoped roster; cross-team student detail is 404, permission floors are 403/200 as pinned;
-114 owner/coach/player/public routes were walked at desktop and mobile widths with no layout
-overflow, no dark-mode mismatches, and working sidebar/drawer keyboard interactions. This
-supersedes the earlier presentation-only inspection, but still uses synthetic local sessions,
-not hosted Auth0 sign-in.
-
-Staging configuration still required (external dashboards, not repo code):
-
-| Surface | Required values / action |
+| Provider | Required staging setup |
 | --- | --- |
-| Render Blueprint | Branch `codex/staging`, custom Blueprint path `render.staging.yaml` (root `render.yaml` is production). Create both free services, or upgrade the engine to a paid instance with a persistent disk at `/app/data` before restart-recovery checks. |
-| Render engine | `SERVICE_TOKEN` (same value everywhere); optional `GEMINI_API_KEY`, `SENTRY_DSN`. |
-| Render server | `SERVICE_TOKEN`, `ENGINE_URL` (public HTTPS engine URL), `DATABASE_URL` (Neon staging), and after verification `RESEND_API_KEY`, `RESEND_FROM_DOMAIN` (full sender address or bare verified domain), `RESEND_FROM_NAME`. |
-| Vercel | `NEXT_PUBLIC_API_URL` (Render server HTTPS origin, no trailing slash, set **before** build), `SERVICE_TOKEN`, `APP_BASE_URL=https://coachxyz-staging.vercel.app`, `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_SECRET`; redeploy after changes. |
-| Auth0 | Separate staging application; callback `https://coachxyz-staging.vercel.app/auth/callback`, logout and web origin `https://coachxyz-staging.vercel.app`; staging connection and synthetic owner/coach/player users. |
-| Resend | Verify the staging sending domain (SPF/DKIM), create a staging API key, send only to approved test inboxes. |
+| PostgreSQL | Isolated staging clone and verified schema 6 migration ledger. |
+| Render engine | Isolated free service with shared service token, valid Gemini key and temporary local media. Configure persistent/shared storage independently for durability tests. |
+| Render API | Staging database connection, engine HTTPS URL, web origin and shared service token. |
+| Vercel | `web-next` root, staging server origin before build, independent Auth0 client and session secret, staging service token. |
+| Auth0 | Separate staging web application and callback/logout URLs. Synthetic owner, both coach roles and linked players. |
+| Resend | Verified sender and approved test recipient. |
 
-After services exist, verify `https://<server>/health/deep` (with `x-service-token`) reports
-database, engine and queue OK, and record the exact deployed revisions for web, server and
-engine.
+Follow [deploy](deploy.md) and [release gates](release-gate-v2.md) for exact revision and approval requirements.

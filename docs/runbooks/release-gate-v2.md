@@ -1,13 +1,13 @@
 # Release gate / V2 readiness checklist
 
-Status: draft checklist for CoachXYZ release hardening and V2 increments. Use on a clean baseline branch/worktree; do not treat dirty-worktree local runs as release evidence.
+Use this checklist for the exact revision intended for deployment. The current evidence and blockers are maintained in [hardening verification](hardening-verification.md).
 
 ## 1. Local/CI gates (required before release)
 
 Run from repo root unless noted.
 
 ```bash
-npm run check            # typecheck + lint + tests + format:check (server + web-next)
+DATABASE_URL= npm run check # typecheck + lint + tests + format:check (server + web-next)
 npm run build            # web-next next build
 node contracts/verify.mjs
 cd server && DATABASE_URL= bun test  # server unit suite (DB suites skip)
@@ -15,7 +15,7 @@ cd web-next && npm test -- --no-file-parallelism
 cd engine && .venv/bin/pytest tests -q
 ```
 
-Mandatory DB suites run in the CI `postgres` job and are guarded by
+Mandatory DB suites run in the CI PostgreSQL and browser persona jobs and are guarded by
 `bun scripts/assertJunit.ts` (skipped/empty tests fail). Locally follow
 `docs/runbooks/ci-parity.md#postgres-ci-job-postgres`. Capacity gates follow
 `docs/runbooks/capacity.md`; security/DR/rollout checklists live in
@@ -29,7 +29,7 @@ CI parity: follow `docs/runbooks/ci-parity.md`. Verify Node/npm parity for web-n
 - `server/tests/clipsStore.test.ts` may timeout when DB unreachable/slow.
 - `web-next/lib/__tests__/dateSingleSource.test.ts` may ENOENT on `app/__fixture_parallel` in some environments; investigate before release if present.
 
-## 2. Live smoke (env-blocked)
+## 2. Live staging smoke
 
 Requires: `DATABASE_URL`/Neon, `SERVICE_TOKEN` on server+web, Auth0, Resend (for email flows), running server/web/engine.
 
@@ -140,26 +140,9 @@ Checks:
 
 No silent behavior change: implement only selected option with tests, audit, and docs.
 
-### News licensing gate (implemented 2026-12-03)
+### News licensing gate
 
-- `web-next/lib/news.ts` is the source of truth. Only feeds with
-  `licenseStatus: 'approved'` are fetched; `pending` and `prohibited` entries stay in the
-  registry as review records.
-- Current state: **ESPN approved text-only** (unmodified headline, link back, “Provided by
-  ESPN”, no advertising in feed content, no summaries/images); **BBC pending** (business
-  RSS permission needed); **Guardian and Sky prohibited** (personal/non-commercial terms).
-- `canShowSummary` / `canShowImages` must both be false unless the reviewed terms cover
-  them. The parser drops the field rather than hiding it in the UI.
-- `NEWS_ENABLED_SOURCES` is a comma-separated kill switch. Unset = all approved feeds; an
-  empty value disables the Newsroom. It can never enable a pending/prohibited feed.
-- Tests: `web-next/lib/__tests__/news.test.ts` covers registry approval, attribution,
-  summary/image restrictions, kill switch, and fetch failures.
-- Before release: re-check ESPN’s RSS terms and record the review date; the Newsroom
-  section is now in privacy/terms; obtain BBC permission only if cricket/tennis coverage
-  is required. If ESPN is rejected by counsel, change its status to `pending` or
-  `prohibited` — no route/UI change is needed, and the page will show the paused state.
-- Do not add a new feed without its terms URL, attribution, summary/image permissions, and
-  a test assertion that rejected sources are not enabled.
+The permitted feeds, source-image licensing, exact HTTPS image origins, attribution, and optional kill switch are documented in [sports data](../SPORTS_DATA.md). Confirm the rights before enabling any new source. Four probed ESPN feeds returned headlines without media entries on 29 December 2026.
 
 ### A5 audit governance minimums (policy/process)
 
@@ -173,20 +156,18 @@ No silent behavior change: implement only selected option with tests, audit, and
 
 ### V2-A Conversation history/model — partial
 
-Done: recent analyses sidebar, search/filter/rename, chat switching.
-Remaining: dedicated conversation model/metadata, message counts/unread, server-side pagination/filter, pin/archive, clearer provenance.
+Implemented: recent analysis conversation sidebar, search/filter/rename, chat switching and persisted chat messages. Conversation metadata and richer history organization are separate product enhancements.
 
 ### V2-B Structured drill cards — partial
 
-Done: `AnalysisSummaryDrillCard` read model + fallback from `priority_drill`/focus areas; ResultsSummary card rendering.
-Remaining: engine-emitted structured `drill_cards` in summary contract/prompt, export/PDF schema, chat drill-card rendering/actions, coach edit/assignment workflow.
+Implemented: engine-emitted `drill_cards` with summary contract normalization, fallback advice, results and analysis detail cards, and coach drill assignment. Validate full assignment and player follow-up in hosted staging. Richer chat and export presentation remain product enhancements.
 
 ### V2-C Comparison / deep-dive — partial
 
 Done: beta compare page (`/dashboard/compare`), compare/new-analysis/source-compare links from analysis detail; conservative reanalysis endpoint/UI with `analysis.manage` permission check, 24h/source cooldown, shared org daily analysis quota, source `video_key` guard, provenance fields (`reanalyzed_from_job_id`, `analysis_kind`), usage record `analysis_reanalyze`, and audit `analysis.reanalyzed`.
-Remaining: stricter reanalysis controls/gating (no separate reanalysis cost/tier gate today; reanalysis shares org daily analysis quota; model/params fixed to source/default); legacy analyses with null `video_key` cannot be deep-dive reanalyzed until backfilled (env/DB-gated manual process). Blocked by product/schema/instrumentation decisions: saved comparisons, trend comparisons, cost UI. Remaining UI: richer provenance diff visualization.
+Remaining: stricter reanalysis controls/gating (no separate reanalysis cost/tier gate today; reanalysis shares org daily analysis quota; model/params fixed to source/default); legacy analyses with null `video_key` cannot be deep-dive reanalyzed until backfilled (env/DB-gated manual process). Blocked by product/schema/instrumentation decisions: saved comparisons, trend comparisons, cost UI. The beta provenance comparison helper describes field differences without validating score comparability. Richer analysis trends remain product enhancements.
 
-### V2-D Frame-space activity map — Phase 1 implemented (dirty worktree, release-gated)
+### V2-D Frame-space activity map — implemented, accuracy validation open
 
 Done: additive `movement_map` in the engine summary contract (24×14 hip/foot-midpoint
 occupancy, samples/coverage/time range, translation-only camera gate), web read model,
@@ -195,7 +176,7 @@ the camera is classified as panning. It explicitly says the map is camera-relati
 not court position, distance, speed, or a shot chart. A sport-specific focus view uses the
 more visible wrist landmark (basketball/baseball/cricket/hockey/tennis) or more visible ankle (kick)
 (football); these are pose landmarks, not equipment tracking.
-Remaining: clean-worktree port and release gate; camera-motion estimation is
+Remaining: annotated validation and hosted release gate; camera-motion estimation is
 translation-only (zoom reports `unknown`); no court calibration, ball tracking, distance,
 or shot charts until a separate CV workstream exists.
 
@@ -207,3 +188,7 @@ or shot charts until a separate CV workstream exists.
 - Manual QA checklist with pass/fail and screenshots for key flows.
 - Policy decision record and corresponding code/test changes.
 - Known env-blocked items and explicit sign-off.
+
+## Additional release review
+
+Verify public pricing and entitlement claims, support and operator workflows, and comparisons across unlike evidence. Evaluate phone footage, camera cuts, automatic sport detection and reanalysis provenance with authorized annotated clips. Recheck download capability handling, exact service proxy guard topology, credential redaction and header/browser security on the intended hosted revision. Do not treat historical audit status as current provider evidence.

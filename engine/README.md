@@ -1,4 +1,4 @@
-# CoachAI engine
+# CoachXYZ engine
 
 Finds the players who matter at each action, measures their movement with pose estimation, has a coach
 model judge the moments that matter, and hands back a result, CSVs, an annotated video and an overlay.
