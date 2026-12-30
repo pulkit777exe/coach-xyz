@@ -2,7 +2,7 @@
 
 ## Development
 
-1. Read [setup](setup.md), [architecture](ARCHITECTURE.md) and [repository conventions](AGENTS.md).
+1. Read [setup](setup.md), [architecture](ARCHITECTURE.md) and [repository conventions](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/AGENTS.md).
 2. Create a feature branch and keep changes scoped to the issue.
 3. Use `npm ci` in `web-next/`, `bun install --frozen-lockfile` in `server/`, and install Python dependencies from `engine/requirements.txt` in a virtual environment.
 4. Use isolated database, media and provider test fixtures. Keep environment files and credentials out of Git.

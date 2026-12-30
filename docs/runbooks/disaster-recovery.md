@@ -1,6 +1,6 @@
 # Disaster recovery checklist
 
-Status: isolated local database/media recovery and managed Neon staging snapshot restore passed on 29 December 2026. Hosted bucket recovery, production PITR and measured recovery objectives remain open. See [verification evidence](hardening-verification.md). Companion docs: [BACKUP_RESTORE.md](../BACKUP_RESTORE.md),
+Status: isolated local database/media recovery and managed Neon staging snapshot restore passed on 29 December 2026. Hosted bucket recovery, production PITR and measured recovery objectives remain open. See [verification evidence](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md). Companion docs: [BACKUP_RESTORE.md](../BACKUP_RESTORE.md),
 [rollback.md](rollback.md), [capacity.md](capacity.md).
 
 CI note: the `postgres` job performs a `pg_dump -Fc` → restore into a fresh
@@ -117,6 +117,6 @@ Run on an isolated branch/database and record results in
   [BACKUP_RESTORE.md](../BACKUP_RESTORE.md).
 - 2026-12-27: isolated managed Neon staging branch schema 3 → 5 upgrade with a
   pre-upgrade recovery branch, row counts preserved; see
-  [hardening-verification.md](hardening-verification.md).
+  [hardening-verification.md](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md).
 
-- 2026-12-29: schema 6 local backup/restore and shared engine/S3 artifact recovery passed. Neon staging snapshot restored into a separate branch with source counts preserved. See [release verification](hardening-verification.md).
+- 2026-12-29: schema 6 local backup/restore and shared engine/S3 artifact recovery passed. Neon staging snapshot restored into a separate branch with source counts preserved. See [release verification](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md).

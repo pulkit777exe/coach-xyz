@@ -1,8 +1,8 @@
 # Render Free-tier sleep behavior
 
 Reference for the web services in `render.yaml` / `render.staging.yaml`.
-Verified against <https://render.com/docs/free> and
-<https://render.com/docs/health-checks>.
+Verified against [Render free services](https://render.com/docs/free) and
+[health checks](https://render.com/docs/health-checks).
 
 ## Platform facts
 

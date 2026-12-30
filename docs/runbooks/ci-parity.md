@@ -2,7 +2,7 @@
 
 This runbook documents the **expected** local commands and environment prerequisites to mirror CI, based on repo scripts and `.github/workflows/ci.yml`.
 
-The December 29 release candidate passed hosted CI on all six jobs, including the web production build and 1,039 Vitest cases. Provider-specific staging remains a separate gate. See [verification evidence](hardening-verification.md).
+The December 29 release candidate passed hosted CI on all six jobs, including the web production build and 1,039 Vitest cases. Provider-specific staging remains a separate gate. See [verification evidence](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md).
 
 ## CI sources of truth
 

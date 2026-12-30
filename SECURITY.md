@@ -20,4 +20,4 @@ We aim to acknowledge reports within 5 business days and provide a remediation t
 - Run dependency audits and the full CI workflow on the exact intended revision. Staging and production approval are recorded in the [release runbook](docs/runbooks/deploy.md).
 - Use [privacy requests](docs/runbooks/privacy-requests.md) for export and deletion workflows, and [disaster recovery](docs/runbooks/disaster-recovery.md) for recovery drills.
 
-The 29 December staging candidate passed hosted CI. This does not establish production provider configuration, privacy compliance or vulnerability-free operation. See [release verification](docs/runbooks/hardening-verification.md) for outstanding checks.
+The 29 December staging candidate passed hosted CI. This does not establish production provider configuration, privacy compliance or vulnerability-free operation. See [release verification](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md) for outstanding checks.

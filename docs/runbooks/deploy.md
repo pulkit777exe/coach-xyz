@@ -6,7 +6,7 @@ and Sentry. Keep secrets in the platform dashboards — never in this file.
 
 ## Current staging status
 
-On 29 December 2026 the exact staging candidate `0661c8c` passed hosted CI. GitHub staging reviewers and branch restriction are configured. The separate Vercel project is configured for `web-next` but has no deployed revision, and the Render workspace rejected creation of staging services because free usage was exhausted. Wait for the free quota reset, then create isolated services and verify the staged Managed Better Auth configuration and provide a valid Gemini key. The prior production Render services tracked `main` with automatic deployments enabled. Correct provider configuration before a production promotion. See [verification evidence](hardening-verification.md).
+On 29 December 2026 the exact staging candidate `0661c8c` passed hosted CI. GitHub staging reviewers and branch restriction are configured. The separate Vercel project is configured for `web-next` but has no deployed revision, and the Render workspace rejected creation of staging services because free usage was exhausted. Wait for the free quota reset, then create isolated services and verify the staged Managed Better Auth configuration and provide a valid Gemini key. The prior production Render services tracked `main` with automatic deployments enabled. Correct provider configuration before a production promotion. See [verification evidence](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md).
 
 ## 0. Accounts and inputs
 

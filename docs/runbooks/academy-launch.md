@@ -48,7 +48,7 @@ The engine uses `DATA_DIR` for SQLite metadata, local media and work files. The 
 ## First academy measurement pilot — stationary-ball instep kick
 
 Use the bounded football research protocol in [Research alignment](../RESEARCH_ALIGNMENT.md)
-and the [football pack](../../engine/sports/football.json). The proposed pilot is a feasibility
+and the [football pack](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/engine/sports/football.json). The proposed pilot is a feasibility
 check. Its three available criteria are partial, uncalibrated image-plane estimates: FB05 hip
 angle, FB06 kicking-knee angle and FB07 trunk lean. Each requires a declared side view. These
 estimates do not establish 3D joint angles, trajectories, ball contact, support-foot placement,
@@ -112,7 +112,7 @@ bounded action to the other sports or unrelated football actions.
 
 ## Current qualification (29 December 2026)
 
-The exact staging commit passed all six hosted CI jobs, with PostgreSQL, synthetic engine providers, S3-compatible media and Chromium for six authenticated personas plus guest. Role journeys, linked student scope, cross-scope media denial, cancellation, playback and range requests passed. Managed Neon staging snapshot recovery also passed. See [verification evidence](hardening-verification.md) for counts and tested revision.
+The exact staging commit passed all six hosted CI jobs, with PostgreSQL, synthetic engine providers, S3-compatible media and Chromium for six authenticated personas plus guest. Role journeys, linked student scope, cross-scope media denial, cancellation, playback and range requests passed. Managed Neon staging snapshot recovery also passed. See [verification evidence](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md) for counts and tested revision.
 
 Run the hosted journeys above once the isolated Render services exist and valid staging Gemini and managed-auth configuration are configured. The approved free-tier staging plan remains blocked by Render quota. Confirm email delivery only with an approved test inbox. The consented-footage pilot and real provider review still require evidence.
 

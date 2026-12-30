@@ -1,6 +1,6 @@
 # Release gate / V2 readiness checklist
 
-Use this checklist for the exact revision intended for deployment. The current evidence and blockers are maintained in [hardening verification](hardening-verification.md).
+Use this checklist for the exact revision intended for deployment. The current evidence and blockers are maintained in [hardening verification](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md).
 
 ## 1. Local/CI gates (required before release)
 

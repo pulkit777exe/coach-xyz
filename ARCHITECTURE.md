@@ -1,6 +1,6 @@
 # CoachXYZ architecture
 
-Current architecture for the schema 6 release candidate, verified on 29 December 2026. See [release evidence](docs/runbooks/hardening-verification.md) for the distinction between isolated qualification and hosted provider verification.
+Current architecture for the schema 6 release candidate, verified on 29 December 2026. See [release evidence](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md) for the distinction between isolated qualification and hosted provider verification.
 
 ## 1. Service boundaries
 
@@ -65,13 +65,13 @@ The engine owns its separate scan sessions, jobs, events and checkpoints. SQLite
 
 Authenticated playback traverses the session-aware web media handler and the server download capability. Byte range requests support seeking. Findings and clips use scoped management routes. Chat uses persisted `chat_messages`, with model context grounded in the saved result. Reanalysis and compare retain provenance and respect rollout/usage policy. Coaches can assign practice objectives to students. Share links use revocable, expiring hash-only capability tokens.
 
-The analysis contract is schema 5, distinct from server database schema 6. It records evidence source, measurement validity, confidence, event state, provenance, and quality/failure information. The experimental aggregate is not a validated performance or selection score. See [engine API](engine/README.md), [research alignment](docs/RESEARCH_ALIGNMENT.md) and [analysis validation](docs/runbooks/analysis-quality-validation.md).
+The analysis contract is schema 5, distinct from server database schema 6. It records evidence source, measurement validity, confidence, event state, provenance, and quality/failure information. The experimental aggregate is not a validated performance or selection score. See [engine API](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/engine/README.md), [research alignment](docs/RESEARCH_ALIGNMENT.md) and [analysis validation](docs/runbooks/analysis-quality-validation.md).
 
 ## 4. Authentication and authorization
 
 Neon Managed Better Auth establishes the web session. `web-next/proxy.ts` is authentication middleware. The allowlisted service proxy forwards `/api/org|auth|email|me/*` with `x-service-token` and `x-verified-auth0-id` from the verified session. `server/src/lib/serviceGuard.ts` rejects invalid service credentials and identity mismatches. Browser-direct capability routes use signed, expiring `x-attribution`, session or job capabilities and scoped checks. Never trust browser-provided account IDs as identity.
 
-Organization membership roles are owner, head coach, junior coach and player. Team membership controls coach visibility and the linked student controls player visibility. The six tested personas include two junior coaches and two players with separate scopes, plus owner and head coach. Guest upload is covered separately. Account origin roles and membership permissions serve different purposes. See [codebase map](docs/CODEBASE_MAP.md) and [role contracts](contracts/README.md).
+Organization membership roles are owner, head coach, junior coach and player. Team membership controls coach visibility and the linked student controls player visibility. The six tested personas include two junior coaches and two players with separate scopes, plus owner and head coach. Guest upload is covered separately. Account origin roles and membership permissions serve different purposes. See [codebase map](docs/CODEBASE_MAP.md) and [role contracts](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/contracts/README.md).
 
 The managed identity is namespaced as `neon|<id>` and linked by unique verified email to existing canonical account keys. The application retains its legacy database ownership columns and service headers for data continuity. See [authentication migration](docs/AUTHENTICATION.md).
 
@@ -87,8 +87,8 @@ News is restricted by a publisher licensing registry and a kill switch. Images c
 
 The intended topology is Vercel web, Render API and engine, and Neon/PostgreSQL. Repository blueprints disable automatic deployment. Actual production provider settings must be verified because they may differ from the repository. The release workflow pins a successful CI SHA, restricts branch and requires environment review. Staging is isolated from production, with free compute preferred. Local disk must be persistent to retain media across restarts. Configure a bucket only when required by the deployment mode.
 
-Use [setup](setup.md), [deployment](docs/runbooks/deploy.md), [CI parity](docs/runbooks/ci-parity.md), [capacity](docs/runbooks/capacity.md), [observability](docs/runbooks/observability.md) and [release verification](docs/runbooks/hardening-verification.md). Open provider and accuracy gates are recorded with actual evidence there.
+Use [setup](setup.md), [deployment](docs/runbooks/deploy.md), [CI parity](docs/runbooks/ci-parity.md), [capacity](docs/runbooks/capacity.md), [observability](docs/runbooks/observability.md) and [release verification](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md). Open provider and accuracy gates are recorded with actual evidence there.
 
 ## 7. Code ownership
 
-Use [codebase map](docs/CODEBASE_MAP.md) to locate domain modules, [AGENTS.md](AGENTS.md) for implementation conventions, and [architecture decisions](docs/adr/README.md) for enduring trade-offs. Critical invariants are tested by the shared contracts, `scripts/architectureCheck.mjs`, database suites, engine suites and six-persona Chromium qualification.
+Use [codebase map](docs/CODEBASE_MAP.md) to locate domain modules, [AGENTS.md](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/AGENTS.md) for implementation conventions, and [architecture decisions](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/adr/README.md) for enduring trade-offs. Critical invariants are tested by the shared contracts, `scripts/architectureCheck.mjs`, database suites, engine suites and six-persona Chromium qualification.

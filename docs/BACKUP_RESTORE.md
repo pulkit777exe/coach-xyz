@@ -81,4 +81,4 @@ This does not establish managed-provider backup recovery or object restoration.
 
 ### Schema 6 and managed staging recovery, 2026-12-29
 
-Local schema 6 restore and shared engine/S3 artifact recovery passed. The managed Neon staging snapshot was restored to an independent branch with matching counts for 33 public tables, 1 user, 3 organizations and 1 analysis. The parent remained intact. Production PITR and hosted object recovery still require their own drills. See [hardening verification](runbooks/hardening-verification.md).
+Local schema 6 restore and shared engine/S3 artifact recovery passed. The managed Neon staging snapshot was restored to an independent branch with matching counts for 33 public tables, 1 user, 3 organizations and 1 analysis. The parent remained intact. Production PITR and hosted object recovery still require their own drills. See [hardening verification](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md).

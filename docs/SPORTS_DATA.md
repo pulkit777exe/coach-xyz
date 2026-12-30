@@ -1,6 +1,6 @@
 # Sports data and newsroom
 
-Current status (29 December 2026). See the [owner decision record](DECISION_RECORD_2026-12-02.md) and [release evidence](runbooks/hardening-verification.md).
+Current status (29 December 2026). See the [owner decision record](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/DECISION_RECORD_2026-12-02.md) and [release evidence](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/docs/runbooks/hardening-verification.md).
 
 ## Newsroom
 

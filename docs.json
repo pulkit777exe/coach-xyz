@@ -1,0 +1,65 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "CoachXYZ",
+  "colors": {
+    "primary": "#28694C",
+    "light": "#95D5AD",
+    "dark": "#28694C"
+  },
+  "favicon": "/web-next/public/coachxyz-mark.svg",
+  "navigation": {
+    "groups": [
+      {
+        "group": "Getting started",
+        "pages": [
+          "index",
+          "setup",
+          "ARCHITECTURE",
+          "GLOSSARY"
+        ]
+      },
+      {
+        "group": "Product and analysis",
+        "pages": [
+          "docs/SPORTS_DATA",
+          "docs/RESEARCH_ALIGNMENT",
+          "docs/DESIGN_FOUNDATIONS",
+          "docs/runbooks/analysis-quality-validation",
+          "docs/runbooks/academy-launch"
+        ]
+      },
+      {
+        "group": "Developer reference",
+        "pages": [
+          "docs/CODEBASE_MAP"
+        ]
+      },
+      {
+        "group": "Deployment and operations",
+        "pages": [
+          "docs/AUTHENTICATION",
+          "docs/DURABLE_STATE",
+          "SCALING",
+          "docs/runbooks/engine-shared-state",
+          "docs/runbooks/schema-integrity",
+          "docs/runbooks/deploy",
+          "docs/runbooks/ci-parity",
+          "docs/runbooks/observability",
+          "docs/BACKUP_RESTORE",
+          "docs/runbooks/disaster-recovery",
+          "docs/runbooks/rollback",
+          "SECURITY"
+        ]
+      }
+    ]
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/pulkit777exe/coach-xyz"
+      }
+    ]
+  }
+}

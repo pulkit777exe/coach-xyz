@@ -74,7 +74,7 @@ lease/heartbeat budget or clock skew.
 
 ## Recommended SLOs and alert rules
 
-The local [Prometheus rules](../../infrastructure/observability/prometheus-alerts.yml) define eleven staging alerts covering HTTP availability/latency, scrape failures, analysis failure rates, queue backlog, outbox lag/failure and engine failure/duration. The terminal failure denominators exclude retries and cancellations. Shared queue gauges use `max` across API replicas to avoid multiplying the underlying database counts. The shared-runtime alerts cover unreadable engine state and expired leases that remain unrecovered.
+The local [Prometheus rules](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/infrastructure/observability/prometheus-alerts.yml) define eleven staging alerts covering HTTP availability/latency, scrape failures, analysis failure rates, queue backlog, outbox lag/failure and engine failure/duration. The terminal failure denominators exclude retries and cancellations. Shared queue gauges use `max` across API replicas to avoid multiplying the underlying database counts. The shared-runtime alerts cover unreadable engine state and expired leases that remain unrecovered.
 
 Targets are provisional and require staging traffic measurements. Artifact integrity still uses the structured `artifact.missing` event and reconciliation warnings. The YAML was parsed locally and all referenced metric names were checked against their producers. Run `promtool check rules infrastructure/observability/prometheus-alerts.yml` with the deployed Prometheus version before enabling the rules; a local promtool binary was unavailable.
 
