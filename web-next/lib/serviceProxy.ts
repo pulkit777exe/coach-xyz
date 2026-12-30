@@ -43,7 +43,7 @@ export function isStaticVocabPath(path: string[]): boolean {
     path.length === 4 &&
     path[0] === 'api' &&
     path[1] === 'sports' &&
-    /^[a-z]+$/i.test(path[2]) &&
+    /^[a-z]+$/i.test(path[2] ?? '') &&
     path[3] === 'positions'
   )
 }

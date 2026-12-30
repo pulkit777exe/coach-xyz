@@ -1,6 +1,12 @@
 import type { AnalysisSummaryReadModel } from '@/lib/analysisSummary'
 
 const QUALITY_GUIDANCE: Record<string, string> = {
+  small_athlete_in_frame:
+    'The selected athlete occupies too few pixels for detailed joint measurements. Move the camera closer while keeping the full athlete in frame.',
+  subject_interval_limited:
+    'The selected athlete was visible for only part of this clip. Record the full action with the same athlete visible throughout.',
+  camera_cut_detected:
+    'This clip contains a camera cut. Upload a continuous recording, or analyze each camera view separately.',
   low_track_coverage:
     'The athlete was tracked for less than half the clip. Keep them in frame throughout the action.',
   low_pose_confidence:
@@ -8,9 +14,9 @@ const QUALITY_GUIDANCE: Record<string, string> = {
   no_events:
     'No actions were confirmed. Try a clip that shows the full action from setup through finish.',
   no_measurable_events:
-    'The actions were visible, but there wasn’t enough reliable pose data to score them.',
+    'The actions were visible, but the joints were too difficult to measure. Try a steady, full-body recording.',
   insufficient_measurement_coverage:
-    'There wasn’t enough reliable pose data for a complete technique assessment.',
+    'Try a closer recording with a clear view of the full body and minimal obstruction.',
   view_unverified:
     'Some measurements require a labeled camera angle. Select the view when you upload the clip.',
   invalid_view: 'The camera angle limited some measurements. Try the recommended views below.',
@@ -58,7 +64,7 @@ export default function AnalysisQuality({ view }: { view: QualityInput }) {
       )}
       {view.recommendedAngles.length > 0 ? (
         <p className="mt-2 text-meta text-muted-foreground">
-          Recommended views · {view.recommendedAngles.join(' · ')}
+          Next recording · {view.recommendedAngles.join(' · ')}
         </p>
       ) : null}
     </aside>

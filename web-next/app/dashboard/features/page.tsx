@@ -39,12 +39,12 @@ type Feature = {
 }
 
 // Verified against sports/*.json + engine/core/sport_config.py, ORG_MEMBER_ROLES
-// (8 entries) and types/index.ts MAX_FILE_SIZE_BYTES (500 * 1024 * 1024).
+// (8 entries) and types/index.ts MAX_FILE_SIZE_BYTES (150 * 1024 * 1024).
 const STATS = [
   { label: 'Sports', value: '6' },
   { label: 'Typical analysis', value: '60s' },
   { label: 'Staff roles', value: '8' },
-  { label: 'Max clip size', value: '500 MB' },
+  { label: 'Max clip size', value: '150 MB' },
 ] as const
 
 const ANALYZE: Feature[] = [
@@ -187,7 +187,7 @@ export default async function FeaturesPage() {
   const collaborate = visible(COLLABORATE, role)
 
   return (
-    <div className="bg-grid relative mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
+    <div className="relative mx-auto max-w-[1180px] px-6 py-9 lg:px-10">
       <PageHeader
         trail={['Home', 'Features']}
         title="Features"

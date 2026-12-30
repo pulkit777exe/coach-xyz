@@ -1,24 +1,36 @@
 'use client'
 
+import type { AnalysisSelection } from './analysisRoles'
+
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
-import { startAnalysis, getJobStatus } from '@/lib/scan'
+import { startAnalysis, getJobStatus, cancelGuestAnalysis } from '@/lib/scan'
 import type { CoachAIError } from '@/types'
 import { toCoachAIError } from '@/lib/errors'
-import { startJobPolling, type JobPollingController } from '@/lib/jobPolling'
-import { mapEngineStateToPipeline } from '@/lib/pipelineState'
+import {
+  COLD_START_MAX_FAILURES,
+  startJobPolling,
+  type JobPollingController,
+} from '@/lib/jobPolling'
+import { subscribeReconnect } from '@/lib/reconnect'
+import { cancelAnalysis as cancelAnalysisRequest } from '@/lib/library'
 import { useScanFlow } from '@/lib/useScanFlow'
 import type { ScanPhase } from '@/lib/useScanFlow'
 import type { PipelineState, ScanResult, JobStatus, UploadProgress } from '@/types'
 
 export interface PipelineActions {
   handleFileSelected: (file: File) => void
-  handlePlayerSelected: (playerIndex: number) => void
+  handlePlayerSelected: (playerIndex: number, selection?: AnalysisSelection) => void
+  handlePlayersSelected: (playerIndices: number[], selection?: AnalysisSelection) => void
   /** Upload another camera perspective into the current session. */
   handleAddAngle: (file: File, angle: string) => void
   /** Switch the selecting view between scanned perspectives. */
   handleAngleChange: (angle: string) => void
   handleRetry: () => void
+  /** Cancel an in-flight analysis and return to the upload/select state. */
+  handleCancel: () => void
+  /** Re-poll immediately instead of waiting for the next interval/backoff. */
+  handleRefreshStatus: () => void
   handleReset: () => void
   handleStartChat: () => void
   handleBackToResults: () => void
@@ -36,6 +48,8 @@ export interface Pipeline extends PipelineActions {
   jobStatus: JobStatus | null
   errorStatus: CoachAIError | null
   uploadProgress: UploadProgress | null
+  isCancelling: boolean
+  cancelError: string | null
   /** XState-inspired snapshot: one read-model for every renderer. */
   snapshot: PipelineSnapshot
   /** XState-inspired sender: one entry point for every pipeline event. */
@@ -57,8 +71,8 @@ export interface Pipeline extends PipelineActions {
 /** Single poll config for every job-status consumer in this pipeline. */
 export const PIPELINE_POLL = {
   intervalMs: 2000,
-  timeoutMs: 12 * 60 * 1000,
-  maxFailures: 5,
+  timeoutMs: 60 * 60 * 1000,
+  maxFailures: COLD_START_MAX_FAILURES,
 } as const
 
 /** Single displayed-progress cap: the bar never hits 100% before completion. */
@@ -126,8 +140,10 @@ export type PipelineEvent =
   | { type: 'file'; file: File }
   | { type: 'addAngle'; file: File; angle: string }
   | { type: 'angleChange'; angle: string }
-  | { type: 'player'; index: number }
+  | { type: 'player'; index: number; selection?: AnalysisSelection }
   | { type: 'retry' }
+  | { type: 'cancel' }
+  | { type: 'refresh' }
   | { type: 'reset' }
   | { type: 'chat' }
   | { type: 'back' }
@@ -150,9 +166,9 @@ export interface PipelineServices {
   now?: () => number
   /** Player refreshes its analyses list on completion; coach omits. */
   onCompleted?: () => void
+  /** Cancel an active analysis job (defaults to the signed-in cancel route). */
+  cancelAnalysisImpl?: (jobId: string) => Promise<{ cancelled: boolean }>
 }
-
-const BASE = process.env.NEXT_PUBLIC_API_URL
 
 export function usePipeline(
   auth0Id: string | null = null,
@@ -170,6 +186,9 @@ export function usePipeline(
   const [jobId, setJobId] = useState<string | null>(null)
   const [jobStatus, setJobStatus] = useState<JobStatus | null>(null)
   const [jobError, setJobError] = useState<CoachAIError | null>(null)
+  const [isCancelling, setIsCancelling] = useState(false)
+  const [cancelError, setCancelError] = useState<string | null>(null)
+  const cancelPendingRef = useRef<symbol | null>(null)
 
   const retryGenerationRef = useRef(0)
   const lastNotifyKeyRef = useRef<string | null>(null)
@@ -190,16 +209,6 @@ export function usePipeline(
     if (lastNotifyKeyRef.current === key) return
     lastNotifyKeyRef.current = key
     notifyRef.current?.error?.(code, message)
-  }, [])
-
-  // ── Keep-alive ping ────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!BASE) return
-    const ping = () =>
-      fetch(`${BASE}/health`, { signal: AbortSignal.timeout(5000) }).catch(() => {})
-    ping()
-    const t = setInterval(ping, 8 * 60 * 1000)
-    return () => clearInterval(t)
   }, [])
 
   // ── Polling ────────────────────────────────────────────────────────────
@@ -229,9 +238,9 @@ export function usePipeline(
         // complete, so the bar never reaches 100% on the loading screen.
         onStatus: (status) => {
           setJobStatus({ ...status, progress: capPipelineProgress(status.progress) })
-          if (status.state) {
-            setJobPhase(mapEngineStateToPipeline(status.state))
-          }
+          // A persisted job is already admitted. Its queued/detection states
+          // belong to job progress, which must retain server-side cancellation.
+          setJobPhase(status.state === 'rendering' ? 'rendering' : 'analyzing')
         },
         onComplete: (status) => {
           if (status.error) {
@@ -273,6 +282,13 @@ export function usePipeline(
     return () => stopPolling()
   }, [stopPolling])
 
+  // Re-check immediately when the tab becomes visible or the network returns.
+  useEffect(() => subscribeReconnect(() => pollControllerRef.current?.refresh()), [])
+
+  const handleRefreshStatus = useCallback(() => {
+    pollControllerRef.current?.refresh()
+  }, [])
+
   // ── Resume from initialJobId ────────────────────────────────────────────
   useEffect(() => {
     if (!initialJobId) return
@@ -300,9 +316,9 @@ export function usePipeline(
         } else {
           // Job still in progress — resume polling (cap the first paint too).
           setJobStatus({ ...status, progress: capPipelineProgress(status.progress) })
-          if (status.state) {
-            setJobPhase(mapEngineStateToPipeline(status.state))
-          }
+          // A persisted job is already admitted. Its queued/detection states
+          // belong to job progress, which must retain server-side cancellation.
+          setJobPhase(status.state === 'rendering' ? 'rendering' : 'analyzing')
           startPolling(initialJobId)
         }
       } catch {
@@ -330,7 +346,7 @@ export function usePipeline(
     (navigateJobId: string) => {
       if (customNavigate) {
         customNavigate(navigateJobId)
-      } else if (!hasOverrides) {
+      } else if (!hasOverrides && auth0Id) {
         // Coach default (backward compat). The player card passes overrides
         // without navigate, so coach semantics never leak onto it.
         if (pathname !== `/dashboard/analysis/${navigateJobId}`) {
@@ -338,7 +354,7 @@ export function usePipeline(
         }
       }
     },
-    [customNavigate, hasOverrides, router, pathname],
+    [customNavigate, hasOverrides, auth0Id, router, pathname],
   )
 
   const defaultStartAnalysis = useCallback(
@@ -348,27 +364,59 @@ export function usePipeline(
         player_index: playerIndex,
         video_key: scan.video_key,
         angle: scan.angle ?? null,
+        sport: scan.sport,
+        analysis_role: scan.analysis_role,
+        idempotencyKey: scan.analysis_group_id
+          ? `${scan.analysis_group_id}:${playerIndex}`
+          : undefined,
         auth0Id,
       }),
     [auth0Id],
   )
   const startAnalysisImpl = overrides?.startAnalysisImpl ?? defaultStartAnalysis
 
-  /** Kick off analysis for one scanned perspective + player. */
+  const enqueueSelectedAnalyses = useCallback(
+    async (scan: ScanResult, playerIndex: number) => {
+      const indices = scan.selected_player_indices ?? [playerIndex]
+      let firstJob: { job_id: string } | null = null
+      for (const index of indices) {
+        try {
+          const result = await startAnalysisImpl(scan, index)
+          firstJob ??= result
+        } catch (error) {
+          if (firstJob) {
+            const failure = toCoachAIError(error)
+            throw {
+              ...failure,
+              message: `Some analyses were queued and are available in history. ${failure.retryable ? 'Retry to complete the selection. ' : ''}${failure.message}`,
+            }
+          }
+          throw error
+        }
+      }
+      if (!firstJob) throw new Error('No athlete selected.')
+      return firstJob
+    },
+    [startAnalysisImpl],
+  )
+
+  /** Queue each selected athlete against the same stored clip. */
   const startAnalysisForScan = useCallback(
     async (scan: ScanResult, playerIndex: number) => {
-      const { job_id } = await startAnalysisImpl(scan, playerIndex)
+      const generation = retryGenerationRef.current
+      const { job_id } = await enqueueSelectedAnalyses(scan, playerIndex)
+      if (generation !== retryGenerationRef.current) return
       setJobId(job_id)
       startPolling(job_id)
       navigateToAnalysis(job_id)
     },
-    [startAnalysisImpl, startPolling, navigateToAnalysis],
+    [enqueueSelectedAnalyses, startPolling, navigateToAnalysis],
   )
 
   // ── Shared scan flow ───────────────────────────────────────────────────
   // Scan-phase state (upload → SSE → select → angles) lives in useScanFlow;
   // this hook owns job-phase state (polling, resume, retry, navigation).
-  const flow = useScanFlow({ auth0Id, onAnalyze: startAnalysisForScan })
+  const flow = useScanFlow({ auth0Id, onAnalyze: startAnalysisForScan, requireSelection: true })
 
   // Derived pipeline state: the poll loop owns analyzing/rendering/completed
   // (jobPhase set), otherwise the scan flow phase shows through. Scan errors
@@ -402,6 +450,10 @@ export function usePipeline(
       // A fresh upload supersedes any prior job so the new scan always paints
       // (the player card reuses its dropzone after completion).
       lastNotifyKeyRef.current = null
+      cancelPendingRef.current = null
+      setIsCancelling(false)
+      setCancelError(null)
+      retryGenerationRef.current += 1
       stopPolling()
       setJobId(null)
       setJobStatus(null)
@@ -421,6 +473,10 @@ export function usePipeline(
   )
 
   const handleRetry = useCallback(() => {
+    cancelPendingRef.current = null
+    setIsCancelling(false)
+    setCancelError(null)
+    retryGenerationRef.current += 1
     stopPolling()
 
     const decision = decideRetryAction({
@@ -439,7 +495,7 @@ export function usePipeline(
         const gen = ++retryGenerationRef.current
         const scan = flow.scanResult
         const playerIndex = flow.selectedPlayerIndex
-        startAnalysisImpl(scan, playerIndex)
+        enqueueSelectedAnalyses(scan, playerIndex)
           .then(({ job_id }) => {
             // Don't start polling if pipeline was reset or another retry started
             if (!shouldApplyRekickoff(gen, retryGenerationRef.current, pipelineStateRef.current)) {
@@ -477,12 +533,16 @@ export function usePipeline(
     errorStatus,
     stopPolling,
     startPolling,
-    startAnalysisImpl,
+    enqueueSelectedAnalyses,
     navigateToAnalysis,
     notifyErrorOnce,
   ])
 
   const handleReset = useCallback(() => {
+    cancelPendingRef.current = null
+    setIsCancelling(false)
+    setCancelError(null)
+    retryGenerationRef.current += 1
     stopPolling()
     lastNotifyKeyRef.current = null
     flow.reset()
@@ -491,6 +551,40 @@ export function usePipeline(
     setJobError(null)
     setJobPhase(null)
   }, [stopPolling, flow])
+
+  const handleCancel = useCallback(() => {
+    if (!jobId) {
+      handleReset()
+      return
+    }
+    if (cancelPendingRef.current) return
+    const attempt = Symbol('cancel')
+    cancelPendingRef.current = attempt
+    setIsCancelling(true)
+    setCancelError(null)
+    const cancelImpl =
+      overrides?.cancelAnalysisImpl ??
+      (auth0Id ? (id: string) => cancelAnalysisRequest(auth0Id, id) : cancelGuestAnalysis)
+    cancelImpl(jobId)
+      .then((result) => {
+        if (cancelPendingRef.current !== attempt) return
+        if (!result.cancelled)
+          throw new Error('The analysis could not be cancelled. Try refreshing its status.')
+        handleReset()
+      })
+      .catch((error: unknown) => {
+        if (cancelPendingRef.current !== attempt) return
+        const err = toCoachAIError(error)
+        setCancelError(err.message)
+        notifyErrorOnce(err.code, err.message)
+      })
+      .finally(() => {
+        if (cancelPendingRef.current === attempt) {
+          cancelPendingRef.current = null
+          setIsCancelling(false)
+        }
+      })
+  }, [auth0Id, jobId, overrides?.cancelAnalysisImpl, handleReset, notifyErrorOnce])
 
   const handleStartChat = useCallback(() => {
     setJobPhase('chatting')
@@ -525,10 +619,16 @@ export function usePipeline(
           flow.handleAngleChange(event.angle)
           break
         case 'player':
-          flow.handlePlayerSelected(event.index)
+          flow.handlePlayerSelected(event.index, event.selection)
           break
         case 'retry':
           handleRetry()
+          break
+        case 'cancel':
+          handleCancel()
+          break
+        case 'refresh':
+          handleRefreshStatus()
           break
         case 'reset':
           handleReset()
@@ -546,6 +646,8 @@ export function usePipeline(
       handleAddAngle,
       flow,
       handleRetry,
+      handleCancel,
+      handleRefreshStatus,
       handleReset,
       handleStartChat,
       handleBackToResults,
@@ -562,11 +664,16 @@ export function usePipeline(
     jobStatus: snapshot.job.status,
     errorStatus: snapshot.error,
     uploadProgress: flow.uploadProgress,
+    isCancelling,
+    cancelError,
     handleFileSelected,
     handlePlayerSelected: flow.handlePlayerSelected,
+    handlePlayersSelected: flow.handlePlayersSelected,
     handleAddAngle,
     handleAngleChange: flow.handleAngleChange,
     handleRetry,
+    handleCancel,
+    handleRefreshStatus,
     handleReset,
     handleStartChat,
     handleBackToResults,

@@ -1,8 +1,6 @@
 import type { NextConfig } from 'next'
 import { withSentryConfig } from '@sentry/nextjs/config'
 
-const API_PROXY = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
-
 const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'X-Frame-Options', value: 'DENY' },
@@ -33,17 +31,8 @@ const nextConfig: NextConfig = {
       },
     ]
   },
-  async rewrites() {
-    return [
-      {
-        source: '/api/download/:path*',
-        destination: `${API_PROXY}/api/download/:path*`,
-      },
-    ]
-  },
   images: {
     remotePatterns: [
-      { protocol: 'https', hostname: '*.auth0.com' },
       { protocol: 'https', hostname: 's.gravatar.com' },
       { protocol: 'https', hostname: '*.googleusercontent.com' },
       { protocol: 'https', hostname: '*.githubusercontent.com' },

@@ -32,6 +32,7 @@ export type DashboardAnalysis = {
   video_key?: string | null
   reanalyzed_from_job_id?: string | null
   analysis_kind?: string | null
+  unreviewed_findings?: number
 }
 
 export type DashboardStats = {

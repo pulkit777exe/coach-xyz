@@ -6,26 +6,30 @@
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
-    "type-check": "tsc --noEmit",
+    "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
     "test": "bun test",
     "lint": "eslint .",
-    "smoke": "bun scripts/smokeOrgHttp.ts"
+    "smoke": "bun scripts/smokeOrgHttp.ts",
+    "load-smoke": "bun scripts/loadSmoke.ts",
+    "migrate": "bun scripts/migrate.ts"
   },
   "dependencies": {
-    "@elysiajs/cors": "^1.4.2",
+    "@elysiajs/cors": "^1.4.3",
     "@elysiajs/openapi": "^1.4.17",
-    "@sentry/node": "^10.76.2",
-    "elysia": "^1.4.30",
+    "@sentry/node": "^10.78.3",
+    "elysia": "^1.4.34",
     "zod": "^4.6.6"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "bun-types": "^1.4.4",
+    "eslint": "^10.17.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.72.0"
   },
   "overrides": {
-    "minimatch": "^11.0.1",
-    "zod": "^4.6.7"
+    "minimatch": "^11.0.30",
+    "zod": "^4.6.7",
+    "semver": "7.8.6"
   }
 }

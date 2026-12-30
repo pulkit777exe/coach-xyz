@@ -4,13 +4,14 @@ Legacy `/analyze`, `/status` and `/download` compatibility lives in
 `routes/legacy.py`; artefact serving lives in `routes/files.py`.
 """
 
+import asyncio
 import time
 import uuid
 
 from fastapi import APIRouter, Header, Request
 
-from core import db, events, jobs, storage
-from core.errors import EngineError
+from core import artifacts, db, events, jobs
+from core.errors import EngineError, not_found
 from core.job_params import JobRequest, build_params, source_available
 
 from .files import serve
@@ -41,7 +42,7 @@ async def job_events(
     after: int = 0,
     last_event_id: str | None = Header(default=None),
 ):
-    jobs.require(job_id)
+    await asyncio.to_thread(jobs.require, job_id)
     start = int(last_event_id) if last_event_id and last_event_id.isdigit() else after
 
     def over() -> bool:
@@ -57,13 +58,23 @@ async def job_events(
 
 @router.get("/jobs/{job_id}/result")
 def job_result(job_id: str):
-    jobs.require(job_id)
+    if jobs.require(job_id)["state"] != "completed":
+        raise not_found("RESULT_NOT_FOUND", "No result available for this job.")
     return jobs.load_result(job_id)
+
+
+@router.get("/jobs/{job_id}/artifacts")
+def job_artifacts(job_id: str, verify: bool = False):
+    jobs.require(job_id)
+    if verify:
+        return artifacts.verify(job_id)
+    return {"artifacts": artifacts.list_for_job(job_id)}
 
 
 @router.get("/jobs/{job_id}/files/{name:path}")
 def job_file(job_id: str, name: str):
-    jobs.require(job_id)
+    if jobs.require(job_id)["state"] != "completed":
+        raise not_found("FILE_NOT_FOUND", "File not available.")
     return serve(job_id, name)
 
 
@@ -82,12 +93,13 @@ def retry_job(job_id: str):
 
 @router.delete("/jobs/{job_id}")
 def delete_job(job_id: str, preserve_cancellation: bool = False):
-    if jobs.require(job_id)["state"] in jobs.ACTIVE:
-        raise EngineError(
-            "JOB_ACTIVE", "Cancel the job before deleting it.", status=409
-        )
-    storage.backend().delete_prefix(f"results/{job_id}/")
     with db.transaction():
+        if jobs.require(job_id)["state"] in jobs.ACTIVE:
+            raise EngineError(
+                "JOB_ACTIVE", "Cancel the job before deleting it.", status=409
+            )
+        artifacts.delete_bytes(job_id)
+        artifacts.delete_for_job(job_id)
         db.run("DELETE FROM events WHERE stream=?", (job_id,))
         if preserve_cancellation:
             db.run(

@@ -1,0 +1,56 @@
+{
+  "contract": "chat",
+  "version": 1,
+  "request_fields": [
+    "job_id",
+    "message"
+  ],
+  "history_message_fields": [
+    "role",
+    "content"
+  ],
+  "message_roles": [
+    "user",
+    "assistant",
+    "system"
+  ],
+  "message_fields": [
+    "id",
+    "role",
+    "content",
+    "created_at"
+  ],
+  "message_optional_fields": [
+    "timestamp_refs",
+    "event_refs"
+  ],
+  "response_fields": [
+    "reply",
+    "timestamp_refs",
+    "event_refs"
+  ],
+  "stream_event_types": [
+    "token",
+    "done",
+    "error"
+  ],
+  "stream_token_fields": [
+    "type",
+    "text"
+  ],
+  "stream_done_fields": [
+    "type",
+    "text",
+    "timestamp_refs",
+    "event_refs"
+  ],
+  "stream_error_fields": [
+    "type",
+    "message"
+  ],
+  "max_message_chars": 4000,
+  "max_engine_history_messages": 40,
+  "request_optional_fields": [
+    "conversation_history"
+  ]
+}

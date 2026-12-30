@@ -330,7 +330,7 @@ describe('the async-parallel rule holds', () => {
 
     const account = stripComments(readFileSync(join(ROOT, 'app/account/page.tsx'), 'utf8'))
     expect(account).toMatch(/Promise\.allSettled\(/)
-    expect(account).toContain('syncUser(')
+    expect(account).toContain('getUserProfile(')
     // Independent degradation must survive: one `try` for both would make a failed orgs
     // read indistinguishable from a failed profile sync.
     expect(account).toContain("synced.status === 'fulfilled'")

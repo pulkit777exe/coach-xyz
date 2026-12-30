@@ -70,8 +70,7 @@ export const buildReportContent = async (
           (formScores.reduce((sum, point) => sum + point.metric_value, 0) / formScores.length) * 10,
         ) / 10
       : null
-  const formScoreLatest =
-    formScores.length > 0 ? formScores[formScores.length - 1].metric_value : null
+  const formScoreLatest = formScores.at(-1)?.metric_value ?? null
 
   const orgBlock = student_id
     ? null
@@ -96,8 +95,7 @@ export const buildReportContent = async (
     form_score_avg: formScoreAvg,
     form_score_latest: formScoreLatest,
     total_sessions: formScores.length,
-    latest_analysis_at:
-      formScores.length > 0 ? formScores[formScores.length - 1].measured_at : null,
+    latest_analysis_at: formScores.at(-1)?.measured_at ?? null,
   }
   const analysesBlock = analyses.map((analysis) => ({
     server_job_id: analysis.server_job_id,

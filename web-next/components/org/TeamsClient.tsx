@@ -39,6 +39,7 @@ import {
 import { type Match, type Season } from '@/lib/org/compete'
 import { getFindingsTrends, type FindingsTrendPoint } from '@/lib/library'
 import EmptyState from './EmptyState'
+import RecordsImportDialog from './RecordsImportDialog'
 import Section from './Section'
 import type { Student } from '@/lib/org/types'
 
@@ -49,6 +50,7 @@ interface TeamsClientProps {
   students: Student[]
   /** Team-scoped writes (create/rename/members/seasons/matches) — team.manage. */
   canManage: boolean
+  canCreateTeam?: boolean
   /** Team deletion — pinned to the server's owner/admin floor. */
   canDeleteTeam: boolean
   /**
@@ -90,7 +92,8 @@ function TrendBars({
     return <p className="text-meta text-muted-foreground">No findings in this window.</p>
   }
   const total = days.reduce((sum, [, n]) => sum + n, 0)
-  const latest = days[days.length - 1]
+  const latest = days.at(-1)
+  if (!latest) return null
   const summary = `Findings per day for the last ${days.length} day${days.length === 1 ? '' : 's'}: ${total} total. Latest ${latest[0]}: ${latest[1]} finding${latest[1] === 1 ? '' : 's'}. Busiest day: ${days.reduce((a, b) => (b[1] > a[1] ? b : a))[1]} finding${days.reduce((a, b) => (b[1] > a[1] ? b : a))[1] === 1 ? '' : 's'}.`
   return (
     <div>
@@ -146,6 +149,7 @@ export default function TeamsClient({
   initialSeasons,
   students,
   canManage,
+  canCreateTeam = canManage,
   canDeleteTeam,
   teamsFailed = false,
   seasonsFailed = false,
@@ -413,10 +417,32 @@ export default function TeamsClient({
               }
             />
           )}
-          {canManage && (
-            <Button className="w-full mt-3" onClick={() => setCreateOpen(true)}>
-              New team
-            </Button>
+          {canCreateTeam && (
+            <div className="mt-3 grid gap-2">
+              <Button className="w-full" onClick={() => setCreateOpen(true)}>
+                New team
+              </Button>
+              <RecordsImportDialog
+                label="teams"
+                headers={['name', 'sport']}
+                required={['name']}
+                example={['Example Team', 'football']}
+                disabled={busy || teamsFailed}
+                validate={(row) =>
+                  row.name && row.name.length <= 120
+                    ? null
+                    : 'Team name is required (maximum 120 characters).'
+                }
+                save={async (row) => {
+                  const res = await createTeam(auth0Id, {
+                    name: row.name ?? '',
+                    sport: row.sport || null,
+                  })
+                  setTeams((prev) => [...prev, res.team])
+                }}
+                onSaved={refreshTeams}
+              />
+            </div>
           )}
           {error && <p className="text-meta text-destructive mt-2">{error}</p>}
         </Section>

@@ -39,11 +39,16 @@ export const sportPositionsRoute = new Elysia({ prefix: '/api/sports' }).get(
   async ({ params, request, set }) => {
     const sport = (params.sport ?? '').toLowerCase().slice(0, 60)
     if (!/^[a-z]+$/.test(sport)) {
+      set.headers['Cache-Control'] = 'no-store'
       set.status = 400
       return { sport, positions: [] }
     }
+    // Public, identical for every caller (the pack changes only on deploy):
+    // let browsers and intermediaries keep it instead of waking the API.
+    const cacheable = 'public, max-age=3600, stale-while-revalidate=86400'
     const hit = cache.get(sport)
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+      set.headers['Cache-Control'] = cacheable
       set.status = 200
       return { sport, positions: hit.positions }
     }
@@ -56,12 +61,16 @@ export const sportPositionsRoute = new Elysia({ prefix: '/api/sports' }).get(
         const body = (await res.json()) as { positions?: unknown }
         const positions = cleanPositions(body.positions)
         cache.set(sport, { at: Date.now(), positions })
+        set.headers['Cache-Control'] = cacheable
         set.status = 200
         return { sport, positions }
       }
     } catch {
       // Engine unreachable — degrade below.
     }
+    // Degraded/empty answer: cache briefly so a down engine is not hammered
+    // but recovery is visible within a minute.
+    set.headers['Cache-Control'] = 'public, max-age=60'
     set.status = 200
     return { sport, positions: hit?.positions ?? [] }
   },

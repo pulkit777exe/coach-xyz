@@ -72,7 +72,11 @@ def test_build_params_direct_key_flow_uses_registered_session(monkeypatch):
 
 
 def test_build_params_session_flow_returns_pipeline_params(monkeypatch):
-    entry = {"video_key": "raw/tok/primary/" + "a" * 32 + ".mp4", "sha256": "sha", "players": []}
+    entry = {
+        "video_key": "raw/tok/primary/" + "a" * 32 + ".mp4",
+        "sha256": "sha",
+        "players": [],
+    }
 
     def fake_angle(token, label):
         assert token == "tok"
@@ -81,7 +85,9 @@ def test_build_params_session_flow_returns_pipeline_params(monkeypatch):
 
     monkeypatch.setattr("core.job_params.sessions.angle", fake_angle)
 
-    params = build_params(JobRequest(session_token="tok", sport="basketball", render=False, meta={"k": 1}))
+    params = build_params(
+        JobRequest(session_token="tok", sport="basketball", render=False, meta={"k": 1})
+    )
     assert params == {
         "angle": "primary",
         "sport": "basketball",
@@ -103,7 +109,9 @@ def test_routes_jobs_has_no_dead_exports():
     assert not hasattr(jobs_route, "__all__")
 
 
-def test_reanalysis_reuses_the_exact_clip_and_athlete_after_the_scan_expires(monkeypatch):
+def test_reanalysis_reuses_the_exact_clip_and_athlete_after_the_scan_expires(
+    monkeypatch,
+):
     monkeypatch.setattr(jobs, "submit", lambda _job_id: None)
     token = sessions.new_token()
     side = storage.raw_key(token, "side")
@@ -116,7 +124,9 @@ def test_reanalysis_reuses_the_exact_clip_and_athlete_after_the_scan_expires(mon
         path.write_bytes(b"fixture")
 
     sessions.add_angle(token, "primary", {"video_key": primary, "players": []})
-    sessions.add_angle(token, "side", {"video_key": side, "players": [original], "sha256": "scan"})
+    sessions.add_angle(
+        token, "side", {"video_key": side, "players": [original], "sha256": "scan"}
+    )
     req = JobRequest(session_token=token, video_key=side, angle="side", player_index=2)
     original_params = jobs.create("original", lambda: build_params(req))["params"]
     db.run("UPDATE jobs SET state='completed' WHERE id='original'")
@@ -126,7 +136,11 @@ def test_reanalysis_reuses_the_exact_clip_and_athlete_after_the_scan_expires(mon
         build_params(req)
 
     monkeypatch.setattr(config.settings, "session_ttl_s", -1)
+    assert sessions.expire(preview=True) == 1
+    assert db.one("SELECT token FROM sessions WHERE token=?", (token,)) is not None
     assert sessions.expire() == 1
+    assert sessions.purge_uploads(preview=True) == 2
+    assert storage.backend().exists(primary) and storage.backend().exists(replacement)
     assert sessions.purge_uploads() == 2
     assert source_available("original")
 

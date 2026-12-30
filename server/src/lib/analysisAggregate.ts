@@ -10,6 +10,7 @@ export const ANALYSIS_DERIVED_TABLES = [
   'player_events',
   'chat_messages',
   'analysis_stages',
+  'share_tokens',
 ] as const
 
 /**
@@ -32,6 +33,15 @@ export const removeAnalysisDerivedRows = async (tx: SQL, serverJobIds: string[])
       and training_objectives.analysis_job_id = history.server_job_id
       and training_objectives.org_auth0_id = history.auth0_id;
   `
+  await tx`
+    update training_objectives
+    set followup_analysis_job_id = null, updated_at = now()
+    from analysis_history history
+    where history.server_job_id = any(${ids})
+      and training_objectives.followup_analysis_job_id = history.server_job_id
+      and training_objectives.org_auth0_id = history.auth0_id;
+  `
+  await tx`delete from share_tokens where server_job_id = any(${ids});`
   await tx`delete from findings where server_job_id = any(${ids});`
   await tx`delete from clips where server_job_id = any(${ids});`
   await tx`delete from player_events where server_job_id = any(${ids});`

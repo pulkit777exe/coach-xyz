@@ -1,12 +1,15 @@
 import Link from 'next/link'
+import DrillAssignment from './DrillAssignment'
 import type { AnalysisSummaryDrillCard } from '@/lib/analysisSummary'
 
 export default function DrillCards({
   cards,
   chatHref,
+  assignment,
 }: {
   cards: AnalysisSummaryDrillCard[]
   chatHref?: string
+  assignment?: { auth0Id: string; jobId: string; studentId: string }
 }) {
   if (cards.length === 0) return null
 
@@ -37,6 +40,7 @@ export default function DrillCards({
                 ))}
               </dl>
             ) : null}
+            {assignment ? <DrillAssignment {...assignment} card={card} /> : null}
             {chatHref ? (
               <Link
                 href={`${chatHref}?prompt=${encodeURIComponent(prompt)}`}

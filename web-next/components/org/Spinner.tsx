@@ -1,10 +1,10 @@
-import { Slide } from 'loading-dev'
+import BrandMark from '@/components/BrandMark'
 
-/** Inline loading indicator — the site-wide Slide (inherits text color). */
+/** Inline loading indicator — the animated CoachXYZ mark (inherits text color). */
 export function Spinner({ className = '' }: { className?: string }) {
   return (
     <span role="status" aria-label="Loading" className={`inline-block size-4 ${className}`}>
-      <Slide size={16} />
+      <BrandMark className="size-4" loading />
     </span>
   )
 }

@@ -1,9 +1,11 @@
+import { retainRows } from './retention'
 // ── Notifications store (persistence seam) ─────────────────────────────────
 // SQL reads/writes for notifications plus the analysis-owner lookup the
 // event handlers need. No bus, no queue wiring — the event fan-out lives
 // in ./notificationsEvents, which calls createNotificationRow and publishes.
 
-import { withHistoryStore } from './historyStore'
+import { withHistoryStore, withHistoryStoreOrThrow } from './historyStore'
+import { envInt } from './env'
 
 export type NotificationRow = {
   id: string
@@ -30,17 +32,21 @@ export type AnalysisOwner = { auth0Id: string; displayName: string | null }
 
 export async function createNotificationRow(
   input: CreateNotificationInput,
+  eventId?: string,
 ): Promise<NotificationRow | null> {
-  return withHistoryStore(async (db) => {
+  const store = eventId ? withHistoryStoreOrThrow : withHistoryStore
+  return store(async (db) => {
     const rows = await db<NotificationRow[]>`
-      insert into coach_notifications (auth0_id, type, title, body, data)
+      insert into coach_notifications (id, auth0_id, type, title, body, data)
       values (
+        coalesce(${eventId ?? null}::uuid, gen_random_uuid()),
         ${input.auth0Id},
         ${input.type},
         ${input.title},
         ${input.body ?? null},
         ${JSON.stringify(input.data ?? {})}::text::jsonb
       )
+      on conflict (id) do nothing
       returning *;
     `
     return rows?.[0] ?? null
@@ -105,7 +111,7 @@ export async function unreadCount(auth0Id: string): Promise<number> {
  * SELECT does not always project auth0_id, so this reads it directly.
  */
 export const getAnalysisOwnerRow = async (serverJobId: string): Promise<AnalysisOwner | null> => {
-  const owner = await withHistoryStore(async (db) => {
+  const owner = await withHistoryStoreOrThrow(async (db) => {
     const rows = await db<{ auth0_id: string | null; display_name: string | null }[]>`
       select auth0_id, display_name from analysis_history
       where server_job_id = ${serverJobId}
@@ -116,3 +122,9 @@ export const getAnalysisOwnerRow = async (serverJobId: string): Promise<Analysis
   })
   return owner ?? null
 }
+
+export const notificationRetentionDays = (): number =>
+  envInt('NOTIFICATION_RETENTION_DAYS', 180, 7, 3650)
+
+export const pruneNotifications = async (days = notificationRetentionDays()): Promise<number> =>
+  retainRows('coach_notifications', Math.max(1, Math.floor(days)))

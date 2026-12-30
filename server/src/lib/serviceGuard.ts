@@ -3,6 +3,8 @@ import { buildError } from './errors'
 import { getMemberRole, listOrgMembers } from './orgMembers'
 import type { OrgMemberRole } from './orgMembers'
 import { timingSafeEqual } from 'node:crypto'
+import { resolveAuth0Id } from './users'
+import { envString } from './env'
 
 // ── Service-to-service identity guard ────────────────────────────────────────
 // The web app (Next.js) sits between the browser and this server. The proxy
@@ -20,19 +22,36 @@ export const SERVICE_HEADERS = {
 } as const
 
 export function serviceGuardEnabled(): boolean {
-  return Boolean(process.env.SERVICE_TOKEN)
+  return Boolean(envString('SERVICE_TOKEN'))
 }
 
-/** Constant-time check of a presented shared secret against SERVICE_TOKEN. */
+/**
+ * Active shared secrets, newest first. `SERVICE_TOKEN_PREVIOUS` lets a deploy
+ * accept the outgoing secret during a rotation window without dropping
+ * in-flight service calls or attribution tokens. Unset/duplicate entries are
+ * ignored; when `SERVICE_TOKEN` is unset the guard stays disabled (local dev).
+ */
+export function serviceTokenSecrets(): string[] {
+  const current = envString('SERVICE_TOKEN')
+  if (!current) return []
+  const previous = envString('SERVICE_TOKEN_PREVIOUS')
+  return previous && previous !== current ? [current, previous] : [current]
+}
+
+/** Constant-time check of a presented shared secret against the active secrets. */
 export function serviceTokenMatches(presented: string | null | undefined): boolean {
-  const expected = process.env.SERVICE_TOKEN
-  if (!expected) return true // guard disabled (local dev)
+  const secrets = serviceTokenSecrets()
+  if (secrets.length === 0) return true // guard disabled (local dev)
   if (!presented) return false
-  try {
-    return timingSafeEqual(Buffer.from(presented), Buffer.from(expected))
-  } catch {
-    return false
+  const provided = Buffer.from(presented)
+  let matched = false
+  for (const expected of secrets) {
+    const candidate = Buffer.from(expected)
+    if (provided.length === candidate.length && timingSafeEqual(provided, candidate)) {
+      matched = true
+    }
   }
+  return matched
 }
 
 /**
@@ -42,7 +61,7 @@ export function serviceTokenMatches(presented: string | null | undefined): boole
  * silently open all org/email/auth/me routes. Local dev leaves both unset.
  */
 export function assertServiceGuardConfigured(): void {
-  if (process.env.REQUIRE_SERVICE_TOKEN === '1' && !serviceGuardEnabled()) {
+  if (envString('REQUIRE_SERVICE_TOKEN') === '1' && !serviceGuardEnabled()) {
     throw new Error(
       'REQUIRE_SERVICE_TOKEN=1 but SERVICE_TOKEN is unset — refusing to boot with the identity boundary disabled.',
     )
@@ -94,18 +113,8 @@ export function verifyServiceIdentity(
     return { ok: true }
   }
 
-  // Constant-time token compare — never short-circuit on a mismatch.
-  const expected = process.env.SERVICE_TOKEN
-  let tokenOk = false
-  if (token && expected) {
-    try {
-      tokenOk = timingSafeEqual(Buffer.from(token), Buffer.from(expected))
-    } catch {
-      // Buffer length mismatch throws — treat as non-match.
-      tokenOk = false
-    }
-  }
-  if (!tokenOk) {
+  // Constant-time token compare — accepts the current or rotation-window secret.
+  if (!serviceTokenMatches(token)) {
     return {
       ok: false,
       status: 403,
@@ -257,7 +266,8 @@ export const orgRoleGuard = (requiredRoles: readonly OrgMemberRole[]) =>
       set.status = 400
       return buildError('INVALID_REQUEST', 'Missing auth0Id parameter', false)
     }
-    const verifiedAuth0Id = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
+    const rawId = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
+    const verifiedAuth0Id = rawId && rawId !== auth0Id ? await resolveAuth0Id(rawId) : rawId
     // Owner fast-path: the org owner always holds the owner role (rows are
     // lazily seeded), so skip the member-list DB round-trip entirely.
     if (verifiedAuth0Id === auth0Id && requiredRoles.includes('owner')) {
@@ -336,10 +346,24 @@ export const serviceGuard = new Elysia({ name: 'serviceGuard' }).onBeforeHandle(
         : undefined
     const resourceAuth0Id = pathAuth0Id ?? bodyAuth0Id
 
-    const verifiedAuth0Id = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
+    const rawId = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
+    const pathname = new URL(request.url).pathname
+    const verifiedAuth0Id =
+      rawId &&
+      rawId !== resourceAuth0Id &&
+      isOrgScopedPath(pathname) &&
+      serviceTokenMatches(request.headers.get(SERVICE_HEADERS.token))
+        ? await resolveAuth0Id(rawId)
+        : rawId
     const memberRole =
-      resourceAuth0Id && verifiedAuth0Id
-        ? await resolveMemberRoleForPath(request.url, resourceAuth0Id, verifiedAuth0Id)
+      resourceAuth0Id &&
+      verifiedAuth0Id &&
+      serviceTokenMatches(request.headers.get(SERVICE_HEADERS.token))
+        ? await resolveMemberRoleForPath(
+            new URL(request.url).pathname,
+            resourceAuth0Id,
+            verifiedAuth0Id,
+          )
         : null
 
     const outcome = verifyServiceIdentity(

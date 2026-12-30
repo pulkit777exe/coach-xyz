@@ -1,10 +1,16 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { unstable_noStore as noStore } from 'next/cache'
-import { getDashboardAnalyses, getDashboardAnalysisDetail, getOrgContext } from '@/lib/serverData'
+import {
+  getDashboardAnalyses,
+  getDashboardAnalysisDetail,
+  getOrgContext,
+  getMyFeatures,
+} from '@/lib/serverData'
 import { getSession } from '@/lib/session'
 import { readAnalysisSummary } from '@/lib/analysisSummary'
 import { formatProvenanceDetail, scoreComparisonIssue } from '@/lib/analysisSummaryCompat'
+import { provenanceDiff } from '@/lib/compareBeta'
 import { CopyButton } from '@/components/interior/copy-button'
 
 function fmt(v: string | number | null) {
@@ -76,11 +82,13 @@ export default async function ComparePage({
   const bId = typeof sp.b === 'string' ? sp.b : ''
   const query = typeof sp.q === 'string' ? sp.q.trim().slice(0, 100) : ''
 
-  const [list, aDetail, bDetail] = await Promise.all([
+  const [list, aDetail, bDetail, features] = await Promise.all([
     getDashboardAnalyses(auth0Id, 40, 0, { q: query, status: 'complete' }).catch(() => null),
     aId ? getDashboardAnalysisDetail(auth0Id, aId).catch(() => null) : null,
     bId ? getDashboardAnalysisDetail(auth0Id, bId).catch(() => null) : null,
+    getMyFeatures().catch(() => null),
   ])
+  const compareBeta = features?.flags?.['analysis.compare_beta'] === true
   const options = new Map(
     (list?.analyses ?? []).map((analysis) => [analysis.server_job_id, analysis]),
   )
@@ -279,6 +287,32 @@ export default async function ComparePage({
                   <p className="break-words">Provenance: {bProv || '—'}</p>
                 </div>
               </div>
+
+              {compareBeta ? (
+                <div className="mb-4 rounded-[6px] border border-border bg-background p-3 text-meta text-muted-foreground">
+                  <p className="font-medium text-foreground">Provenance differences (beta)</p>
+                  <div className="mt-2 overflow-x-auto">
+                    <table className="w-full text-left">
+                      <thead>
+                        <tr>
+                          <th className="pr-3 font-medium">Field</th>
+                          <th className="pr-3 font-medium">A</th>
+                          <th className="font-medium">B</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {provenanceDiff(aSum.provenance, bSum.provenance).map((row) => (
+                          <tr key={row.label} className={row.changed ? 'text-foreground' : ''}>
+                            <td className="pr-3">{row.label}</td>
+                            <td className="pr-3 break-words">{row.a}</td>
+                            <td className="break-words">{row.b}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : null}
 
               {scoreIssue ? (
                 <p className="border-b border-border py-3 text-body text-muted-foreground">

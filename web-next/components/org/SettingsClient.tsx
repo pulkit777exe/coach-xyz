@@ -14,6 +14,7 @@ import { orgSubscription } from '@/lib/org/subscription'
 import type { OrgOverview, Student } from '@/lib/org/types'
 import type { UserRecord } from '@/lib/user'
 import { preferredOrgCookie, resolveOrgContext } from '@/lib/orgContext'
+import { hasPermission } from '@/lib/permissions'
 import type { OrgMemberRole } from '@/lib/members'
 
 export type { SettingsIdentity } from '@/components/org/settings/buildSettingsSections'
@@ -50,7 +51,8 @@ export default function SettingsClient({
 
     // Fresh name/picture/nickname + email_verified (the session copy goes
     // stale after a profile save). Non-blocking: the panel is already open.
-    void getMyProfile()
+    const profileRequest = getMyProfile()
+    void profileRequest
       .then((res) => {
         if (!cancelled) setProfile(res.user)
       })
@@ -66,9 +68,12 @@ export default function SettingsClient({
         // nothing to read, so its failure is its own signal and it short-circuits.
         let ctx: { auth0Id: string; role: OrgMemberRole }
         try {
-          const { orgs } = await getMyOrgs()
+          const [{ orgs }, profile] = await Promise.all([
+            getMyOrgs(),
+            profileRequest.catch(() => null),
+          ])
           if (cancelled) return
-          ctx = resolveOrgContext(identity.sub, orgs, preferredOrgCookie())
+          ctx = resolveOrgContext(identity.sub, orgs, preferredOrgCookie(), profile?.user?.role)
         } catch {
           if (!cancelled) setOrgFailed(true)
           return
@@ -95,16 +100,20 @@ export default function SettingsClient({
             if (!cancelled) setOverviewFailed(true)
           })
 
-        void orgSubscription(ctx.auth0Id)
-          .then((res) => {
-            if (!cancelled) setSubscription(res)
-          })
-          .catch(() => {
-            // 403 for non-owner/admin is the documented degrade-to-no-Plan case
-            // (server/src/routes/org/billing.ts), not a loading problem — a
-            // caller without plan access is not entitled to a failure message.
-            // `subscription` simply stays null and its section is omitted.
-          })
+        // Owner/billing roles only: the subscription route is 403 for everyone
+        // else by design (server/src/routes/org/billing.ts), and firing a
+        // request we know will be denied just paints a console/network error.
+        if (hasPermission(ctx.role, 'org.billing')) {
+          void orgSubscription(ctx.auth0Id)
+            .then((res) => {
+              if (!cancelled) setSubscription(res)
+            })
+            .catch(() => {
+              // A 403 here is the documented degrade-to-no-Plan case, not a
+              // loading problem; `subscription` stays null and its section is
+              // omitted. The catch also covers transient failures.
+            })
+        }
       })()
     }
 

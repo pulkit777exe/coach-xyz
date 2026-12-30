@@ -3,9 +3,7 @@ import { NextRequest } from 'next/server'
 
 const { getSessionMock } = vi.hoisted(() => ({ getSessionMock: vi.fn() }))
 
-vi.mock('@/lib/auth0', () => ({
-  auth0: { getSession: getSessionMock },
-}))
+vi.mock('@/lib/neonAuth', () => ({ readSession: getSessionMock }))
 
 import { DELETE, GET, PATCH, POST, PUT } from '@/app/api/service/[[...path]]/route'
 
@@ -53,7 +51,7 @@ describe('identity proxy route', () => {
 
     const res = await GET(
       req('/api/service/api/org/auth0|coach-1/analyses', {
-        headers: { 'x-request-id': 'req-123' },
+        headers: { 'x-request-id': 'req-123', 'idempotency-key': 'retry-1' },
       }),
       ctxFor(['api', 'org', 'auth0|coach-1', 'analyses']),
     )
@@ -65,6 +63,7 @@ describe('identity proxy route', () => {
     expect(headers.get('x-service-token')).toBe('test-service-token')
     expect(headers.get('x-verified-auth0-id')).toBe('auth0|coach-1')
     expect(headers.get('x-request-id')).toBe('req-123')
+    expect(headers.get('idempotency-key')).toBe('retry-1')
   })
 
   it('401s without a session, in the canonical shape', async () => {

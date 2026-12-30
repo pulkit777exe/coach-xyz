@@ -3,11 +3,12 @@ import hashlib
 import logging
 import os
 import tempfile
+import time
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 
-from core import config, events, sessions, sports, storage, video
+from core import config, db, events, sessions, sports, storage, video
 from core.errors import EngineError, invalid
 from core.scan_service import (
     build_upload_intent,
@@ -34,10 +35,11 @@ async def scan(
     video_file: UploadFile = File(alias="video"),  # noqa: B008
     session_token: str | None = Form(default=None),
     angle: str | None = Form(default=None),
+    max_upload_bytes: int | None = None,
 ):
     token, label = resolve_scan_session(session_token, angle)
     key = storage.raw_key(token, label)
-    limit = config.settings.max_upload_bytes
+    limit = upload_limit(max_upload_bytes)
     fd, tmp = tempfile.mkstemp(suffix=".mp4")
     digest, size, first = hashlib.sha256(), 0, True
     try:
@@ -64,24 +66,35 @@ async def scan(
         if size == 0:
             raise invalid("Missing video upload")
         store = storage.backend()
-        store.put(key, tmp)
-        path = str(store.path(key)) if store.name == "local" else tmp
-        return await _scan(key, path, token, label, digest.hexdigest())
+        await asyncio.to_thread(store.put, key, tmp)
+        with store.local_copy(key) as path:
+            return await _scan(key, path, token, label, digest.hexdigest())
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
 
 
+def upload_limit(value: object) -> int:
+    maximum = config.settings.max_upload_bytes
+    if value is None:
+        return maximum
+    if type(value) is not int or value < 1:
+        raise invalid("max_upload_bytes must be a positive integer")
+    return min(value, maximum)
+
+
 @router.post("/upload-intent")
 async def upload_intent(request: Request):
     body = await request.json()
-    return build_upload_intent(
+    limit = upload_limit(body.get("max_upload_bytes"))
+    return await asyncio.to_thread(
+        build_upload_intent,
         mime_type=body.get("mime_type"),
         filename=body.get("filename"),
         size_bytes=body.get("size_bytes"),
         session_token=body.get("session_token"),
         angle=body.get("angle"),
-        max_upload_bytes=config.settings.max_upload_bytes,
+        max_upload_bytes=limit,
     )
 
 
@@ -97,10 +110,39 @@ async def scan_from_key(request: Request):
     )
 
     store = storage.backend()
+    intent = await asyncio.to_thread(
+        db.one, "SELECT max_bytes, expires_at FROM upload_intents WHERE key=?", (key,)
+    )
+    if not intent or intent["expires_at"] <= time.time():
+        raise EngineError(
+            "SESSION_EXPIRED",
+            "Upload intent expired. Upload your video again.",
+            status=404,
+        )
+    limit = min(intent["max_bytes"], upload_limit(body.get("max_upload_bytes")))
     try:
+        size = await asyncio.to_thread(store.size, key)
+        if not 1 <= size <= limit:
+            raise EngineError(
+                "FILE_TOO_LARGE", "Upload exceeds its authorized size.", status=413
+            )
         with store.local_copy(key) as path:
+            if not 1 <= os.path.getsize(path) <= limit:
+                raise EngineError(
+                    "FILE_TOO_LARGE", "Upload exceeds its authorized size.", status=413
+                )
+
+            def valid_media():
+                with open(path, "rb") as media_file:
+                    return video.looks_like_video(media_file.read(CHUNK))
+
+            if not await asyncio.to_thread(valid_media):
+                raise EngineError(
+                    "VIDEO_DECODE_FAILED", "Could not read this video.", status=422
+                )
             sha = await asyncio.to_thread(video.sha256_file, path)
-            return await _scan(key, path, token, label, sha)
+            response = await _scan(key, path, token, label, sha)
+            return response
     except FileNotFoundError:
         raise EngineError(
             "SESSION_EXPIRED",

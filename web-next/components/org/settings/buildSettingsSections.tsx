@@ -16,6 +16,7 @@ import UserAvatar from '@/components/UserAvatar'
 import { Button } from '@/components/9ui/ui/button'
 import Section from '@/components/org/Section'
 import StatusPill from '@/components/org/StatusPill'
+import PrivacySettings from '@/components/org/PrivacySettings'
 import ProfileForm from '@/components/org/ProfileForm'
 import PreferencesSection from '@/components/org/PreferencesSection'
 import MembersSection from '@/components/org/MembersSection'
@@ -186,7 +187,7 @@ export default function buildSettingsSections({
       icon: 'security',
       content: (
         <Section title="Security">
-          <div>
+          <div className="rounded-lg border border-border bg-card px-4">
             <SettingRow title="Email Verified">
               {emailVerified ? (
                 <StatusPill tone="green">
@@ -219,7 +220,7 @@ export default function buildSettingsSections({
                 variant="destructive"
                 size="sm"
                 nativeButton={false}
-                render={<a href="/auth/logout" />}
+                render={<Link href="/auth/logout" />}
               >
                 <LogOut className="size-3.5" />
                 Log Out
@@ -228,6 +229,12 @@ export default function buildSettingsSections({
           </div>
         </Section>
       ),
+    },
+    {
+      id: 'privacy',
+      label: 'Privacy',
+      icon: 'privacy',
+      content: <PrivacySettings />,
     },
     {
       id: 'preferences',

@@ -1,6 +1,6 @@
 # Debian slim: mediapipe and OpenCV ship glibc wheels. libegl1/libgles2 are
 # needed by mediapipe's native bindings at the first detection, not at build.
-FROM python:3.12-slim-trixie
+FROM docker.io/library/python:3.12-slim-trixie
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -30,7 +30,9 @@ USER coachai
 
 EXPOSE 8001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD python -c "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/health',timeout=3).status==200 else 1)"
+  CMD python -c "import os,sys,urllib.request;port=os.environ.get('PORT','8001');sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{port}/health',timeout=3).status==200 else 1)"
 
-# One process: the job queue, SQLite and the webhook sender live in it. Scale with ENGINE_WORKERS or more engines.
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1", "--timeout-graceful-shutdown", "30"]
+# One uvicorn process per container. SQLite requires a single engine instance; shared PostgreSQL/S3 enables replicas.
+# ENGINE_WORKERS controls local concurrency.
+# Honor $PORT at runtime (Render injects it; defaults to 8001 for local/compose).
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8001} --workers 1 --timeout-graceful-shutdown 30"]

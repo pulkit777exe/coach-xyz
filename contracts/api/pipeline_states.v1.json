@@ -1,0 +1,22 @@
+{
+  "contract": "pipeline_states",
+  "version": 1,
+  "forward_flow": [
+    "uploading",
+    "scanning",
+    "player_selection",
+    "analyzing",
+    "rendering",
+    "completed"
+  ],
+  "terminal": ["failed"],
+  "engine_states": [
+    "uploading",
+    "scanning",
+    "player_selection",
+    "analyzing",
+    "rendering",
+    "completed",
+    "failed"
+  ]
+}

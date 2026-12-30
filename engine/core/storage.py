@@ -11,7 +11,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from . import config
+from . import config, providers
 
 # Canonical format for upload keys produced by raw_key() and accepted by
 # scan/job creation. Keep in sync with raw_key().
@@ -48,6 +48,9 @@ class Local:
     def exists(self, key: str) -> bool:
         return self.path(key).is_file()
 
+    def size(self, key: str) -> int:
+        return self.path(key).stat().st_size
+
     def delete(self, key: str) -> None:
         self.path(key).unlink(missing_ok=True)
 
@@ -70,7 +73,7 @@ class Local:
             raise FileNotFoundError(key)
         return "file", str(p)
 
-    def upload_slot(self, key: str, mime: str) -> dict:
+    def upload_slot(self, key: str, mime: str, max_bytes: int) -> dict:
         return {"mode": "multipart", "scan_url": "/scan"}
 
 
@@ -89,6 +92,7 @@ class S3(Local):
 
     def put(self, key: str, src: str) -> None:
         self.client.upload_file(src, self.bucket, key)
+        Path(src).unlink(missing_ok=True)
 
     def exists(self, key: str) -> bool:
         try:
@@ -96,6 +100,18 @@ class S3(Local):
             return True
         except Exception:  # noqa: BLE001
             return False
+
+    def size(self, key: str) -> int:
+        from botocore.exceptions import ClientError
+
+        try:
+            return int(
+                self.client.head_object(Bucket=self.bucket, Key=key)["ContentLength"]
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                raise FileNotFoundError(key) from exc
+            raise
 
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)
@@ -122,13 +138,17 @@ class S3(Local):
         )
         return "url", url
 
-    def upload_slot(self, key: str, mime: str) -> dict:
+    def upload_slot(self, key: str, mime: str, max_bytes: int) -> dict:
         post = self.client.generate_presigned_post(
             Bucket=self.bucket,
             Key=key,
             Fields={"Content-Type": mime},
             Conditions=[
-                ["content-length-range", 1, config.settings.max_upload_bytes],
+                [
+                    "content-length-range",
+                    1,
+                    min(max_bytes, config.settings.max_upload_bytes),
+                ],
                 {"Content-Type": mime},
             ],
             ExpiresIn=3600,
@@ -136,5 +156,5 @@ class S3(Local):
         return {"mode": "presigned", "url": post["url"], "fields": post["fields"]}
 
 
-def backend() -> Local:
+def backend() -> providers.ObjectStore:
     return S3() if config.settings.storage_backend == "s3" else Local()

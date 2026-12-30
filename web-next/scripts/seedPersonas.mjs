@@ -1,34 +1,6 @@
-// Seed local end-to-end personas: real org rows, real session cookies, no Auth0.
-//
-// Why this exists: verifying role-based UI needs several distinct logins (owner,
-// head coach, assistant coach, coach, analyst, medical, player). The obvious
-// tool — the Auth0 Management API — needs an M2M application with read:users /
-// create:users that nobody has granted this tenant.
-//
-// It is also unnecessary. `@auth0/nextjs-auth0` v4 ships a first-party testing
-// helper, `generateSessionCookie` (the `./testing` subpath export), which mints a
-// byte-identical `__session` JWE from AUTH0_SECRET alone. `getSession()` only
-// decrypts that cookie — it never calls /userinfo or the JWKS — and this app
-// never calls getAccessToken(), so a minted cookie is a complete session.
-//
-// So a persona is two things, neither of which needs Auth0:
-//   1. a `users` + `org_members` row pair, written through the app's own API
-//      using the shared SERVICE_TOKEN (exactly as scripts/smokeOrgHttp.ts does);
-//   2. a `__session` cookie minted locally from AUTH0_SECRET.
-//
-// That makes this hermetic, offline, instant, and immune to Auth0's signup
-// throttles and bot detection. Auth0's own repo has its real-login Playwright
-// job disabled, which is the same lesson.
-//
-// SAFETY: this can mint a session for ANY sub, so it can impersonate anyone. It
-// is a local test harness. It refuses to run against a production tenant, and
-// the credentials and session files it writes are gitignored.
-//
-// Usage:
-//   node scripts/seedPersonas.mjs              # seed rows + write session files
-//   node scripts/seedPersonas.mjs --sessions   # only re-mint session files
-
-import { generateSessionCookie } from '@auth0/nextjs-auth0/testing'
+// Seed legacy-owned application records and loopback-only managed-auth fixture sessions.
+// The browser exercises verified-email account migration through the normal web/API path.
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -37,6 +9,10 @@ const WEB_ROOT = path.join(HERE, '..')
 const SESSION_DIR = path.join(WEB_ROOT, '.personas')
 const API = process.env.SERVER_API_URL ?? 'http://localhost:8000'
 const SESSIONS_ONLY = process.argv.includes('--sessions')
+
+if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(API).hostname)) {
+  throw new Error('The synthetic persona seeder requires a loopback API URL.')
+}
 
 /** Read a KEY=value from a .env file without adding a dotenv dependency. */
 function readEnv(file, key) {
@@ -48,43 +24,40 @@ function readEnv(file, key) {
   return undefined
 }
 
-const AUTH0_SECRET =
-  process.env.AUTH0_SECRET ?? readEnv(path.join(WEB_ROOT, '.env'), 'AUTH0_SECRET')
-const AUTH0_DOMAIN =
-  process.env.AUTH0_DOMAIN ?? readEnv(path.join(WEB_ROOT, '.env'), 'AUTH0_DOMAIN')
+const AUTH_BASE = process.env.NEON_AUTH_BASE_URL
 const SERVICE_TOKEN =
   process.env.SERVICE_TOKEN ?? readEnv(path.join(WEB_ROOT, '..', 'server', '.env'), 'SERVICE_TOKEN')
-
-for (const [name, value] of [
-  ['AUTH0_SECRET', AUTH0_SECRET],
-  ['AUTH0_DOMAIN', AUTH0_DOMAIN],
-  ['SERVICE_TOKEN', SERVICE_TOKEN],
-]) {
-  if (!value) {
-    console.error(`${name} is not set — cannot seed personas.`)
-    process.exit(1)
-  }
-}
-
-// A production tenant can mint sessions for anyone, so refuse to run there.
-if (/\.(auth0\.com|com)$/.test(AUTH0_DOMAIN) === false && AUTH0_DOMAIN.includes('.com')) {
-  console.error(`AUTH0_DOMAIN looks like a custom production domain (${AUTH0_DOMAIN}). Refusing.`)
-  process.exit(1)
+if (
+  !AUTH_BASE ||
+  !['localhost', '127.0.0.1', '[::1]'].includes(new URL(AUTH_BASE).hostname) ||
+  !SERVICE_TOKEN
+) {
+  throw new Error('Persona fixtures require a loopback managed-auth endpoint and a service token.')
 }
 
 // Two teams on purpose: cross-team isolation is the thing these personas exist to
-// verify, and it is untestable with one team. Org staff (analyst, medical) are
-// deliberately team-less, because the policy makes them org-wide readers.
+// verify, and it is untestable with one team. Each persona is an org member;
+// team-scoped staff are narrowed by their assignment, while owners see the whole
+// academy. Players are linked to the seeded student with the same email by the
+// app on first sync (server/src/lib/users.ts), which is why player syncs run
+// after the roster is created.
 const PERSONAS = [
   { key: 'owner', role: 'owner', team: null, name: 'Persona Owner' },
   { key: 'headcoach', role: 'head_coach', team: 'A', name: 'Persona Head Coach' },
-  { key: 'coach', role: 'coach', team: 'A', name: 'Persona Coach' },
-  { key: 'assistant', role: 'assistant_coach', team: 'A', name: 'Persona Assistant' },
-  { key: 'othercoach', role: 'coach', team: 'B', name: 'Persona Other Coach' },
-  { key: 'analyst', role: 'analyst', team: null, name: 'Persona Analyst' },
-  { key: 'medical', role: 'medical', team: null, name: 'Persona Medical' },
+  { key: 'junior', role: 'junior_coach', team: 'A', name: 'Persona Junior Coach' },
+  { key: 'othercoach', role: 'junior_coach', team: 'B', name: 'Persona Other Coach' },
   { key: 'player', role: 'player', team: null, name: 'Persona Player' },
+  { key: 'playerb', role: 'player', team: null, name: 'Persona Player B' },
 ]
+
+const STUDENTS = [
+  { name: 'Player A', team: 'A', email: 'e2e-player@personas.example.com' },
+  { name: 'Player B', team: 'B', email: 'e2e-playerb@personas.example.com' },
+]
+
+// A coaching follow-up assigned to Player A only: the browser check asserts it
+// reaches A's player hub and A's staff profile, and never B's.
+const OBJECTIVE_TITLE = 'Persona follow-up: knee alignment'
 
 for (const p of PERSONAS) {
   // Deterministic so re-runs are idempotent upserts, not a new generation of
@@ -130,7 +103,11 @@ const check = (label, ok, detail) => {
 
 if (!SESSIONS_ONLY) {
   console.log('users')
-  for (const p of PERSONAS) {
+  const playerKeys = new Set(['player', 'playerb'])
+  // Staff accounts exist before the roster so the invite endpoint can resolve
+  // their auth0 ids by email. Players are synced later so the app links them to
+  // their student row on first sign-in.
+  for (const p of PERSONAS.filter((x) => !playerKeys.has(x.key))) {
     // The row that makes the persona invitable by email.
     const r = await call(
       'POST',
@@ -144,6 +121,8 @@ if (!SESSIONS_ONLY) {
       p.sub,
     )
     check(`${p.key} user row`, r.status === 200, r.json)
+    if (r.status !== 200)
+      throw new Error(`Could not sync ${p.key}; verify the isolated API and service token.`)
   }
 
   const owner = PERSONAS[0]
@@ -151,18 +130,6 @@ if (!SESSIONS_ONLY) {
   // The org is created implicitly by ensureOrgOwner on the first org-scoped call.
   const bootstrap = await call('GET', `/api/org/${owner.sub}/students`, undefined, owner.sub)
   check('owner org bootstrapped', bootstrap.status === 200, bootstrap.json)
-
-  console.log('members')
-  for (const p of PERSONAS.filter((x) => x.role !== 'owner')) {
-    const r = await call(
-      'POST',
-      `/api/org/${orgId}/members`,
-      { email: p.email, role: p.role },
-      owner.sub,
-    )
-    // 201 on a fresh invite; 400 if it already exists, which is fine on a re-run.
-    check(`${p.key} invited as ${p.role}`, r.status === 201 || r.status === 400, r.json)
-  }
 
   console.log('teams')
   const teamIds = {}
@@ -175,9 +142,69 @@ if (!SESSIONS_ONLY) {
       check(`team ${letter} exists`, true)
       continue
     }
-    const r = await call('POST', `/api/org/${orgId}/teams`, { name, sport: 'soccer' }, owner.sub)
+    const r = await call('POST', `/api/org/${orgId}/teams`, { name, sport: 'football' }, owner.sub)
     teamIds[letter] = r.json?.team?.id
     check(`team ${letter} created`, r.status === 201, r.json)
+  }
+
+  console.log('students')
+  const rosterBefore = await call('GET', `/api/org/${orgId}/students`, undefined, owner.sub)
+  const byName = new Map((rosterBefore.json?.students ?? []).map((s) => [s.full_name, s]))
+  for (const s of STUDENTS) {
+    if (byName.has(s.name)) {
+      check(`${s.name} exists`, true)
+      continue
+    }
+    const r = await call(
+      'POST',
+      `/api/org/${orgId}/students`,
+      { full_name: s.name, team_id: teamIds[s.team], email: s.email, sport: 'football' },
+      owner.sub,
+    )
+    check(`${s.name} created on team ${s.team}`, r.status === 201, r.json)
+    if (r.json?.student) byName.set(s.name, r.json.student)
+  }
+
+  console.log('players')
+  for (const p of PERSONAS.filter((x) => playerKeys.has(x.key))) {
+    const r = await call(
+      'POST',
+      '/api/auth/sync',
+      {
+        sub: p.sub,
+        name: p.name,
+        email: p.email,
+        email_verified: true,
+      },
+      p.sub,
+    )
+    check(`${p.key} user row`, r.status === 200, r.json)
+    if (r.status !== 200)
+      throw new Error(`Could not sync ${p.key}; verify the isolated API and service token.`)
+  }
+  const linked = await call('GET', `/api/org/${orgId}/students`, undefined, owner.sub)
+  for (const [name, key] of [
+    ['Player A', 'player'],
+    ['Player B', 'playerb'],
+  ]) {
+    const student = (linked.json?.students ?? []).find((s) => s.full_name === name)
+    check(
+      `${name} linked to ${key}`,
+      student?.account_auth0_id === `auth0|e2e-${key}`,
+      student?.account_auth0_id,
+    )
+  }
+
+  console.log('members')
+  for (const p of PERSONAS.filter((x) => x.role !== 'owner')) {
+    const r = await call(
+      'POST',
+      `/api/org/${orgId}/members`,
+      { email: p.email, role: p.role },
+      owner.sub,
+    )
+    // The invite endpoint upserts, so a re-run is also 201.
+    check(`${p.key} invited as ${p.role}`, r.status === 201, r.json)
   }
 
   console.log('team membership')
@@ -185,18 +212,56 @@ if (!SESSIONS_ONLY) {
   const byEmail = new Map(
     (roster.json?.members ?? []).map((m) => [
       String(m.member_email ?? '').toLowerCase(),
-      m.auth0_id ?? m.member_auth0_id,
+      m.member_auth0_id ?? m.auth0_id,
     ]),
   )
   for (const p of PERSONAS.filter((x) => x.team)) {
-    const auth0Id = byEmail.get(p.email.toLowerCase()) ?? p.sub
+    const auth0Id = byEmail.get(p.email.toLowerCase())
+    check(
+      `${p.key} resolves to an org member`,
+      Boolean(auth0Id),
+      byEmail.get(p.email.toLowerCase()),
+    )
+    if (!auth0Id) continue
     const r = await call(
       'POST',
       `/api/org/${orgId}/teams/${teamIds[p.team]}/members`,
       { member_auth0_id: auth0Id, role: 'coach' },
       owner.sub,
     )
-    check(`${p.key} added to team ${p.team}`, r.status === 201 || r.status === 400, r.json)
+    check(`${p.key} added to team ${p.team}`, r.status === 201, r.json)
+  }
+
+  console.log('coaching follow-up')
+  const headcoach = PERSONAS.find((p) => p.key === 'headcoach')
+  const playerA = byName.get('Player A')
+  check('Player A resolves to a student id', Boolean(playerA?.id), playerA?.id)
+  if (!playerA?.id) throw new Error('Persona roster seeding failed.')
+  // Idempotent: a re-run reuses the objective instead of stacking duplicates.
+  const listedObjectives = await call(
+    'GET',
+    `/api/org/${orgId}/objectives?student_id=${playerA.id}`,
+    undefined,
+    headcoach.sub,
+  )
+  const existingObjective = (listedObjectives.json?.objectives ?? []).find(
+    (o) => o.title === OBJECTIVE_TITLE,
+  )
+  if (existingObjective) {
+    check('follow-up objective exists', true)
+  } else {
+    const r = await call(
+      'POST',
+      `/api/org/${orgId}/objectives`,
+      {
+        student_id: playerA.id,
+        title: OBJECTIVE_TITLE,
+        description: 'Review the planted-foot frame, then film one rep from the side.',
+        due_on: '2026-12-31',
+      },
+      headcoach.sub,
+    )
+    check('head coach assigned a follow-up objective', r.status === 201, r.json)
   }
 
   console.log('verify')
@@ -226,31 +291,42 @@ if (!SESSIONS_ONLY) {
 
   console.log(`\norg: ${orgId}`)
   console.log(`team A: ${teamIds.A ?? '(none)'}   team B: ${teamIds.B ?? '(none)'}`)
+
+  // Machine-readable fixture for verifyPersonas.mjs so it can probe records
+  // outside each persona's visible roster without guessing ids.
+  const fixtureRoster = await call('GET', `/api/org/${orgId}/students`, undefined, owner.sub)
+  fs.mkdirSync(SESSION_DIR, { recursive: true })
+  fs.writeFileSync(
+    path.join(SESSION_DIR, 'fixture.json'),
+    JSON.stringify(
+      {
+        org: orgId,
+        teams: teamIds,
+        students: (fixtureRoster.json?.students ?? []).map((s) => ({
+          id: s.id,
+          name: s.full_name,
+          team_id: s.team_id,
+        })),
+        objective: { title: OBJECTIVE_TITLE, student: 'Player A' },
+      },
+      null,
+      2,
+    ),
+  )
 }
 
 console.log('sessions')
 fs.mkdirSync(SESSION_DIR, { recursive: true })
+const fixtureSessions = {}
 for (const p of PERSONAS) {
-  const value = await generateSessionCookie(
-    {
-      user: {
-        sub: p.sub,
-        email: p.email,
-        email_verified: true,
-        name: p.name,
-        nickname: p.key,
-        picture: '',
-      },
-      tokenSet: {
-        // Far future: getSession never reads this, but if the app ever calls
-        // getAccessToken() a near expiry would trigger a refresh against Auth0.
-        accessToken: 'e2e-access-token',
-        refreshToken: 'e2e-refresh-token',
-        expiresAt: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30,
-      },
-    },
-    { secret: AUTH0_SECRET },
-  )
+  const value = randomBytes(32).toString('hex')
+  fixtureSessions[value] = {
+    id: `e2e-${p.key}`,
+    email: p.email,
+    emailVerified: true,
+    name: p.name,
+    image: null,
+  }
   const file = path.join(SESSION_DIR, `${p.key}.json`)
   // Playwright storageState shape, so this drops straight into a project config.
   //
@@ -266,12 +342,12 @@ for (const p of PERSONAS) {
       {
         cookies: [
           {
-            name: '__session',
+            name: '__Secure-neon-auth.session_token',
             value,
             domain: 'localhost',
             path: '/',
             httpOnly: true,
-            secure: false,
+            secure: true,
             sameSite: 'Lax',
             expires: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30,
           },
@@ -296,8 +372,10 @@ for (const p of PERSONAS) {
   console.log(`  ok  ${p.key} (${p.role}) -> ${path.relative(process.cwd(), file)}`)
 }
 
+fs.writeFileSync(path.join(SESSION_DIR, 'auth-fixtures.json'), JSON.stringify(fixtureSessions), {
+  mode: 0o600,
+})
 console.log(
-  `\nMinted sessions expire in 1h by helper design (maxAge is hardcoded), so re-run ` +
-    `--sessions before a long session. Files in ${path.relative(process.cwd(), SESSION_DIR)}/ are gitignored.`,
+  `\nGenerated loopback fixture sessions in ${path.relative(process.cwd(), SESSION_DIR)}/ (gitignored).`,
 )
 process.exit(failures > 0 ? 1 : 0)

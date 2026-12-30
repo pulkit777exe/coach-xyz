@@ -23,7 +23,7 @@ export default async function TeamsPage() {
   })
 
   return (
-    <div className="bg-grid relative mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
+    <div className="relative mx-auto max-w-[1180px] px-6 py-9 lg:px-10">
       <PageHeader
         trail={['Home', 'Teams']}
         title="Teams"
@@ -40,6 +40,7 @@ export default async function TeamsPage() {
           students={data.students?.students ?? []}
           studentsFailed={data.students === null}
           canManage={hasPermission(role, 'team.manage')}
+          canCreateTeam={hasPermission(role, 'team.create')}
           canDeleteTeam={TEAM_DELETE_ROLES.includes(role)}
         />
       </div>

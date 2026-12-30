@@ -10,7 +10,7 @@ export type { CoachAIError }
 // Every error code used anywhere in the system has a user-friendly message here.
 // Engine errors pass through with their own messages; these are fallbacks.
 
-const FALLBACK_MESSAGES: Record<string, string> = {
+export const FALLBACK_MESSAGES: Record<string, string> = {
   // Engine errors (passed through, these are fallbacks)
   NO_PLAYERS_DETECTED: 'No players detected. Try better lighting or a less crowded frame.',
   VIDEO_DECODE_FAILED: 'Could not read this video. Try MP4 or MOV format.',
@@ -63,7 +63,7 @@ export function buildError(code: string, overrideMessage?: string, retryable = t
 export function wrapEngineError(body: Partial<CoachAIError>): CoachAIError {
   return {
     code: body.code ?? 'ENGINE_ERROR',
-    message: body.message ?? FALLBACK_MESSAGES.ENGINE_UNAVAILABLE,
+    message: body.message ?? FALLBACK_MESSAGES.ENGINE_UNAVAILABLE ?? 'Engine unavailable.',
     layer: 'engine',
     retryable: body.retryable ?? true,
   }

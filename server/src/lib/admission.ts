@@ -1,3 +1,5 @@
+import { validAnalysisSelection } from './analysisRoles'
+import { findAnalysisByIdempotencyKey, idempotencyScope } from './analyses'
 // ── Analysis admission (Card 3) ──────────────────────────────────────────────
 // Single entry point for analysis admission: per-IP/per-account rate check,
 // request validation, org quota + tier priority, then persist → enqueue →
@@ -37,6 +39,8 @@ export type AnalysisAdmission = {
     player_index: number | null
     video_key?: string | null
     angle?: string | null
+    sport?: string | null
+    analysis_role?: string | null
   } | null
   /**
    * Signed-in roster scope (POST /api/me/analyze). Overrides the
@@ -66,6 +70,19 @@ export type AdmissionPersistRecord = RequestMeta & {
   videoKey?: string | null
   reanalyzedFromJobId?: string | null
   analysisKind?: 'standard' | 'reanalyze'
+  idempotencyKey?: string | null
+}
+
+/**
+ * Optional client retry key (`Idempotency-Key` header). Bounded and
+ * character-restricted so it can never become an unbounded index entry or a
+ * log-injection vector; an invalid value is ignored (the request is still
+ * admitted, just without dedupe).
+ */
+export const readIdempotencyKey = (request: Request): string | null => {
+  const raw = request.headers.get('idempotency-key')?.trim()
+  if (!raw || raw.length > 200) return null
+  return /^[A-Za-z0-9._:-]+$/.test(raw) ? raw : null
 }
 
 export type AdmissionStore = {
@@ -76,14 +93,16 @@ export type AdmissionStore = {
   recordUsage?(orgAuth0Id: string, kind: string): Promise<void>
   /** Cooldown lookup for reanalysis (source job id -> recent reanalysis job id). */
   recentReanalysis?: (sourceJobId: string) => Promise<string | null>
+  findRetry?: typeof findAnalysisByIdempotencyKey
 }
 
 export type AdmissionQueue = {
+  /** Returns the effective job id; `duplicate` means a retry key matched. */
   enqueue(
     job: AnalysisPayload,
     record: AdmissionPersistRecord,
     orgAuth0Id: string | null,
-  ): Promise<void>
+  ): Promise<{ serverJobId: string; duplicate?: boolean } | void>
 }
 
 export type AdmissionSeams = {
@@ -109,6 +128,7 @@ const liveSeams: AdmissionSeams = {
     quota: checkOrgDailyQuota,
     tier: getOrgTier,
     recentReanalysis: getRecentReanalysisJobId,
+    findRetry: findAnalysisByIdempotencyKey,
   },
 }
 
@@ -117,6 +137,8 @@ type AnalyzeBody = {
   player_index: number | null
   video_key?: string | null
   angle?: string | null
+  sport?: string | null
+  analysis_role?: string | null
 }
 
 const UUID_RE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i
@@ -143,6 +165,8 @@ type CommitPlan = {
   playerIndex: number | null
   videoKey: string | null
   angle: string | null
+  sport?: string | null
+  analysisRole?: string | null
   model: string
   persistAuth0Id: string | null
   requestedBy: string | null
@@ -190,6 +214,7 @@ const commitAdmission = async (
   seams: AdmissionSeams,
 ): Promise<AdmissionResult> => {
   const requestMeta = readRequestMeta(plan.request)
+  const idempotencyKey = readIdempotencyKey(plan.request)
   const serverJobId = crypto.randomUUID()
   const engineJobId = crypto.randomUUID()
 
@@ -200,7 +225,20 @@ const commitAdmission = async (
       ? await resolveOrgAuth0Id(seams, plan.orgOwner)
       : plan.orgOwner
     const quota = await seams.store.quota(orgAuth0Id)
-    if (!quota.allowed) return quotaDenied(quota.retryAfterSec)
+    if (!quota.allowed) {
+      if (idempotencyKey && seams.store.findRetry) {
+        const existing = await seams.store.findRetry(
+          idempotencyKey,
+          idempotencyScope({
+            auth0Id: plan.persistAuth0Id,
+            requestedBy: plan.requestedBy,
+            clientIp: requestMeta.clientIp,
+          }),
+        )
+        if (existing) return { ok: true, serverJobId: existing }
+      }
+      return quotaDenied(quota.retryAfterSec)
+    }
     const tier = await seams.store.tier(orgAuth0Id).catch(() => 'free' as const)
     priority = plan.priorityBase + (tier === 'elite' ? 10 : tier === 'pro' ? 5 : 0)
   }
@@ -220,6 +258,7 @@ const commitAdmission = async (
       ? { reanalyzedFromJobId: plan.reanalyzedFromJobId }
       : {}),
     ...(plan.analysisKind !== undefined ? { analysisKind: plan.analysisKind } : {}),
+    ...(idempotencyKey ? { idempotencyKey } : {}),
   }
 
   await seams.store.persistStart?.(record)
@@ -231,14 +270,30 @@ const commitAdmission = async (
     player_index: plan.playerIndex,
     video_key: plan.videoKey,
     angle: plan.angle,
+    ...(plan.sport ? { sport: plan.sport } : {}),
+    ...(plan.analysisRole ? { analysis_role: plan.analysisRole } : {}),
     priority,
     owner_ids: plan.ownerIds,
   }
+  let queued: { serverJobId: string; duplicate?: boolean } | void
   try {
-    await seams.queue.enqueue(payload, record, orgAuth0Id)
+    queued = await seams.queue.enqueue(payload, record, orgAuth0Id)
   } catch (error) {
     if (!(error instanceof AnalysisAdmissionError)) throw error
     if (error.reason === 'quota') return quotaDenied(error.retryAfterSec)
+    if (error.reason === 'anonymous_quota')
+      return {
+        ok: false,
+        status: 429,
+        body: {
+          ...buildError(
+            'RATE_LIMITED',
+            'Daily anonymous analysis capacity reached. Sign in or try tomorrow.',
+            true,
+          ),
+          retry_after: error.retryAfterSec,
+        },
+      }
     if (error.reason === 'cooldown') return reanalysisCooldown()
     return {
       ok: false,
@@ -251,11 +306,12 @@ const commitAdmission = async (
     }
   }
 
-  if (orgAuth0Id) {
+  // A retry that resolved to the existing job must not charge the org twice.
+  if (orgAuth0Id && !queued?.duplicate) {
     await seams.store.recordUsage?.(orgAuth0Id, plan.usageKind).catch(() => {})
   }
 
-  return { ok: true, serverJobId }
+  return { ok: true, serverJobId: queued?.serverJobId ?? serverJobId }
 }
 
 /**
@@ -269,6 +325,20 @@ export async function admitAnalysis(
   seams: AdmissionSeams = liveSeams,
 ): Promise<AdmissionResult> {
   const { request } = entry
+  const owner =
+    verifyAttributionToken(request.headers.get('x-attribution')) ?? resolveJobCaller(request)
+  const key = readIdempotencyKey(request)
+  if (key && seams.store.findRetry) {
+    const existing = await seams.store.findRetry(
+      key,
+      idempotencyScope({
+        auth0Id: entry.roster?.coachAuth0Id ?? owner,
+        requestedBy: entry.roster?.requestedBy,
+        clientIp: readRequestMeta(request).clientIp,
+      }),
+    )
+    if (existing) return { ok: true, serverJobId: existing }
+  }
 
   // ── Rate Limiting (per-IP, per-account when attributed) ────────────────
   const ip = getIP(request)
@@ -279,11 +349,7 @@ export async function admitAnalysis(
       ok: false,
       status: 429,
       body: {
-        ...buildError(
-          'RATE_LIMITED',
-          'Analysis limit reached (5 per hour). Try again later.',
-          true,
-        ),
+        ...buildError('RATE_LIMITED', 'Analysis limit reached. Try again later.', true),
         retry_after: retryAfter,
       },
     }
@@ -298,6 +364,8 @@ export async function admitAnalysis(
       player_index: providedBody.player_index,
       video_key: providedBody.video_key ?? null,
       angle: providedBody.angle ?? null,
+      sport: providedBody.sport ?? null,
+      analysis_role: providedBody.analysis_role ?? null,
     }
   } else {
     try {
@@ -315,6 +383,15 @@ export async function admitAnalysis(
   const playerIndex = body.player_index
   const videoKey = body.video_key ?? null
   const angle = typeof body.angle === 'string' ? body.angle : null
+  if (!validAnalysisSelection(body.sport, body.analysis_role)) {
+    return {
+      ok: false,
+      status: 400,
+      body: buildError('INVALID_REQUEST', 'Choose a valid sport and analysis role.', false),
+    }
+  }
+  const sport = body.sport ?? null
+  const analysisRole = body.analysis_role ?? null
 
   // Validate session_token format (must be UUID if provided)
   if (sessionToken !== null && (typeof sessionToken !== 'string' || !UUID_RE.test(sessionToken))) {
@@ -336,12 +413,9 @@ export async function admitAnalysis(
   // ── Admit, persist, enqueue ────────────────────────────────────────────
   // Prefer signed attribution (browser-direct), fall back to service-verified
   // identity so server-mediated calls bind ownership like other capability routes.
-  const owner =
-    verifyAttributionToken(request.headers.get('x-attribution')) ?? resolveJobCaller(request)
-
   // Per-org daily quota (§17): signed-in roster scope resolves on the owning
   // coach's org; otherwise the caller's primary org when attributed;
-  // anonymous callers keep only the IP rate limit.
+  // anonymous callers share a durable daily capacity budget.
   const roster = entry.roster ?? null
   if (roster) {
     return commitAdmission(
@@ -351,6 +425,8 @@ export async function admitAnalysis(
         playerIndex,
         videoKey,
         angle,
+        sport,
+        analysisRole,
         model: DEFAULT_MODEL,
         persistAuth0Id: roster.coachAuth0Id,
         requestedBy: roster.requestedBy,
@@ -375,6 +451,8 @@ export async function admitAnalysis(
         playerIndex,
         videoKey,
         angle,
+        sport,
+        analysisRole,
         model: DEFAULT_MODEL,
         persistAuth0Id: owner,
         requestedBy: null,
@@ -396,6 +474,8 @@ export async function admitAnalysis(
       playerIndex,
       videoKey,
       angle,
+      sport,
+      analysisRole,
       model: DEFAULT_MODEL,
       persistAuth0Id: null,
       requestedBy: null,

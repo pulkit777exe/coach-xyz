@@ -7,7 +7,7 @@ const OWNER = 'auth0|owner-1'
 const MEMBER = 'auth0|member-1'
 
 const callerWith = (verified: string | null, canReview: boolean): Caller => {
-  const role = verified === OWNER ? 'owner' : verified ? 'coach' : null
+  const role = verified === OWNER ? 'owner' : verified ? 'head_coach' : null
   return {
     verified,
     orgId: OWNER,
@@ -88,7 +88,7 @@ describe('withUserJob', () => {
   })
 
   test('owner self-passes and the handler status/body flow through', async () => {
-    const fn = mock(async () => ({ status: 201, body: { clip: { id: 'c1' } } }))
+    const fn = mock(async (_caller: Caller) => ({ status: 201, body: { clip: { id: 'c1' } } }))
     const box = set()
     const res = await withUserJob(
       request(),

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
+import { buildAnalysisOutcomeNotification } from '../src/lib/notificationsEvents'
+
 // ── Notification row shape contract ─────────────────────────────────────────
 // These tests verify the data shapes and pure helpers that the notification
 // system depends on.  DB-touching functions are skipped when DATABASE_URL is
@@ -79,6 +81,64 @@ describe('notification payload extraction', () => {
 
     const body = analysis.display_name || analysis.engine_job_id
     expect(body).toBe('eng-def')
+  })
+})
+
+describe('analysis outcome notification builder', () => {
+  const owner = { auth0Id: 'auth0|owner', displayName: 'Session 1' }
+
+  test('legacy payload is byte-identical when notifications.outbox_v2 is off', () => {
+    const off = buildAnalysisOutcomeNotification(owner, 'srv-1', 'eng-1', 'completed', { env: {} })
+    expect(off).toEqual({
+      auth0Id: 'auth0|owner',
+      type: 'analysis_complete',
+      title: 'Analysis complete',
+      body: 'Session 1',
+      data: { server_job_id: 'srv-1', engine_job_id: 'eng-1' },
+    })
+
+    const failedOff = buildAnalysisOutcomeNotification(
+      { auth0Id: 'auth0|owner', displayName: null },
+      'srv-1',
+      'eng-1',
+      'failed',
+      { env: { FEATURE_FLAGS_DISABLED: '1' } },
+    )
+    expect(failedOff).toEqual({
+      auth0Id: 'auth0|owner',
+      type: 'analysis_failed',
+      title: 'Analysis failed',
+      body: 'eng-1',
+      data: { server_job_id: 'srv-1', engine_job_id: 'eng-1' },
+    })
+  })
+
+  test('flag on adds an explicit deep link and outcome, bucketed by owner', () => {
+    const env = {
+      FEATURE_FLAGS: JSON.stringify({
+        'notifications.outbox_v2': { allow: ['auth0|owner'] },
+      }),
+    }
+    const on = buildAnalysisOutcomeNotification(owner, 'srv/1', 'eng-1', 'failed', { env })
+    expect(on.type).toBe('analysis_failed')
+    expect(on.title).toBe('Analysis failed')
+    expect(on.body).toBe('Session 1')
+    expect(on.data).toEqual({
+      server_job_id: 'srv/1',
+      engine_job_id: 'eng-1',
+      href: '/dashboard/analysis/srv%2F1',
+      outcome: 'failed',
+      notification_version: 2,
+    })
+
+    const otherOwner = buildAnalysisOutcomeNotification(
+      { auth0Id: 'auth0|other', displayName: 'Other' },
+      'srv-1',
+      'eng-1',
+      'completed',
+      { env },
+    )
+    expect(otherOwner.data).toEqual({ server_job_id: 'srv-1', engine_job_id: 'eng-1' })
   })
 })
 

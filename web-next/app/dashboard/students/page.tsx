@@ -3,7 +3,7 @@ import { loadPage } from '../_shell'
 import { orgStudents, orgStudentsSports, orgTeams } from '@/lib/serverData'
 import StudentsClient from '@/components/org/StudentsClient'
 import PageHeader from '@/components/org/PageHeader'
-import { hasPermission, REPORT_SEND_ROLES } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 
 export const metadata: Metadata = {
   title: 'Students | CoachXYZ',
@@ -19,7 +19,10 @@ export default async function StudentsPage() {
     // there costs a filter, not a claim about the org.
     students: (ctx) => orgStudents(ctx.auth0Id).catch(() => null),
     sports: (ctx) => orgStudentsSports(ctx.auth0Id).catch(() => ({ sports: [] as string[] })),
-    teams: (ctx) => orgTeams(ctx.auth0Id).catch(() => ({ teams: [] as Awaited<ReturnType<typeof orgTeams>>['teams'] })),
+    teams: (ctx) =>
+      orgTeams(ctx.auth0Id).catch(() => ({
+        teams: [] as Awaited<ReturnType<typeof orgTeams>>['teams'],
+      })),
   })
 
   return (
@@ -38,7 +41,7 @@ export default async function StudentsPage() {
           sports={data.sports.sports}
           teams={data.teams.teams}
           canManage={hasPermission(role, 'player.manage')}
-          canInvite={REPORT_SEND_ROLES.includes(role)}
+          canInvite={hasPermission(role, 'org.invite')}
         />
       </div>
     </div>

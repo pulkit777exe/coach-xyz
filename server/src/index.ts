@@ -21,14 +21,23 @@ import teamsRoute from './routes/teams'
 import notificationsRoute from './routes/notifications'
 import aiReportsRoute from './routes/aiReports'
 import shareRoute from './routes/share'
-import { healthRoute } from './routes/health'
+import { healthRoute, metricsRoute } from './routes/health'
 import { sportPositionsRoute } from './routes/sports'
-import { historyStoreEnabled, initializeHistoryStore } from './lib/historyStore'
+import {
+  historyStoreEnabled,
+  initializeHistoryStore,
+  schemaVerifyOnly,
+  SchemaTooNewError,
+} from './lib/historyStore'
+import { MigrationChecksumMismatchError, MigrationLedgerError } from './lib/migrations'
 import { globalErrorHandler } from './lib/httpErrors'
 import { buildError } from './lib/errors'
 import { assertServiceGuardConfigured, orgRoleGuard } from './lib/serviceGuard'
 import { ORG_MEMBER_ROLES } from './lib/orgMembers'
-import { MAX_FILE_SIZE_BYTES } from './types'
+import { checkDeclaredBody } from './lib/bodyLimits'
+import { maxNonUploadBodyBytes, maxRequestBodyBytes } from './lib/limits'
+import { envInt, envString, validateEnv } from './lib/env'
+import { metricsPlugin } from './lib/httpMetrics'
 
 // Refuse to boot a production-configured instance without the identity
 // boundary (S6) — before wiring any routes.
@@ -54,19 +63,17 @@ process.on('uncaughtException', (error) => {
 })
 
 // ── Validate Required Environment Variables ────────────────────────────────
-const requiredEnvVars = ['ENGINE_URL']
-const missingEnvVars = requiredEnvVars.filter((k) => !process.env[k])
-if (missingEnvVars.length > 0) {
-  logEvent('error', 'missing_required_env', { missing: missingEnvVars })
+const envIssues = validateEnv()
+if (envIssues.length > 0) {
+  logEvent('error', 'invalid_environment', { issues: envIssues })
   process.exit(1)
 }
 
-const maxRequestBodySize = Math.max(MAX_FILE_SIZE_BYTES + 10 * 1024 * 1024, 64 * 1024 * 1024)
+const maxRequestBodySize = maxRequestBodyBytes()
 
 // Only the scan route legitimately accepts a large body (multipart video).
 // Everything else is JSON metadata; cap it at the request edge so an
 // authenticated caller cannot make the process buffer hundreds of megabytes.
-const MAX_NON_UPLOAD_BODY_BYTES = Number(process.env.MAX_NON_UPLOAD_BODY_BYTES ?? 2 * 1024 * 1024)
 
 try {
   await initializeHistoryStore()
@@ -75,6 +82,15 @@ try {
     error: err instanceof Error ? err.message : 'unknown',
     timestamp: new Date().toISOString(),
   })
+  // A newer database means this build is older than the schema (a rollback).
+  // Running would corrupt data, so fail the deploy instead of serving errors.
+  if (
+    schemaVerifyOnly() ||
+    err instanceof SchemaTooNewError ||
+    err instanceof MigrationChecksumMismatchError ||
+    err instanceof MigrationLedgerError
+  )
+    process.exit(1)
   // Continue — history is non-critical
 }
 
@@ -83,18 +99,18 @@ try {
 await bootWorkers()
 
 // API docs are dev-only — don't expose the route surface in production.
-const swaggerPlugin =
-  process.env.NODE_ENV === 'production'
-    ? new Elysia({ name: 'swagger-disabled' })
-    : openapi({
-        path: '/swagger',
-        documentation: {
-          info: {
-            title: 'CoachAI Middleware API',
-            version: '2.0.0',
-          },
+const isProduction = envString('NODE_ENV') === 'production'
+const swaggerPlugin = isProduction
+  ? new Elysia({ name: 'swagger-disabled' })
+  : openapi({
+      path: '/swagger',
+      documentation: {
+        info: {
+          title: 'CoachAI Middleware API',
+          version: '2.0.0',
         },
-      })
+      },
+    })
 
 const app = new Elysia({
   serve: {
@@ -104,18 +120,28 @@ const app = new Elysia({
 })
   .use(
     cors({
-      origin: process.env.FRONTEND_URL ?? 'http://localhost:3000',
+      origin: envString('FRONTEND_URL', 'http://localhost:3000'),
       credentials: true,
     }),
   )
-  // Reject oversized non-upload bodies before route parsing.
+  // Reject oversized or unmeasurable bodies before route parsing. Multipart
+  // uploads are counted by the scan route; everything else must declare a
+  // Content-Length so a chunked body cannot bypass the cap.
   .onRequest(({ request, set }) => {
-    const contentType = request.headers.get('content-type') ?? ''
-    if (contentType.toLowerCase().startsWith('multipart/form-data')) return
-    const declared = Number(request.headers.get('content-length') ?? 0)
-    if (Number.isFinite(declared) && declared > MAX_NON_UPLOAD_BODY_BYTES) {
-      set.status = 413
-      return buildError('FILE_TOO_LARGE', 'Request body is too large.', false)
+    const pathname = new URL(request.url).pathname
+    const allowChunkedMultipart = request.method === 'POST' && pathname === '/api/scan-video'
+    const verdict = checkDeclaredBody({
+      method: request.method,
+      contentType: request.headers.get('content-type') ?? '',
+      contentLength: request.headers.get('content-length'),
+      hasBody: request.body !== null,
+      maxBytes: maxNonUploadBodyBytes(),
+      multipartMaxBytes: maxRequestBodySize,
+      allowChunkedMultipart,
+    })
+    if (!verdict.ok) {
+      set.status = verdict.status
+      return buildError(verdict.code, verdict.message, false)
     }
   })
   // ── Security Headers ───────────────────────────────────────────
@@ -135,7 +161,7 @@ const app = new Elysia({
 
     // This process serves JSON and video bytes, not HTML. Production gets a
     // deny-everything policy; the dev docs UI needs the looser one.
-    const isDev = process.env.NODE_ENV !== 'production'
+    const isDev = !isProduction
     set.headers['Content-Security-Policy'] = isDev
       ? [
           "default-src 'self'",
@@ -150,7 +176,9 @@ const app = new Elysia({
       : "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   })
   .use(swaggerPlugin)
+  .use(metricsPlugin)
   .use(healthRoute)
+  .use(metricsRoute)
   .use(sportPositionsRoute)
   .use(scanRoute)
   .use(analyzeRoute)
@@ -170,7 +198,7 @@ const app = new Elysia({
   // ── Global Error Handler ─────────────────────────────────────────────────
   .use(globalErrorHandler)
   .listen({
-    port: Number(process.env.PORT) || 8000,
+    port: envInt('PORT', 8000, 1, 65535),
     maxRequestBodySize,
   })
 

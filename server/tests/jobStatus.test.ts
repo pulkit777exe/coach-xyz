@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test'
 
+import { buildError } from '../src/lib/errors'
 import { resolveJobStatus, type StatusSeams } from '../src/lib/jobStatus'
 import type { ServerJob } from '../src/lib/jobs'
 import type { DashboardAnalysis } from '../src/lib/analyses'
@@ -79,7 +80,7 @@ describe('resolveJobStatus', () => {
       checkAccess: (() => ({
         ok: false as const,
         status: 403,
-        body: { code: 'FORBIDDEN' },
+        body: buildError('FORBIDDEN', 'Forbidden', false),
       })) as StatusSeams['checkAccess'],
     })
     expect(outcome.ok).toBe(false)
@@ -198,6 +199,55 @@ describe('resolveJobStatus', () => {
 })
 
 describe('checkJobStatusRateLimit', () => {
+  test('verified accounts on the same IP receive distinct polling budgets; spoofed headers do not', async () => {
+    const { mintAttributionToken } = await import('../src/lib/attribution')
+    const { __setLimitBackendForTests } = await import('../src/lib/ratelimit')
+    const { checkJobStatusRateLimit } = await import('../src/routes/status')
+    const previous = process.env.SERVICE_TOKEN
+    const secret = 'status-qualification-test'
+    process.env.SERVICE_TOKEN = secret
+    const keys: string[] = []
+    __setLimitBackendForTests({
+      rateLimitIncrement: async (key) => {
+        keys.push(key)
+        return { allowed: true, current: 1, reset: Date.now() + 60_000 }
+      },
+    })
+    try {
+      const sameIp = '198.51.100.20'
+      for (const sub of ['fixture|athlete-one', 'fixture|athlete-two']) {
+        const token = mintAttributionToken(sub, secret)!.token
+        expect(
+          await checkJobStatusRateLimit(
+            new Request('http://localhost/api/job-status/fixture', {
+              headers: { 'x-attribution': token, 'x-real-ip': sameIp },
+            }),
+          ),
+        ).toBe(true)
+      }
+      expect(
+        await checkJobStatusRateLimit(
+          new Request('http://localhost/api/job-status/fixture', {
+            headers: {
+              'x-auth0-id': 'spoofed',
+              'x-verified-auth0-id': 'spoofed',
+              'x-real-ip': sameIp,
+            },
+          }),
+        ),
+      ).toBe(true)
+      expect(keys).toEqual([
+        'rl:jobstatus:fixture|athlete-one',
+        'rl:jobstatus:fixture|athlete-two',
+        `rl:jobstatus:${sameIp}`,
+      ])
+    } finally {
+      __setLimitBackendForTests(null)
+      if (previous === undefined) delete process.env.SERVICE_TOKEN
+      else process.env.SERVICE_TOKEN = previous
+    }
+  })
+
   test('allows normal polling and rejects floods', async () => {
     const { __setLimitBackendForTests } = await import('../src/lib/ratelimit')
     const { checkJobStatusRateLimit } = await import('../src/routes/status')

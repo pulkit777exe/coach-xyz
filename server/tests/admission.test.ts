@@ -116,6 +116,51 @@ const makeSeams = (
 ): AdmissionSeams => ({ rate, queue, store })
 
 describe('admitAnalysis', () => {
+  test('replay returns an existing job before charging the rate or quota bucket', async () => {
+    const rate = makeRate(['anonymous'])
+    const queue = makeQueue()
+    const store = { ...makeStore(), findRetry: async () => 'existing-job' }
+    const request = analyzeRequest(VALID_BODY)
+    request.headers.set('idempotency-key', 'replay-1')
+    const outcome = await admitAnalysis({ request }, { rate, queue, store })
+    expect(outcome).toEqual({ ok: true, serverJobId: 'existing-job' })
+    expect(rate.hits.size).toBe(0)
+    expect(queue.jobs).toHaveLength(0)
+  })
+
+  test('sport and role are carried to the queue and invalid combinations are rejected', async () => {
+    const queue = makeQueue()
+    const seams = makeSeams(makeRate(), queue, makeStore())
+    expect(
+      (
+        await admitAnalysis(
+          {
+            request: analyzeRequest({
+              ...VALID_BODY,
+              sport: 'cricket',
+              analysis_role: 'fast_bowler',
+            }),
+          },
+          seams,
+        )
+      ).ok,
+    ).toBe(true)
+    expect(queue.jobs[0]).toMatchObject({ sport: 'cricket', analysis_role: 'fast_bowler' })
+    expect(
+      await admitAnalysis(
+        {
+          request: analyzeRequest({
+            ...VALID_BODY,
+            sport: 'football',
+            analysis_role: 'wicketkeeper',
+          }),
+        },
+        seams,
+      ),
+    ).toMatchObject({ ok: false, status: 400 })
+    expect(queue.jobs).toHaveLength(1)
+  })
+
   test('anonymous caller is admitted with priority 0 and no owners', async () => {
     setToken(SECRET)
     const rate = makeRate()
@@ -205,7 +250,7 @@ describe('admitAnalysis', () => {
     if (outcome.ok) throw new Error('unreachable')
     expect(outcome.status).toBe(429)
     expect(outcome.body.code).toBe('RATE_LIMITED')
-    expect(outcome.body.message).toBe('Analysis limit reached (5 per hour). Try again later.')
+    expect(outcome.body.message).toBe('Analysis limit reached. Try again later.')
     expect(outcome.body.retry_after).toBeGreaterThan(0)
     expect(queue.jobs).toEqual([])
     expect(store.persisted).toEqual([])
@@ -324,6 +369,44 @@ describe('admitAnalysis', () => {
     expect(record.sessionToken).toBe(sessionToken)
     expect(record.playerIndex).toBe(2)
     expect(record.auth0Id).toBeNull()
+  })
+
+  test('forwards a valid Idempotency-Key into the persisted record', async () => {
+    setToken(SECRET)
+    const store = makeStore()
+    const request = analyzeRequest(VALID_BODY, OWNER)
+    request.headers.set('idempotency-key', 'retry-abc:1')
+    await admitAnalysis({ request }, makeSeams(makeRate(), makeQueue(), store))
+
+    const record = store.persisted[0] as { idempotencyKey?: string }
+    expect(record.idempotencyKey).toBe('retry-abc:1')
+  })
+
+  test('ignores a malformed Idempotency-Key instead of indexing it', async () => {
+    setToken(SECRET)
+    const store = makeStore()
+    const request = analyzeRequest(VALID_BODY, OWNER)
+    request.headers.set('idempotency-key', 'bad key with spaces')
+    await admitAnalysis({ request }, makeSeams(makeRate(), makeQueue(), store))
+
+    const record = store.persisted[0] as { idempotencyKey?: string }
+    expect(record.idempotencyKey).toBeUndefined()
+  })
+
+  test('a retry resolving to the existing job returns it without double-charging usage', async () => {
+    setToken(SECRET)
+    const store = makeStore({ memberships: [{ org_auth0_id: ORG }] })
+    const seams: AdmissionSeams = {
+      rate: makeRate(),
+      queue: {
+        enqueue: async () => ({ serverJobId: 'srv-existing', duplicate: true }),
+      },
+      store,
+    }
+    const outcome = await admitAnalysis({ request: analyzeRequest(VALID_BODY, OWNER) }, seams)
+
+    expect(outcome).toEqual({ ok: true, serverJobId: 'srv-existing' })
+    expect(store.usage).toEqual([])
   })
 
   test('invalid session_token rejects with 400 without enqueueing', async () => {

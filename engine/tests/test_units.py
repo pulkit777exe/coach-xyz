@@ -277,6 +277,24 @@ def test_unavailable_when_every_model_is_blocked(monkeypatch):
     assert len(m.client.seen) == 2  # the second call never reached the API
 
 
+def test_invalid_credentials_disable_the_model_chain_until_reconfigured(monkeypatch):
+    rejected = errors.ClientError(
+        401, {"error": {"code": 401, "message": "invalid key"}}
+    )
+    model = gemini({"m1": rejected, "m2": "ok"}, monkeypatch)
+    with pytest.raises(llm.Unavailable, match="credentials"):
+        model.structured("hi", dict)
+    assert model.client.seen == ["m1"]
+    with pytest.raises(llm.Unavailable, match="credentials"):
+        model.structured("again", dict)
+    assert model.client.seen == ["m1"]
+    llm.reset()
+    assert (
+        gemini({"m1": "ok"}, monkeypatch, models=("m1",)).structured("hi", dict)[1]
+        == "ok"
+    )
+
+
 def test_missing_key_is_unavailable_not_a_crash(monkeypatch):
     monkeypatch.setattr(config.settings, "gemini_key", "")
     with pytest.raises(llm.Unavailable):

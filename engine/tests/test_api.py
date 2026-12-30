@@ -210,6 +210,27 @@ def test_service_token_protects_everything_but_health(client, monkeypatch):
     )
 
 
+def test_service_token_accepts_previous_secret_during_rotation(client, monkeypatch):
+    monkeypatch.setattr(config.settings, "service_token", "new-secret")
+    monkeypatch.setattr(config.settings, "service_token_previous", "old-secret")
+    assert (
+        client.get("/jobs/x", headers={"x-service-token": "new-secret"}).status_code
+        == 404
+    )
+    assert (
+        client.get("/jobs/x", headers={"x-service-token": "old-secret"}).status_code
+        == 404
+    )
+    assert (
+        client.get("/jobs/x", headers={"x-service-token": "wrong"}).status_code == 403
+    )
+    monkeypatch.setattr(config.settings, "service_token_previous", "")
+    assert (
+        client.get("/jobs/x", headers={"x-service-token": "old-secret"}).status_code
+        == 403
+    )
+
+
 def test_production_refuses_to_start_without_a_token(monkeypatch):
     monkeypatch.setattr(config.settings, "env", "production")
     with pytest.raises(RuntimeError), TestClient(main.app):
@@ -263,3 +284,54 @@ def test_chat_stream_and_report(client, video, monkeypatch):
         "/report", json={"report_context": {"a": 1}, "report_type": "progress"}
     )
     assert r.status_code == 503 and r.json()["retryable"] is True
+
+
+def test_report_prompt_version_is_validated_and_selects_additive_rules(client):
+    bad = client.post(
+        "/report",
+        json={
+            "report_context": {"a": 1},
+            "report_type": "progress",
+            "prompt_version": "v9",
+        },
+    )
+    assert bad.status_code == 400 and bad.json()["code"] == "INVALID_REQUEST"
+
+    from core import prompts
+
+    v1 = prompts.report_prompt({"a": 1}, "progress", "tennis", "Avery")
+    v2 = prompts.report_prompt({"a": 1}, "progress", "tennis", "Avery", version="v2")
+    assert prompts.REPORT_RULES_V2 not in v1
+    assert prompts.REPORT_RULES_V2 in v2
+    assert "REPORT_CONTEXT:" in v2 and "a" in v2
+
+
+def test_unpublished_artifacts_are_inaccessible_even_if_storage_write_succeeded(client, monkeypatch):
+    from core import db, jobs, storage
+
+    monkeypatch.setattr(jobs, "submit", lambda _job_id: None)
+    jobs.create("unpublished", {})
+    for name in ("analysis.mp4", "result.json"):
+        path = storage.backend().path(storage.result_key("unpublished", name))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+    for state in ("running", "failed", "cancelled"):
+        db.run("UPDATE jobs SET state=? WHERE id='unpublished'", (state,))
+        assert client.get("/jobs/unpublished/result").status_code == 404
+        assert client.get("/jobs/unpublished/files/analysis.mp4").status_code == 404
+        assert client.get("/download/unpublished").status_code == 404
+        assert client.get("/status/unpublished").json()["video_ready"] is False
+    db.run("UPDATE jobs SET state='completed' WHERE id='unpublished'")
+    assert client.get("/jobs/unpublished/result").status_code == 200
+    assert client.get("/jobs/unpublished/files/analysis.mp4").status_code == 200
+
+
+def test_request_correlation_accepts_bounded_ids_and_replaces_untrusted_values(client):
+    import logging
+
+    assert logging.getLogger("uvicorn.access").disabled
+    response = client.get("/health", headers={"x-request-id": "trace-fixture"})
+    assert response.headers["x-request-id"] == "trace-fixture"
+    invalid = client.get("/health", headers={"x-request-id": "bad trace value"})
+    assert invalid.headers["x-request-id"] != "bad trace value"
+    assert len(invalid.headers["x-request-id"]) == 32

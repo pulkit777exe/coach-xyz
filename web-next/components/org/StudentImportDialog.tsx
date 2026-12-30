@@ -16,7 +16,7 @@ import {
   DialogFooter,
 } from '@/components/9ui/ui/dialog'
 import { Spinner } from './Spinner'
-import { parseCSV } from '@/lib/csv'
+import { downloadCSV, parseCSV } from '@/lib/csv'
 import { orgImportStudents } from '@/lib/org/students'
 import type { StudentImportResult, StudentImportRow } from '@/lib/org/types'
 import type { CoachAIError } from '@/lib/data/errors'
@@ -28,13 +28,13 @@ const IMPORT_COLUMN_FIELDS = [
   'sport',
   'position',
   'jersey_number',
+  'status',
+  'joined_on',
   'date_of_birth',
   'gender',
   'guardian_name',
   'guardian_phone',
   'notes',
-  'status',
-  'joined_on',
 ] as const
 
 const IMPORT_COLUMN_ALIASES: Record<string, string> = {
@@ -61,7 +61,11 @@ const IMPORT_COLUMN_ALIASES: Record<string, string> = {
   'joined on': 'joined_on',
 }
 
-const normalizeHeader = (h: string) => h.trim().toLowerCase().replace(/\s+/g, ' ')
+const normalizeHeader = (h: string) =>
+  h
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, ' ')
 
 const toJerseyNumber = (value: string): string | number =>
   /^\d+(\.\d+)?$/.test(value) ? Number(value) : value
@@ -75,31 +79,38 @@ function looksLikeHeaderRow(cells: string[], normalized: string[]): boolean {
   return !cells.some((raw) => DATA_SHAPED.test(raw.trim()))
 }
 
-export function csvToImportRows(csv: string): StudentImportRow[] {
-  const records = parseCSV(csv)
-  if (!records.length) return []
+type HeaderMode = 'auto' | 'header' | 'data'
 
-  const header = records[0].map(normalizeHeader)
-  const hasHeader = looksLikeHeaderRow(records[0], header)
+export function csvToImportRows(csv: string, mode: HeaderMode = 'auto'): StudentImportRow[] {
+  const records = parseCSV(csv.replace(/^\uFEFF/, ''), true)
+  const firstRow = records[0]
+  if (!firstRow) return []
+
+  const header = firstRow.map(normalizeHeader)
+  const hasHeader =
+    mode === 'header' ||
+    (mode === 'auto' &&
+      (looksLikeHeaderRow(firstRow, header) ||
+        (records.length > 1 &&
+          header.length === 1 &&
+          IMPORT_COLUMN_ALIASES[header[0] ?? ''] === 'full_name')))
   const mapping: (string | null)[] = hasHeader
     ? header.map((h) => IMPORT_COLUMN_ALIASES[h] ?? null)
     : []
   const body = hasHeader ? records.slice(1) : records
 
-  return body
-    .map((cells) => {
-      const row: StudentImportRow = {}
-      cells.forEach((cell, idx) => {
-        const field = hasHeader ? mapping[idx] : IMPORT_COLUMN_FIELDS[idx]
-        if (!field) return
-        const value = cell.trim()
-        if (value === '') return
-        ;(row as Record<string, string | number>)[field] =
-          field === 'jersey_number' ? toJerseyNumber(value) : value
-      })
-      return row
+  return body.map((cells) => {
+    const row: StudentImportRow = {}
+    cells.forEach((cell, idx) => {
+      const field = hasHeader ? mapping[idx] : IMPORT_COLUMN_FIELDS[idx]
+      if (!field) return
+      const value = cell.trim()
+      if (value === '') return
+      ;(row as Record<string, string | number>)[field] =
+        field === 'jersey_number' ? toJerseyNumber(value) : value
     })
-    .filter((r) => Object.keys(r).length > 0)
+    return row
+  })
 }
 
 export function StudentImportDialog({
@@ -107,12 +118,16 @@ export function StudentImportDialog({
   onOpenChange,
   auth0Id,
   onImported,
+  teams = [],
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   auth0Id: string
   onImported: () => void | Promise<void>
+  teams?: { id: string; name: string }[]
 }) {
+  const [teamId, setTeamId] = useState('')
+  const [headerMode, setHeaderMode] = useState<HeaderMode>('auto')
   const [text, setText] = useState('')
   const [fileName, setFileName] = useState<string | null>(null)
   const [rows, setRows] = useState<StudentImportRow[]>([])
@@ -121,6 +136,8 @@ export function StudentImportDialog({
   const [error, setError] = useState<string | null>(null)
 
   const reset = () => {
+    setTeamId('')
+    setHeaderMode('auto')
     setText('')
     setFileName(null)
     setRows([])
@@ -128,35 +145,58 @@ export function StudentImportDialog({
     setError(null)
   }
 
-  const applyText = (value: string) => {
+  const applyText = (value: string, mode = headerMode) => {
     setText(value)
-    const parsed = csvToImportRows(value)
+    let parsed: StudentImportRow[]
+    try {
+      parsed = csvToImportRows(value, mode)
+    } catch {
+      setRows([])
+      setResult(null)
+      setError('CSV contains an unclosed quoted field.')
+      return
+    }
     setRows(parsed)
     setResult(null)
-    setError(parsed.length ? null : 'No rows found — paste CSV text or pick a .csv file.')
+    setError(
+      parsed.length > 500
+        ? 'Maximum 500 rows per import.'
+        : parsed.length
+          ? null
+          : 'No rows found. Paste CSV text or choose a CSV file.',
+    )
   }
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    setFileName(file.name)
-    applyText(await file.text())
+    if (file.size > 1_000_000) {
+      setError('CSV files must be 1 MB or smaller.')
+      return
+    }
+    try {
+      setFileName(file.name)
+      applyText(await file.text())
+    } catch {
+      setError('Could not read the CSV file.')
+    }
   }
 
   const runImport = async () => {
-    if (!rows.length) return
+    if (!rows.length || rows.length > 500 || busy) return
+    const preview = result?.would_import === undefined
     setBusy(true)
     setError(null)
     try {
-      const res = await orgImportStudents(auth0Id, rows)
+      const res = await orgImportStudents(auth0Id, rows, { teamId, preview })
       setResult(res)
-      if (res.imported > 0) await onImported()
-      if (res.imported === 0 && res.failed.length > 0) {
+      if (!preview && res.imported > 0) await onImported()
+      if (!preview && res.imported === 0 && res.failed.length > 0) {
         toast.error('No rows imported — review the errors below')
       }
     } catch (err) {
-      setError((err as CoachAIError).message ?? 'Import failed')
+      setError((err as CoachAIError)?.message ?? 'Import failed')
     } finally {
       setBusy(false)
     }
@@ -166,6 +206,7 @@ export function StudentImportDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (busy) return
         if (!next) reset()
         onOpenChange(next)
       }}
@@ -181,6 +222,86 @@ export function StudentImportDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                downloadCSV('roster-simple.csv', [
+                  ['full_name', 'email', 'sport'],
+                  ['Example Player', 'player@example.com', 'Football'],
+                ])
+              }
+            >
+              Simple template
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                downloadCSV('roster-complete.csv', [
+                  [...IMPORT_COLUMN_FIELDS],
+                  [
+                    'Example Player',
+                    'player@example.com',
+                    '5550100',
+                    'Football',
+                    'Defender',
+                    4,
+                    'active',
+                    '2026-01-01',
+                    '',
+                    '',
+                    '',
+                    '',
+                    '',
+                  ],
+                ])
+              }
+            >
+              Full template
+            </Button>
+          </div>
+          {teams.length > 0 ? (
+            <div className="grid gap-1.5">
+              <Label htmlFor="import-team">Destination team</Label>
+              <select
+                id="import-team"
+                className="border-border bg-background rounded-md border p-2"
+                disabled={busy}
+                value={teamId}
+                onChange={(e) => {
+                  setTeamId(e.target.value)
+                  setResult(null)
+                }}
+              >
+                <option value="">Default team or unassigned</option>
+                {teams.map((team) => (
+                  <option key={team.id} value={team.id}>
+                    {team.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          <div className="grid gap-1.5">
+            <Label htmlFor="import-header">CSV header</Label>
+            <select
+              id="import-header"
+              className="border-border bg-background rounded-md border p-2"
+              value={headerMode}
+              disabled={busy}
+              onChange={(e) => {
+                const mode = e.target.value as HeaderMode
+                setHeaderMode(mode)
+                applyText(text, mode)
+              }}
+            >
+              <option value="auto">Detect automatically</option>
+              <option value="header">First row contains headers</option>
+              <option value="data">First row contains player data</option>
+            </select>
+          </div>
           <div className="flex items-center gap-2">
             <Label
               htmlFor="import-file"
@@ -193,6 +314,7 @@ export function StudentImportDialog({
                 type="file"
                 accept=".csv,text/csv"
                 className="sr-only"
+                disabled={busy}
                 onChange={onFile}
               />
             </Label>
@@ -209,6 +331,7 @@ export function StudentImportDialog({
             </Label>
             <Textarea
               id="import-paste"
+              disabled={busy}
               value={text}
               onChange={(e) => applyText(e.target.value)}
               rows={6}
@@ -260,7 +383,11 @@ export function StudentImportDialog({
 
           {result ? (
             <div className="border-border bg-muted/40 space-y-1 rounded-[6px] border p-3 text-meta">
-              <p className="text-foreground font-medium">{result.imported} imported</p>
+              <p className="text-foreground font-medium">
+                {result.would_import !== undefined
+                  ? `${result.would_import} ready to import`
+                  : `${result.imported} imported`}
+              </p>
               {result.duplicates_skipped > 0 ? (
                 <p className="text-muted-foreground">
                   {result.duplicates_skipped} duplicate(s) skipped by email
@@ -282,6 +409,7 @@ export function StudentImportDialog({
         <DialogFooter>
           <Button
             variant="outline"
+            disabled={busy}
             onClick={() => {
               reset()
               onOpenChange(false)
@@ -289,9 +417,20 @@ export function StudentImportDialog({
           >
             Cancel
           </Button>
-          <Button onClick={runImport} disabled={busy || rows.length === 0}>
-            {busy ? <Spinner /> : <UploadIcon />} Import{' '}
-            {rows.length > 0 ? `${rows.length} student(s)` : ''}
+          <Button
+            onClick={runImport}
+            disabled={
+              busy ||
+              rows.length === 0 ||
+              rows.length > 500 ||
+              result?.would_import === 0 ||
+              (result !== null && result.would_import === undefined)
+            }
+          >
+            {busy ? <Spinner /> : <UploadIcon />}
+            {result?.would_import === undefined
+              ? 'Validate import'
+              : `Import ${result.would_import} students`}
           </Button>
         </DialogFooter>
       </DialogContent>

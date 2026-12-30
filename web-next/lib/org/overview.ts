@@ -2,7 +2,7 @@
 // Entity facade over the data core; re-exported via ../org.ts so existing
 // direct-path imports keep working.
 
-import { queryJson } from '../data/client'
+import { mutateJson, queryJson } from '../data/client'
 import { orgUrl } from '../data/transport'
 import type { OrgOverview } from './types'
 
@@ -30,3 +30,6 @@ export type OrgSearchResult = {
 export const orgSearch = async (auth0Id: string, query: string): Promise<OrgSearchResult> => {
   return queryJson<OrgSearchResult>(orgUrl(auth0Id, `/search?q=${encodeURIComponent(query)}`))
 }
+
+export const renameOrganization = (auth0Id: string, name: string) =>
+  mutateJson<{ organization: { name: string } }>(orgUrl(auth0Id, '/settings'), 'PATCH', { name })

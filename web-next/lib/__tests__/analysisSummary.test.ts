@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import fixtureV5 from './fixtures/analysisSummary.v5.json'
+// Canonical fixture shared across engine, server and web (see contracts/README.md).
+import fixtureV5 from '../../../contracts/analysis/analysis_summary.v5.json'
 import { ANALYSIS_SUMMARY_SCHEMA_VERSION, readAnalysisSummary } from '../analysisSummary'
 import {
   formatFailureNoteDetail,

@@ -7,8 +7,9 @@ import {
   getSeason as defaultGetSeason,
   listMatches as defaultListMatches,
   listSeasons as defaultListSeasons,
+  setMatchDemoFixture as defaultSetMatchDemoFixture,
 } from '../../lib/orgRoster'
-import { isDate } from '../../lib/orgValidate'
+import { isCalendarDate } from '../../lib/orgValidate'
 import { getTeam as defaultGetTeam } from '../../lib/teams'
 import { resolveCaller as defaultResolveCaller } from '../../lib/caller'
 import { UUID_RE } from './shared'
@@ -28,6 +29,7 @@ export type CompeteRouteDeps = {
   getMatch?: typeof defaultGetMatch
   deleteMatch?: typeof defaultDeleteMatch
   getTeam?: typeof defaultGetTeam
+  setMatchDemoFixture?: typeof defaultSetMatchDemoFixture
 }
 
 export const competeRoute = (deps: CompeteRouteDeps = {}) => {
@@ -41,6 +43,7 @@ export const competeRoute = (deps: CompeteRouteDeps = {}) => {
   const getMatch = deps.getMatch ?? defaultGetMatch
   const deleteMatch = deps.deleteMatch ?? defaultDeleteMatch
   const getTeam = deps.getTeam ?? defaultGetTeam
+  const setMatchDemoFixture = deps.setMatchDemoFixture ?? defaultSetMatchDemoFixture
 
   return (
     new Elysia()
@@ -77,10 +80,14 @@ export const competeRoute = (deps: CompeteRouteDeps = {}) => {
           )
         }
         const raw = (body ?? {}) as Record<string, unknown>
-        if (raw.starts_on !== undefined && raw.starts_on !== null && !isDate(raw.starts_on)) {
+        if (
+          raw.starts_on !== undefined &&
+          raw.starts_on !== null &&
+          !isCalendarDate(raw.starts_on)
+        ) {
           return badRequest(set, 'starts_on must be YYYY-MM-DD')
         }
-        if (raw.ends_on !== undefined && raw.ends_on !== null && !isDate(raw.ends_on)) {
+        if (raw.ends_on !== undefined && raw.ends_on !== null && !isCalendarDate(raw.ends_on)) {
           set.status = 400
           return buildError('INVALID_REQUEST', 'ends_on must be YYYY-MM-DD', false)
         }
@@ -154,7 +161,7 @@ export const competeRoute = (deps: CompeteRouteDeps = {}) => {
         }
         const raw = (body ?? {}) as Record<string, unknown>
         const pickId = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null)
-        if (raw.match_on !== undefined && raw.match_on !== null && !isDate(raw.match_on)) {
+        if (raw.match_on !== undefined && raw.match_on !== null && !isCalendarDate(raw.match_on)) {
           return badRequest(set, 'match_on must be YYYY-MM-DD')
         }
         const teamId = pickId(raw.team_id)
@@ -188,6 +195,40 @@ export const competeRoute = (deps: CompeteRouteDeps = {}) => {
         set.status = 201
         return { match }
       })
+      .patch(
+        '/api/org/:auth0Id/matches/:id/demo-fixture',
+        async ({ params, body, request, set }) => {
+          const { auth0Id, id } = params
+          if (!auth0Id || !UUID_RE.test(id)) return badRequest(set, 'Invalid match id')
+          const fixtureId = (body as { fixture_id?: unknown } | null)?.fixture_id
+          if (fixtureId !== null && fixtureId !== 'football-receptions-v1') {
+            return badRequest(set, 'Choose the supported demonstration fixture or null')
+          }
+          const caller = await resolveCaller(auth0Id, request)
+          const match = await getMatch(auth0Id, id)
+          if (!match?.team_id || !caller.canAccessTeam(match.team_id)) {
+            set.status = 404
+            return buildError('NOT_FOUND', 'Match not found', false)
+          }
+          if (!caller.decide('team.manage', { teamId: match.team_id }).allow) {
+            set.status = 403
+            return buildError('FORBIDDEN', 'Managing match links requires team.manage', false)
+          }
+          const updated = await setMatchDemoFixture(auth0Id, id, match.team_id, fixtureId)
+          if (!updated) {
+            set.status = 409
+            return buildError(
+              'INVALID_REQUEST',
+              'Link requires an existing football team match',
+              false,
+            )
+          }
+          auditOrg(request, auth0Id)('match.updated', 'match', id, {
+            fixture_id: fixtureId,
+          })
+          return { match: updated }
+        },
+      )
       .delete('/api/org/:auth0Id/matches/:id', async ({ params, request, set }) => {
         const { auth0Id, id } = params
         if (!auth0Id || !id || !UUID_RE.test(id)) {

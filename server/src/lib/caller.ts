@@ -1,4 +1,5 @@
 import { SERVICE_HEADERS } from './serviceGuard'
+import { resolveAuth0Id } from './users'
 import { getMemberAccess, type OrgMemberRole } from './orgMembers'
 import { listMemberTeamIds, listPlayerTeamIds } from './teams'
 import {
@@ -53,7 +54,8 @@ export type Caller = {
 const callerCache = new WeakMap<Request, Map<string, Promise<Caller>>>()
 
 async function resolveCallerUncached(orgAuth0Id: string, request: Request): Promise<Caller> {
-  const verified = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
+  const rawId = request.headers.get(SERVICE_HEADERS.verifiedAuth0Id)
+  const verified = rawId && rawId !== orgAuth0Id ? await resolveAuth0Id(rawId) : rawId
   const access =
     !verified || !orgAuth0Id
       ? null

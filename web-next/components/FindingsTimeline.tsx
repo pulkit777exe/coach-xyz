@@ -12,7 +12,11 @@ interface FindingsTimelineProps {
   /** Seconds to seek the video to. Omitted = read-only list. */
   onSeek?: (seconds: number) => void
   /** Coach review handler. Shown only for unreviewed findings when provided. */
-  onReview?: (findingId: string, reviewState: 'approved' | 'flagged') => Promise<void>
+  onReview?: (
+    findingId: string,
+    reviewState: 'approved' | 'flagged',
+    correction?: string,
+  ) => Promise<void>
 }
 
 const SEVERITY_STYLE: Record<string, string> = {
@@ -63,6 +67,7 @@ export default function FindingsTimeline({ findings, onSeek, onReview }: Finding
   // truth; overrides apply on top so polling never clobbers a just-made
   // decision before the next fetch.
   const [reviewed, setReviewed] = useState<Record<string, 'approved' | 'flagged'>>({})
+  const [corrections, setCorrections] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<Set<string>>(new Set())
   /**
    * The last review WRITE that did not happen. `onReview` is an awaited network call and
@@ -79,7 +84,7 @@ export default function FindingsTimeline({ findings, onSeek, onReview }: Finding
     setReviewError(null)
     setPending((prev) => new Set(prev).add(id))
     try {
-      await onReview(id, state)
+      await onReview(id, state, corrections[id]?.trim() || undefined)
       setReviewed((prev) => ({ ...prev, [id]: state }))
     } catch (err) {
       // `reviewed` is deliberately NOT advanced — the local override would claim a
@@ -115,6 +120,7 @@ export default function FindingsTimeline({ findings, onSeek, onReview }: Finding
           const isPending = pending.has(finding.id)
           const showReview = onReview && (state === 'auto' || state === 'needs_review')
           const diagnostics = compactDiagnostics(finding)
+          const correction = override ? corrections[finding.id]?.trim() : finding.coach_correction
           return (
             <li key={finding.id}>
               <div
@@ -177,26 +183,41 @@ export default function FindingsTimeline({ findings, onSeek, onReview }: Finding
                     </p>
                   ) : null}
                 </button>
+                {correction ? (
+                  <p className="text-body mt-2">Coach correction: {correction}</p>
+                ) : null}
                 {showReview && (
-                  <div className="flex gap-2 mt-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 rounded-[6px] text-caption font-medium"
-                      disabled={isPending}
-                      onClick={() => review(finding.id, 'approved')}
-                    >
-                      {isPending ? 'Saving…' : 'Approve'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 rounded-[6px] text-caption font-medium text-destructive border-destructive/30"
-                      disabled={isPending}
-                      onClick={() => review(finding.id, 'flagged')}
-                    >
-                      {isPending ? 'Saving…' : 'Flag'}
-                    </Button>
+                  <div className="mt-2 space-y-2">
+                    <textarea
+                      aria-label="Coach correction"
+                      placeholder="Optional correction or review note"
+                      className="w-full rounded border border-border bg-background p-2 text-body"
+                      maxLength={2000}
+                      value={corrections[finding.id] ?? ''}
+                      onChange={(e) =>
+                        setCorrections((prev) => ({ ...prev, [finding.id]: e.target.value }))
+                      }
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 rounded-[6px] text-caption font-medium"
+                        disabled={isPending}
+                        onClick={() => review(finding.id, 'approved')}
+                      >
+                        {isPending ? 'Saving…' : 'Approve'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 rounded-[6px] text-caption font-medium text-destructive border-destructive/30"
+                        disabled={isPending}
+                        onClick={() => review(finding.id, 'flagged')}
+                      >
+                        {isPending ? 'Saving…' : 'Flag'}
+                      </Button>
+                    </div>
                   </div>
                 )}
               </div>

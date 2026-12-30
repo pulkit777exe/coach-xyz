@@ -6,10 +6,12 @@ routes stay thin adapters over uploads and request parsing.
 
 import asyncio
 import logging
+import os
+import time
 
 import cv2
 
-from . import events, people, pipeline, sessions, storage, video
+from . import db, events, people, pipeline, sessions, storage, video
 from .errors import EngineError, invalid
 from .storage import RAW_KEY
 
@@ -75,11 +77,17 @@ def build_upload_intent(
         )
     token, label = resolve_scan_session(session_token, angle)
     key = storage.raw_key(token, label)
+    upload = storage.backend().upload_slot(key, mime_type, size)
+    if upload["mode"] == "presigned":
+        db.run(
+            "INSERT INTO upload_intents(key, max_bytes, expires_at) VALUES (?,?,?)",
+            (key, size, time.time() + 3600),
+        )
     return {
         "key": key,
         "session_token": token,
         "angle": label,
-        "upload": storage.backend().upload_slot(key, mime_type),
+        "upload": upload,
     }
 
 
@@ -125,14 +133,14 @@ async def run_scan(
     try:
         info, found = await asyncio.to_thread(work)
     except Exception as exc:
-        store.delete(key)
+        await asyncio.to_thread(store.delete, key)
         message = (
             exc.message
             if isinstance(exc, EngineError)
             else "Could not scan this video."
         )
-        events.emit(
-            stream,
+        await asyncio.to_thread(
+            events.emit, stream,
             "scan.failed",
             {
                 "session_token": token,
@@ -146,8 +154,8 @@ async def run_scan(
         )
         raise
 
-    sessions.add_angle(
-        token,
+    await asyncio.to_thread(
+        sessions.add_angle, token,
         angle,
         {
             "video_key": key,
@@ -160,6 +168,8 @@ async def run_scan(
                         "player_index",
                         "bbox",
                         "frame_timestamp",
+                        "first_seen",
+                        "last_seen",
                         "confidence",
                         "signature",
                     )
@@ -168,8 +178,8 @@ async def run_scan(
             ],
         },
     )
-    events.emit(
-        stream,
+    await asyncio.to_thread(
+        events.emit, stream,
         "scan.completed",
         {
             "session_token": token,
@@ -182,10 +192,11 @@ async def run_scan(
         webhook=False,
     )
     return {
+        "file_size_bytes": os.path.getsize(path),
         "session_token": token,
         "video_key": key,
         "angle": angle,
-        "angles": sessions.labels(token),
+        "angles": await asyncio.to_thread(sessions.labels, token),
         "player_count": len(found),
         "media": info,
         "players": [
@@ -193,6 +204,9 @@ async def run_scan(
                 "player_index": p["player_index"],
                 "confidence": p["confidence"],
                 "crop_base64": p["crop_base64"],
+                "frame_timestamp": p["frame_timestamp"],
+                "first_seen": p["first_seen"],
+                "last_seen": p["last_seen"],
             }
             for p in found
         ],

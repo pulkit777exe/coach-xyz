@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 
 import { badRequest, buildError } from '../lib/errors'
+import { envString } from '../lib/env'
 import { isEmail, authorizeOrg } from '../lib/orgRoute'
 import {
   emailConfigured,
@@ -19,7 +20,7 @@ import { serviceGuard } from '../lib/serviceGuard'
 import { auditRoute } from '../lib/audit'
 import { checkEmailLimit } from '../lib/ratelimit'
 
-const FRONTEND_URL = process.env.FRONTEND_URL ?? 'http://localhost:3000'
+const FRONTEND_URL = envString('FRONTEND_URL', 'http://localhost:3000')
 
 /** Max recipients per invite request — bounds one POST's Resend spend. */
 export const MAX_INVITE_BATCH = 25

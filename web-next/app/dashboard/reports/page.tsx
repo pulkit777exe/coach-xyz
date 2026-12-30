@@ -3,7 +3,7 @@ import { loadPage } from '../_shell'
 import { orgReports, orgStudents } from '@/lib/serverData'
 import ReportsClient from '@/components/org/ReportsClient'
 import PageHeader from '@/components/org/PageHeader'
-import { hasPermission, REPORT_SEND_ROLES } from '@/lib/permissions'
+import { hasPermission } from '@/lib/permissions'
 
 export const metadata: Metadata = {
   title: 'Reports | CoachXYZ',
@@ -17,7 +17,7 @@ export default async function ReportsPage() {
   })
 
   return (
-    <div className="bg-grid relative mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
+    <div className="relative mx-auto max-w-[1180px] px-6 py-9 lg:px-10">
       <PageHeader
         trail={['Home', 'Reports']}
         title="Reports"
@@ -29,7 +29,8 @@ export default async function ReportsPage() {
           initialReports={data.reports?.reports ?? []}
           students={data.students.students}
           canWrite={hasPermission(role, 'report.create')}
-          canSend={REPORT_SEND_ROLES.includes(role)}
+          canSend={hasPermission(role, 'report.export')}
+          canDelete={hasPermission(role, 'report.delete')}
           initialLoadFailed={data.reports === null}
         />
       </div>

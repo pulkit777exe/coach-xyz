@@ -1,0 +1,13 @@
+{
+  "contract": "pagination",
+  "version": 1,
+  "query_params": ["limit", "offset"],
+  "max_offset": 100000,
+  "limits": {
+    "chat_messages": { "default_limit": 100, "max_limit": 200 },
+    "notifications": { "default_limit": 20, "max_limit": 100 },
+    "analysis_history": { "default_limit": 20, "max_limit": 100 },
+    "audit_logs": { "default_limit": 50, "max_limit": 200 },
+    "org_reports": { "default_limit": 50, "max_limit": 100 }
+  }
+}

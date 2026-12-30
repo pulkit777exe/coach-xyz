@@ -3,17 +3,15 @@
 // or Supabase. Importing the lifecycle module is side-effect free when the
 // Upstash env is unset (queues stay null, workers start only via bootWorkers).
 
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import {
   STUCK_SWEEP_INITIAL_DELAY_MS,
   STUCK_SWEEP_INTERVAL_MS,
   RETENTION_SWEEP_INITIAL_DELAY_MS,
   RETENTION_SWEEP_INTERVAL_MS,
+  bootWorkerRuntime,
   classifyProcessorError,
-  createIdempotentBoot,
   extractUnrecoverableCode,
-  getAnalysisWorkerConcurrency,
-  getReportWorkerConcurrency,
   handleAnalysisFailure,
   handleReportFailure,
   isTerminalJobState,
@@ -22,6 +20,9 @@ import {
   runAnalysisProcessor,
   shouldMarkAnalysisFailed,
   startSweeps,
+  toClaimedAnalysis,
+  toClaimedReport,
+  waitUntilIdle,
 } from '../src/lib/workerLifecycle'
 import type { AnalysisPayload, AiReportPayload } from '../src/lib/workerLifecycle'
 
@@ -87,6 +88,33 @@ describe('runAnalysisProcessor retry mapping', () => {
     ).rejects.toThrow('Engine result is not available yet.')
   })
 
+  test('accepted analysis polls through progress and a temporary disconnect without resubmitting', async () => {
+    const pending = {
+      status: 'found' as const,
+      data: { state: 'analyzing', complete: false, progress: 25 },
+    }
+    const terminal = {
+      status: 'found' as const,
+      data: { state: 'completed', complete: true, progress: 100 },
+    }
+    const getEngineJobStatus = mock()
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce({ status: 'transient_error' })
+      .mockResolvedValueOnce(terminal)
+    const analyzeVideo = mock(async () => {})
+    const persistAnalysisStatus = mock(async () => {})
+    await runAnalysisProcessor(analysisData(), async () => 'processing', {
+      analyzeVideo,
+      getEngineJobStatus,
+      persistAnalysisStatus,
+      getJob: async () => null,
+      wait: async () => {},
+    })
+    expect(analyzeVideo).toHaveBeenCalledTimes(1)
+    expect(getEngineJobStatus).toHaveBeenCalledTimes(3)
+    expect(persistAnalysisStatus).toHaveBeenCalledTimes(1)
+  })
+
   test('non-retryable engine failure throws UnrecoverableError CODE: message', async () => {
     let calls = 0
     const deps = {
@@ -138,7 +166,10 @@ describe('runAiReportProcessor retry mapping', () => {
           return null
         },
         generateAiReport: async () => ({ report: {}, raw: 'raw' }),
-        persistAiReportRecord: async () => ({ id: 'rep-1' }),
+        publishReport: async (id: string) => {
+          patches.push({ published: id })
+          return { id: 'rep-1' }
+        },
       },
     }
   }
@@ -165,11 +196,23 @@ describe('runAiReportProcessor retry mapping', () => {
     const { patches, deps } = baseDeps()
     const result = await runAiReportProcessor(reportData(), async () => 'active', deps)
     expect(result).toEqual({ ok: true })
-    expect(patches[patches.length - 1]).toEqual({
-      status: 'done',
-      progress: 100,
-      report_id: 'rep-1',
-    })
+    expect(patches[patches.length - 1]).toEqual({ published: reportData().report_job_id })
+  })
+
+  test('forwards prompt_version only when the flag-selected payload carries it', async () => {
+    const seen: unknown[] = []
+    const deps = {
+      updateAiReportJob: async () => null,
+      generateAiReport: async (payload: unknown) => {
+        seen.push(payload)
+        return { report: {}, raw: 'raw' }
+      },
+      publishReport: async () => ({ id: 'rep-1' }),
+    }
+    await runAiReportProcessor(reportData(), async () => 'active', deps)
+    await runAiReportProcessor(reportData({ prompt_version: 'v2' }), async () => 'active', deps)
+    expect(seen[0]).not.toHaveProperty('prompt_version')
+    expect((seen[1] as { prompt_version?: string }).prompt_version).toBe('v2')
   })
 })
 
@@ -212,7 +255,7 @@ describe('processor idempotency', () => {
         calls++
         return { report: {}, raw: 'raw' }
       },
-      persistAiReportRecord: async () => ({ id: 'rep-1' }),
+      publishReport: async () => ({ id: 'rep-1' }),
     }
     const result = await runAiReportProcessor(reportData(), async () => 'completed', deps)
     expect(result).toEqual({ ok: true, skipped: 'already_terminal' })
@@ -408,6 +451,56 @@ describe('handleReportFailure', () => {
   })
 })
 
+// ── Boot ordering ────────────────────────────────────────────────────────────
+
+describe('bootWorkerRuntime', () => {
+  test('recovers interrupted claims before starting the drain', async () => {
+    const order: string[] = []
+    await bootWorkerRuntime({
+      recoverStuck: async () => {
+        order.push('recover')
+      },
+      startDrain: () => {
+        order.push('start-drain')
+      },
+      startSweeps: () => {
+        order.push('start-sweeps')
+        return { stop: () => {} }
+      },
+      registerSignals: () => {
+        order.push('signals')
+      },
+      drain: async () => {
+        order.push('drain')
+      },
+    })
+    expect(order).toEqual(['recover', 'start-drain', 'start-sweeps', 'signals', 'drain'])
+  })
+
+  test('still starts drain, sweeps and signals when boot recovery fails', async () => {
+    const order: string[] = []
+    await bootWorkerRuntime({
+      recoverStuck: async () => {
+        throw new Error('db unavailable')
+      },
+      startDrain: () => {
+        order.push('start-drain')
+      },
+      startSweeps: () => {
+        order.push('start-sweeps')
+        return { stop: () => {} }
+      },
+      registerSignals: () => {
+        order.push('signals')
+      },
+      drain: async () => {
+        order.push('drain')
+      },
+    })
+    expect(order).toEqual(['start-drain', 'start-sweeps', 'signals', 'drain'])
+  })
+})
+
 // ── Sweep scheduling ─────────────────────────────────────────────────────────
 
 describe('pruneOldAnalyses', () => {
@@ -480,5 +573,106 @@ describe('startSweeps', () => {
     )
     for (const fn of fns) fn()
     expect(ran).toEqual(['stuck', 'retention'])
+  })
+})
+
+describe('waitUntilIdle', () => {
+  test('returns true immediately when nothing is in flight', async () => {
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 0, report: 0, cancellations: 0, draining: false }),
+      50,
+      5,
+    )
+    expect(idle).toBe(true)
+  })
+
+  test('waits for in-flight work to drain', async () => {
+    let analysis = 2
+    setTimeout(() => {
+      analysis = 0
+    }, 20)
+    const idle = await waitUntilIdle(
+      () => ({ analysis, report: 0, cancellations: 0, draining: false }),
+      200,
+      5,
+    )
+    expect(idle).toBe(true)
+  })
+
+  test('returns false when work is still in flight at timeout', async () => {
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 1, report: 0, cancellations: 0, draining: false }),
+      30,
+      5,
+    )
+    expect(idle).toBe(false)
+  })
+
+  test('treats an active drain as not idle', async () => {
+    let draining = true
+    setTimeout(() => {
+      draining = false
+    }, 20)
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 0, report: 0, cancellations: 0, draining }),
+      200,
+      5,
+    )
+    expect(idle).toBe(true)
+  })
+
+  test('waits for in-flight cancellation delivery', async () => {
+    let cancellations = 1
+    setTimeout(() => {
+      cancellations = 0
+    }, 20)
+    const idle = await waitUntilIdle(
+      () => ({ analysis: 0, report: 0, cancellations, draining: false }),
+      200,
+      5,
+    )
+    expect(idle).toBe(true)
+  })
+})
+
+// ── Lease token propagation ──────────────────────────────────────────────────
+
+describe('claimed job mapping', () => {
+  test('analysis wrapper preserves the fencing lease token', () => {
+    const claimed = toClaimedAnalysis({
+      key: 'srv-1',
+      payload: analysisData(),
+      attempts: 2,
+      max_attempts: 3,
+      lease_token: 'lease-token-1',
+    })
+    expect(claimed).toEqual({
+      key: 'srv-1',
+      payload: analysisData(),
+      attempts: 2,
+      max_attempts: 3,
+      lease_token: 'lease-token-1',
+    })
+  })
+
+  test('report wrapper preserves the fencing lease token', () => {
+    const claimed = toClaimedReport({
+      key: 'rep-job-1',
+      payload: reportData(),
+      attempts: 1,
+      max_attempts: 3,
+      lease_token: 'lease-token-2',
+    })
+    expect(claimed.lease_token).toBe('lease-token-2')
+  })
+
+  test('missing lease token maps to null rather than undefined', () => {
+    const claimed = toClaimedAnalysis({
+      key: 'srv-2',
+      payload: analysisData({ server_job_id: 'srv-2' }),
+      attempts: 1,
+      max_attempts: 3,
+    })
+    expect(claimed.lease_token).toBeNull()
   })
 })

@@ -18,7 +18,7 @@ const ERROR_DETAILS: Record<string, { title: string; description: string; action
   },
   FILE_TOO_LARGE: {
     title: 'File Too Large',
-    description: 'The video exceeds the 500MB size limit.',
+    description: 'The video exceeds the upload size limit.',
     action: 'Compress your video or use a shorter clip.',
   },
   NETWORK_ERROR: {

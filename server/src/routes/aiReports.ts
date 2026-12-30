@@ -13,7 +13,7 @@ import { auditOrg, authorizeOrg } from '../lib/orgRoute'
 import { checkAiReportLimit } from '../lib/ratelimit'
 import { REPORT_TYPES } from '../lib/orgEnums'
 import type { ReportType } from '../lib/orgEnums'
-import { isDate, defaultReportTitle } from '../lib/orgValidate'
+import { isCalendarDate, defaultReportTitle } from '../lib/orgValidate'
 import { buildReportContent, getAiReportJob } from '../lib/aiReportData'
 import type { AiReportJob } from '../lib/aiReportData'
 import { getReport } from '../lib/orgReports'
@@ -21,6 +21,7 @@ import type { ReportRecord } from '../lib/orgReports'
 import { getStudent as defaultGetStudent } from '../lib/orgRoster'
 import { enqueueAiReport } from '../lib/workerLifecycle'
 import type { AiReportPayload } from '../lib/workerLifecycle'
+import { evaluateFeatureFlags } from '../lib/featureFlags'
 
 const REPORT_TYPE_SET: ReadonlySet<string> = new Set(REPORT_TYPES)
 
@@ -50,10 +51,10 @@ export function validateAiReportBody(
   ) {
     return { ok: false, error: badRequest('student_id must be a non-empty string') }
   }
-  if (b.period_start !== undefined && b.period_start !== null && !isDate(b.period_start)) {
+  if (b.period_start !== undefined && b.period_start !== null && !isCalendarDate(b.period_start)) {
     return { ok: false, error: badRequest('period_start must be YYYY-MM-DD') }
   }
-  if (b.period_end !== undefined && b.period_end !== null && !isDate(b.period_end)) {
+  if (b.period_end !== undefined && b.period_end !== null && !isCalendarDate(b.period_end)) {
     return { ok: false, error: badRequest('period_end must be YYYY-MM-DD') }
   }
   if (
@@ -72,8 +73,8 @@ export function validateAiReportBody(
           ? (b.student_id as string).trim()
           : null,
       report_type: reportType as ReportType,
-      period_start: isDate(b.period_start) ? (b.period_start as string) : null,
-      period_end: isDate(b.period_end) ? (b.period_end as string) : null,
+      period_start: isCalendarDate(b.period_start) ? (b.period_start as string) : null,
+      period_end: isCalendarDate(b.period_end) ? (b.period_end as string) : null,
       title:
         typeof b.title === 'string' && (b.title as string).trim()
           ? (b.title as string).trim()
@@ -160,6 +161,7 @@ export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
         value.title ??
         defaultReportTitle(value.report_type, studentName ? { full_name: studentName } : null)
 
+      const flags = evaluateFeatureFlags(authz.caller.verified ?? auth0Id)
       const reportJobId = await enqueue({
         auth0_id: auth0Id,
         report_type: value.report_type,
@@ -170,6 +172,7 @@ export const aiReportsRoute = (deps: AiReportsDeps = {}) => {
         sport,
         student_name: studentName,
         report_context: context,
+        ...(flags['reports.ai_v2'] ? { prompt_version: 'v2' as const } : {}),
       })
 
       if (!reportJobId) {

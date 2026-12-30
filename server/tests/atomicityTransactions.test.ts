@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import type { SQL } from 'bun'
 
 import { withTransaction } from '../src/lib/historyStore'
 import { acceptInvite } from '../src/lib/invites'
@@ -12,23 +13,23 @@ type SqlCall = { sql: string; values: unknown[] }
 function fakeDb(responses: Array<unknown[] | ((sql: string, values: unknown[]) => unknown[])>) {
   const calls: SqlCall[] = []
   let i = 0
-  const fn: any = (strings: TemplateStringsArray, ...values: unknown[]) => {
+  const fn = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = strings.join('?').replace(/\s+/g, ' ').trim()
     calls.push({ sql, values })
     const resp = responses[Math.min(i, responses.length - 1)]
     i += 1
-    const out = typeof resp === 'function' ? (resp as any)(sql, values) : resp
+    const out = typeof resp === 'function' ? resp(sql, values) : resp
     return Promise.resolve(out ?? [])
   }
-  fn.begin = async (cb: (tx: any) => Promise<unknown>) => cb(fn)
+  fn.begin = async (cb: (tx: SQL) => Promise<unknown>) => cb(fn as unknown as SQL)
   fn.unsafe = async (_sql: string, _params: unknown[]) => {
     calls.push({ sql: _sql, values: _params })
     const resp = responses[Math.min(i, responses.length - 1)]
     i += 1
-    const out = typeof resp === 'function' ? (resp as any)(_sql, _params) : resp
+    const out = typeof resp === 'function' ? resp(_sql, _params) : resp
     return out ?? []
   }
-  return { db: fn, calls }
+  return { db: fn as unknown as SQL, calls }
 }
 
 describe('atomicity/transaction helpers', () => {
@@ -86,7 +87,10 @@ describe('atomicity/transaction helpers', () => {
     expect(member?.role).toBe('head_coach')
     // Ensure we actually used the provided tx (queries ran).
     const sqls = calls.map((c) => c.sql.toLowerCase())
-    expect(calls[0].sql.toLowerCase()).toContain('select auth0_id from coach_users where lower(email)')
+    expect(calls[0].sql.toLowerCase()).toContain(
+      'select auth0_id from coach_users where lower(trim(email))',
+    )
+    expect(calls[0].sql.toLowerCase()).toContain('email_verified = true')
     expect(calls[0].values).toEqual(['m@example.com'])
     expect(sqls.some((s) => s.includes('insert into org_members'))).toBe(true)
     expect(sqls.some((s) => s.includes('from org_members'))).toBe(true)
@@ -139,7 +143,11 @@ describe('atomicity/transaction helpers', () => {
 
   test('persistFindings with provided tx filters invalid rows', async () => {
     const { db, calls } = fakeDb([[]])
-    await persistFindings('job-1', [{ id: '' } as any, null as any, { nope: true } as any], db)
+    await persistFindings(
+      'job-1',
+      [{ id: '' }, null, { nope: true }] as unknown as Parameters<typeof persistFindings>[1],
+      db,
+    )
     // Only delete should run when nothing valid remains.
     expect(calls.length).toBe(1)
     expect(calls[0].sql.toLowerCase()).toContain('delete from findings')

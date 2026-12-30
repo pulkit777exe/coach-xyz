@@ -103,7 +103,7 @@ class _MemStore:
             raise FileNotFoundError(key)
         return "file", str(p)
 
-    def upload_slot(self, key, mime):
+    def upload_slot(self, key, mime, max_bytes):
         return {"mode": "multipart", "scan_url": "/scan"}
 
 

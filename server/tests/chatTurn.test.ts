@@ -33,35 +33,35 @@ describe('answerChatTurn', () => {
   })
 
   test('passes the analysis context and history to the engine', async () => {
-    let seen: {
+    const seen: Array<{
       engineJobId: string
       message: string
-      conversationHistory: { role: string; content: string }[]
-      systemPrompt: string
-    } | null = null
+      conversationHistory: unknown[]
+      systemPrompt: string | null
+    }> = []
     await answerChatTurn(
       { message: 'Any tips?', summary, engineJobId: 'eng-1', conversationHistory: history },
       {
         chatWithEngine: async (args) => {
-          seen = args
+          seen.push(args)
           return 'tips!'
         },
       },
     )
-    expect(seen?.engineJobId).toBe('eng-1')
-    expect(seen?.message).toBe('Any tips?')
-    expect(seen?.conversationHistory).toEqual(history)
-    expect(seen?.systemPrompt).toContain('Sport: Tennis')
-    expect(seen?.systemPrompt).toContain(
+    expect(seen[0]?.engineJobId).toBe('eng-1')
+    expect(seen[0]?.message).toBe('Any tips?')
+    expect(seen[0]?.conversationHistory).toEqual(history)
+    expect(seen[0]?.systemPrompt).toContain('Sport: Tennis')
+    expect(seen[0]?.systemPrompt).toContain(
       'Experimental form score (provisional, unvalidated weighting): 8/10',
     )
-    expect(seen?.systemPrompt).toContain('Experimental rating label (unvalidated): Advanced')
-    expect(seen?.systemPrompt).toContain('not a validated measure of performance')
-    expect(seen?.systemPrompt).toContain('Top Tips: Bend the knees; Follow through')
-    expect(seen?.systemPrompt).toContain('Strengths: Footwork')
-    expect(seen?.systemPrompt).toContain('Priority Drill: Shadow swings x20')
-    expect(seen?.systemPrompt).toContain('Events (1):')
-    expect(seen?.systemPrompt).toContain('Event state: unstated')
+    expect(seen[0]?.systemPrompt).toContain('Experimental rating label (unvalidated): Advanced')
+    expect(seen[0]?.systemPrompt).toContain('not a validated measure of performance')
+    expect(seen[0]?.systemPrompt).toContain('Top Tips: Bend the knees; Follow through')
+    expect(seen[0]?.systemPrompt).toContain('Strengths: Footwork')
+    expect(seen[0]?.systemPrompt).toContain('Priority Drill: Shadow swings x20')
+    expect(seen[0]?.systemPrompt).toContain('Events (1):')
+    expect(seen[0]?.systemPrompt).toContain('Event state: unstated')
   })
 
   test('falls back to keyword answers when the engine returns nothing', async () => {
@@ -139,7 +139,7 @@ describe('answerChatTurn', () => {
       },
       {
         chatWithEngine: async (args) => {
-          prompt = args.systemPrompt
+          prompt = args.systemPrompt ?? ''
           return 'ok'
         },
       },
@@ -164,7 +164,7 @@ describe('answerChatTurn', () => {
   test('default engine path POSTs to the engine /chat endpoint', async () => {
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response(JSON.stringify({ reply: 'live reply' }), { status: 200 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const reply = await answerChatTurn({
       message: 'How did I do?',
@@ -174,7 +174,7 @@ describe('answerChatTurn', () => {
     })
     expect(reply).toBe('live reply')
 
-    const fetchMock = globalThis.fetch as ReturnType<typeof mock>
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>
     const [input, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(String(input).endsWith('/chat')).toBe(true)
     expect(init.method).toBe('POST')
@@ -187,7 +187,7 @@ describe('answerChatTurn', () => {
   test('default engine path falls back on engine errors', async () => {
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response(null, { status: 500 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const reply = await answerChatTurn({
       message: 'What was my score?',
@@ -231,7 +231,7 @@ describe('answerChatTurn', () => {
   test('runChatTurn omits system_prompt when explicitly null (capability surface)', async () => {
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response(JSON.stringify({ reply: 'ok' }), { status: 200 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     await runChatTurn({
       message: 'hi',
@@ -241,7 +241,7 @@ describe('answerChatTurn', () => {
       systemPrompt: null,
     })
 
-    const fetchMock = globalThis.fetch as ReturnType<typeof mock>
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     const body = JSON.parse(init.body as string) as Record<string, unknown>
     expect(body.system_prompt).toBeUndefined()

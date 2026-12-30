@@ -672,6 +672,39 @@ const REGISTRY: Case[] = []
 
 const add = (...cases: Case[]) => REGISTRY.push(...cases)
 
+add({
+  id: 'components/AuthForm.tsx',
+  render: async () => {
+    const { default: AuthForm } = await import('@/components/AuthForm')
+    return h(AuthForm, { initialMode: 'login', returnTo: '/dashboard' })
+  },
+})
+
+add(
+  {
+    id: 'components/matches/ReceptionComparison.tsx',
+    render: async () => {
+      const { default: ReceptionComparison } =
+        await import('@/components/matches/ReceptionComparison')
+      return h(ReceptionComparison, {})
+    },
+  },
+  {
+    id: 'components/matches/MatchCenter.tsx',
+    render: async () => {
+      const { default: MatchCenter } = await import('@/components/matches/MatchCenter')
+      return h(MatchCenter, {
+        auth0Id: 'owner',
+        canManage: true,
+        matches: [
+          { id: 'm', team_id: 't', opponent: 'Rivals', demo_fixture_id: 'football-receptions-v1' },
+        ],
+        teams: [{ id: 't', name: 'Football team' }],
+      } as never)
+    },
+  },
+)
+
 // ── components/9ui/ui — the primitives everything composes ──────────────────
 
 add(
@@ -1447,7 +1480,7 @@ add(
         open: true,
         onOpenChange: noop,
         student: null,
-        sports: ['basketball', 'soccer'],
+        sports: ['basketball', 'football'],
         teams: [],
         onCreated: noop,
         onUpdated: noop,
@@ -1503,6 +1536,13 @@ add(
     },
   },
   {
+    id: 'components/org/WorkspaceNameForm.tsx',
+    render: async () => {
+      const { default: WorkspaceNameForm } = await import('@/components/org/WorkspaceNameForm')
+      return h(WorkspaceNameForm, { auth0Id: 'fixture', initialName: 'Academy' })
+    },
+  },
+  {
     id: 'components/org/WellnessSection.tsx',
     render: async () => {
       const { default: WellnessSection } = await import('@/components/org/WellnessSection')
@@ -1516,6 +1556,27 @@ add(
   {
     id: 'components/org/MemberRow.tsx',
     skip: 'internal presentational component',
+  },
+  {
+    id: 'components/org/PrivacySettings.tsx',
+    render: async () => {
+      const { default: PrivacySettings } = await import('@/components/org/PrivacySettings')
+      return h(PrivacySettings)
+    },
+  },
+  {
+    id: 'components/org/RecordsImportDialog.tsx',
+    render: async () => {
+      const { default: RecordsImportDialog } = await import('@/components/org/RecordsImportDialog')
+      return h(RecordsImportDialog, {
+        label: 'records',
+        headers: ['name'],
+        required: ['name'],
+        example: ['Sample'],
+        validate: () => null,
+        save: async () => {},
+      })
+    },
   },
   {
     id: 'components/org/StudentImportDialog.tsx',
@@ -1646,6 +1707,13 @@ add(
         canShareTokens: true,
         canLinkToStudent: true,
       } as never)
+    },
+  },
+  {
+    id: 'components/UploadProgress.tsx',
+    render: async () => {
+      const { default: UploadProgress } = await import('@/components/UploadProgress')
+      return h(UploadProgress, { state: 'scanning', percent: 0, onCancel: noop })
     },
   },
   {
@@ -1934,6 +2002,13 @@ add(
     },
   },
   {
+    id: 'components/BrandMark.tsx',
+    render: async () => {
+      const { default: BrandMark } = await import('@/components/BrandMark')
+      return h(BrandMark, { loading: true })
+    },
+  },
+  {
     id: 'components/GlobalSearch.tsx',
     // The Ctrl+K dialog is portal-only and useState-gated, so only the trigger
     // renders. This is exactly the limit that forced a source-level tripwire for
@@ -1966,6 +2041,17 @@ add(
     },
   },
   {
+    id: 'components/WorkspaceSidebar.tsx',
+    render: async () => {
+      const { default: WorkspaceSidebar } = await import('@/components/WorkspaceSidebar')
+      return h(WorkspaceSidebar, {
+        label: 'Academy',
+        footer: h('span', null, 'Account'),
+        children: h('a', { href: '/dashboard' }, 'Home'),
+      })
+    },
+  },
+  {
     id: 'components/MobileNavDrawer.tsx',
     render: async () => {
       const { default: MobileNavDrawer } = await import('@/components/MobileNavDrawer')
@@ -1976,6 +2062,13 @@ add(
         footer: h('span', null, 'Signed in as Coach Kim'),
         children: h('a', { href: '/dashboard' }, 'Dashboard'),
       })
+    },
+  },
+  {
+    id: 'components/AnalysisRolePicker.tsx',
+    render: async () => {
+      const { default: AnalysisRolePicker } = await import('@/components/AnalysisRolePicker')
+      return h(AnalysisRolePicker, { selection: { sport: 'cricket' }, onChange: noop })
     },
   },
   {
@@ -2091,6 +2184,18 @@ add(
 
 add(
   {
+    id: 'components/dashboard/WeeklyCoaching.tsx',
+    render: async () => {
+      const { default: WeeklyCoaching } = await import('@/components/dashboard/WeeklyCoaching')
+      return h(WeeklyCoaching, {
+        objectives: { objectives: [] },
+        roster: { students: [] },
+        analyses: [],
+        events: [scheduleEvent] as never,
+      })
+    },
+  },
+  {
     id: 'components/dashboard/CoachHome.tsx',
     render: async () => {
       const { default: CoachHome } = await import('@/components/dashboard/CoachHome')
@@ -2204,6 +2309,55 @@ add(
       const { default: NotificationBell } =
         await import('@/components/notifications/NotificationBell')
       return h(NotificationBell)
+    },
+  },
+  {
+    id: 'components/player/PlayerAnalysisDetail.tsx',
+    render: async () => {
+      const { default: Component } = await import('@/components/player/PlayerAnalysisDetail')
+      return h(Component, {
+        analysis: {
+          server_job_id: 'job',
+          display_name: 'Clip',
+          requested_at: '',
+          completed_at: null,
+          complete: false,
+          video_ready: false,
+          summary_json: null,
+          error_code: null,
+        },
+      })
+    },
+  },
+  {
+    id: 'components/player/PlayerObjectiveFollowup.tsx',
+    render: async () => {
+      const { default: Component } = await import('@/components/player/PlayerObjectiveFollowup')
+      return h(Component, {
+        objective: {
+          id: 'objective',
+          title: 'Practice',
+          description: null,
+          status: 'active',
+          due_on: null,
+          finding_id: null,
+          analysis_job_id: 'job',
+          created_at: '',
+        },
+        analyses: [],
+      })
+    },
+  },
+  {
+    id: 'components/analysis/DrillAssignment.tsx',
+    render: async () => {
+      const { default: Component } = await import('@/components/analysis/DrillAssignment')
+      return h(Component, {
+        auth0Id: 'org',
+        jobId: 'job',
+        studentId: 'student',
+        card: { title: 'Practice', why: null, cue: null, reps: null, successCriteria: null },
+      })
     },
   },
   {

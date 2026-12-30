@@ -1,15 +1,14 @@
-# Coach-XYZ Setup Instructions
+# CoachXYZ Setup Instructions
 
 ## Overview
 
-This document explains how to run the Coach-XYZ system locally. The project has three tiers:
+This document explains how to run the CoachXYZ system locally. The project has three tiers:
 
 - **`engine/`** — Python (3.11+ locally, 3.12-slim in Docker) + FastAPI video-analysis pipeline (MediaPipe + Gemini)
-- **`server/`** — Bun + Elysia middleware (Postgres-backed durable queue, org data layer, Supabase persistence)
+- **`server/`** — Bun + Elysia middleware (Postgres-backed durable queue, org data layer, PostgreSQL persistence)
 - **`web-next/`** — Next.js 16 + React 19 frontend (npm, not bun)
 
-There is **no Android / React Native app** and no `backend/`, `web/`, or root `cli/` directory anymore.
-The CLI tool lives at `engine/cli/`.
+The engine CLI lives at `engine/cli/`.
 
 ## Prerequisites
 
@@ -22,16 +21,17 @@ The CLI tool lives at `engine/cli/`.
 
 ```bash
 cp .env.prod.example .env
-# Fill in DATABASE_URL, SERVICE_TOKEN (+ REQUIRE_SERVICE_TOKEN=1), Auth0 vars.
-# GEMINI_API_KEY is optional: without it the engine still completes analysis
-# from pose measurements and deterministic coaching text.
+# Fill in SERVICE_TOKEN, managed-auth vars and GEMINI_API_KEY (required by Compose interpolation).
+# The development Compose file uses its bundled local PostgreSQL database.
 docker compose up --build
 ```
 
 - Engine: http://localhost:8001 (`/health`)
 - Server: http://localhost:8000 (`/health`, Swagger at `/swagger`)
+- Web: http://localhost:3000
+- PostgreSQL: localhost:5432 (disposable development data by default)
 
-The server depends on the engine being healthy and will wait (`condition: service_healthy`).
+The server depends on the engine being healthy and will wait (`condition: service_healthy`). For a migration-role connection, run `cd server && SCHEMA_MIGRATION_MODE=apply bun run migrate`. Application deployments can then use `SCHEMA_MIGRATION_MODE=verify` with runtime credentials after verifying the matching ledger. See `docs/runbooks/schema-integrity.md`.
 
 ## Local setup (without Docker)
 
@@ -39,15 +39,14 @@ The server depends on the engine being healthy and will wait (`condition: servic
 
 ```bash
 cd engine
-python3.11 -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env           # optional: GEMINI_API_KEY, SERVICE_TOKEN, DATA_DIR
 python -m uvicorn main:app --host 0.0.0.0 --port 8001
 ```
 
-`GEMINI_API_KEY` is optional: without it (or when quota is exhausted) the engine
-still completes analysis from pose measurements and deterministic coaching text.
+`GEMINI_API_KEY` is optional for local development. Without a working provider, supported analysis paths use pose measurements, deterministic feedback and explicit review limitations. Live model review requires a valid key.
 Production (`ENVIRONMENT=production`) refuses to start without `SERVICE_TOKEN`.
 
 Run the test suite:
@@ -65,7 +64,8 @@ cp .env.example .env           # set ENGINE_URL, DATABASE_URL, SERVICE_TOKEN, SE
 bun run dev                    # or bun run start
 ```
 
-Required env: `ENGINE_URL` (`http://localhost:8001` by default). `DATABASE_URL` is optional —
+Required env: `ENGINE_URL` is required — the server exits at boot if it is unset (local
+default in `.env.example` is `http://localhost:8001`). `DATABASE_URL` is optional —
 history, the durable analysis queue, share tokens, org data and rate-limit-backed features
 degrade gracefully when absent. Rate limits default to scan 10/min, analysis 5/hr, chat 30/hr,
 download 60/hr, scan-progress 30/min, clips 60/hr, email 20/day per org, AI reports 10/hr per
@@ -77,31 +77,31 @@ org (see `server/.env.example`). `RETENTION_DAYS` (default 365) drives the daily
 
 ```bash
 cd web-next
-npm install
-cp .env.example .env.local     # set NEXT_PUBLIC_API_URL, Auth0 vars, NEXT_PUBLIC_SENTRY_DSN, SERVICE_TOKEN
+npm ci
+cp .env.example .env.local     # set NEXT_PUBLIC_API_URL, managed-auth vars, NEXT_PUBLIC_SENTRY_DSN, SERVICE_TOKEN
 npm run dev
 ```
 
 Frontend: http://localhost:3000
 
-Auth0 is required for `/dashboard/*`, `/account`, and authenticated uploads. Minimal vars:
-`AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_SECRET` (64-hex),
+Managed Better Auth is required for `/dashboard/*`, `/account`, and authenticated uploads. Minimal vars:
+`NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` (at least 32 characters),
 `APP_BASE_URL=http://localhost:3000`.
 
 `SERVICE_TOKEN` must match the server's value — it authenticates the identity-bearing
 proxy (`web-next/app/api/service/[[...path]]/route.ts`) to the server. Unset only in local dev,
-where the server guard is inert and logs a warning on startup. See ARCHITECTURE.md §6.
+where the server guard is inert and logs a warning on startup. See [architecture authentication](ARCHITECTURE.md#4-authentication-and-authorization).
 
 ## Root orchestration
 
-The repo-root `package.json` drives both TypeScript apps (the engine stays separate):
+Install the repository development tooling with `npm ci` from the root. The repo-root `package.json` drives both TypeScript apps (the engine stays separate):
 
 ```bash
 npm run dev          # node .scripts/dev.mjs: server (:8000) + web (:3000)
-npm run check        # typecheck + lint + tests + format check (both TS apps)
+DATABASE_URL= npm run check # typecheck + lint + tests + format check (both TS apps)
 npm run typecheck    # server tsc + web tsc
 npm run lint         # server eslint + web eslint
-npm run test         # server bun test + web vitest
+DATABASE_URL= npm run test  # server unit tests + web vitest without live DB
 npm run build        # web next build
 npm run smoke        # server live HTTP smoke (needs .env + running server + Neon DB)
 ```
@@ -117,8 +117,9 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `GEMINI_MIN_INTERVAL_S` / `GEMINI_TIMEOUT_S` / `GEMINI_THINKING_BUDGET` | engine | `2` / `240` / `0` | no |
 | `DATA_DIR` | engine | `./data` | no (persistent disk in production) |
 | `STORAGE_BACKEND` | engine | `local` (`s3` for S3-compatible buckets) | no |
+| `ENGINE_STATE_DATABASE_URL` | engine | empty (SQLite state) | yes for shared PostgreSQL/S3 execution |
 | `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT_URL` (+ AWS creds) | engine | — | yes (when `STORAGE_BACKEND=s3`) |
-| `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no |
+| `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no (the server caps browser uploads lower: 150 MB signed in, 20 MB guest) |
 | `ENVIRONMENT` | engine | `development` | no (`production` enforces the token + CORS checks) |
 | `SERVICE_TOKEN` | engine + server + web-next | — | yes in production (identity boundary; inert if unset in dev) |
 | `REQUIRE_SERVICE_TOKEN` | server | — | set to `1` in production |
@@ -134,19 +135,39 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `EMAIL_RATE_LIMIT` / `AI_REPORT_RATE_LIMIT` | server | `20` (per day/org) / `10` (per hour/org) | no |
 | `RETENTION_DAYS` | server | `365` (min 30) | no |
 | `ORG_DAILY_ANALYSIS_LIMIT` | server | `50` (per org per UTC day) | no |
+| `ANON_DAILY_ANALYSIS_LIMIT` | server | `50` (shared per UTC day, durable) | no |
+| `ANON_GLOBAL_SCAN_RATE_LIMIT` / `ANON_GLOBAL_INTENT_RATE_LIMIT` | server | `20` / `60` (shared per minute per instance) | no |
+| `RETENTION_MODE` / `RETENTION_BATCH_SIZE` | server | `preview` / `500` | no |
+| `ENGINE_RETENTION_MODE` | engine | `apply` (also preview and disabled) | no |
 | `DATABASE_URL` | server | — | recommended (durable queue/history/org data; graceful degradation) |
 | `MAX_NON_UPLOAD_BODY_BYTES` | server | `2097152` | no |
-| `RESEND_API_KEY` (+ `RESEND_FROM_DOMAIN/NAME`) | server | — | no (email routes return 501 `EMAIL_NOT_CONFIGURED` when unset) |
-| `SENTRY_DSN` | engine + server + web | — | no |
+| `SCAN_UPLOAD_MAX_MB` / `ANON_SCAN_UPLOAD_MAX_MB` | server | `150` / `20` | no (signed-in / anonymous scan upload caps) |
+| `RESEND_API_KEY` (+ `RESEND_FROM_DOMAIN/NAME`) | server | — | no (email routes return 501 `EMAIL_NOT_CONFIGURED` when unset). `RESEND_FROM_DOMAIN` is a full sender address on a verified domain (bare verified domains map to `noreply@<domain>`; empty uses `onboarding@resend.dev`). |
+| `SENTRY_DSN` | engine + server | — | no |
+| `NEXT_PUBLIC_SENTRY_DSN` | web-next | — | no (web client errors; build-time `SENTRY_AUTH_TOKEN` uploads source maps) |
 | `NEXT_PUBLIC_API_URL` | web-next | `http://localhost:8000` | yes |
+| `STORAGE_UPLOAD_ORIGINS` | web-next | empty | yes for browser-direct S3 uploads |
+| `NEWS_LICENSED_IMAGE_SOURCES` / `NEWS_IMAGE_ORIGINS` | web-next | empty | only with publisher image reuse permission and exact HTTPS CDN origins |
 | `SERVICE_PROXY_MAX_BODY_BYTES` | web-next | `2097152` | no |
-| Auth0 vars (`AUTH0_*`, `APP_BASE_URL`) | web-next | — | yes (for auth) |
+| managed-auth vars (`NEON_AUTH_BASE_URL` / `NEON_AUTH_COOKIE_SECRET`, `APP_BASE_URL`) | web-next | — | yes (for auth) |
 
-Storage is **local by default** (under `DATA_DIR`) with an **S3-compatible
-backend** (`STORAGE_BACKEND=s3`) for shared/production storage: immutable
+S3 is optional. Choose storage independently of the server's PostgreSQL database.
+
+| Engine configuration | Media and analysis state |
+|---|---|
+| Single instance, simplest setup | `STORAGE_BACKEND=local`, leave `ENGINE_STATE_DATABASE_URL` and `STORAGE_UPLOAD_ORIGINS` empty. Persist `DATA_DIR` across restarts. |
+| Single instance with object storage | `STORAGE_BACKEND=s3`, configure the bucket and browser upload origin. Persist `DATA_DIR` for SQLite state. |
+| Multiple engine replicas | `STORAGE_BACKEND=s3` and `ENGINE_STATE_DATABASE_URL` pointing to PostgreSQL. All replicas share the same bucket and state database. |
+
+A host with an ephemeral filesystem needs durable storage to retain videos and
+analysis state across redeploys. For self-hosting, a persistent local volume is
+sufficient for a single engine. S3-compatible storage uses immutable
 `raw/{session}/{angle}/{uuid}.mp4` sources plus one `results/{job}.mp4` per
 analysis, with presigned browser-direct uploads (`POST /upload-intent` →
-`POST /scan-from-key`).
+`POST /scan-from-key`). Set `STORAGE_UPLOAD_ORIGINS` on the web tier to the exact
+HTTPS origin(s) returned by the presigned upload endpoint (comma-separated).
+Configure the bucket CORS policy for the web origin and POST requests. For a local
+MinIO fixture, use its exact loopback HTTP origin.
 
 ## VSCode Tasks
 
@@ -156,32 +177,47 @@ Open the Command Palette (`Ctrl+Shift+P`) → "Tasks: Run Task" to use them.
 ## Usage
 
 1. Open http://localhost:3000
-2. Upload a video (MP4/MOV/AVI/MKV, ≤500 MB). The system detects players and either auto-analyses
+2. Upload a video (MP4/MOV/AVI/MKV, ≤150 MB signed in / ≤20 MB guest). The system detects players and either auto-analyses
    single-player clips or asks you to pick a player.
 3. Wait for analysis (30–120s), then view results and chat with the AI coach.
 4. Download the annotated video from the results or dashboard detail page.
 
 ## Coach dashboard & player hub
 
-Accounts have a `role` (`coach` | `player`), defaulting to `coach` on first login:
+Account roles (`coach` or `player`) describe how the account originated.
+Live membership roles determine the available actions in each academy.
 
-- **Coach** — `/dashboard/*`: role-differentiated home, Students (roster CRUD, CSV import, invites, teams), Teams, Members (staff roles + single-use token invites), Audit log, Attendance grid + batch entry, Schedule calendar, Objectives kanban, Training plans, Wellness check-ins (medical-gated), Reports (print/email/AI-generated) + detail, Analyses history + detail + chat + findings + clips, Search (⌘K palette + global), Settings (profile, preferences, org).
-- **Player** — `/player`: read-only self view (own analyses + uploads, attendance, performance, reports, objectives, team schedule). A player's login email auto-links to their `students` row on first login (`students.account_auth0_id`), flipping the role to `player`; the dashboard then redirects them to `/player`.
+| Membership | Main workflow |
+|---|---|
+| Owner | Set up a workspace and teams, add roster entries, invite staff and players, manage usage and permissions, and monitor reports. |
+| Head coach | Manage assigned teams, run analyses, review findings, assign objectives, schedule sessions and send reports. |
+| Junior coach | Read assigned team information, analyze clips, mark attendance and draft reports. |
+| Player | View the personal hub, analyses, feedback, objectives, reports, attendance and schedule; upload clips and submit a follow-up. |
 
-Role enforcement lives in the server guard (`serviceGuard.ts` + `permissions.ts`,
-14-permission vocabulary over org roles owner/admin/head_coach/assistant_coach/
-coach/analyst/medical/player); the UI gates (`app/dashboard/layout.tsx`,
-`app/player/page.tsx`, `lib/nav.ts`) are UX-layer only.
+Sign in using the address on your invitation and accept the link. The new
+academy becomes the selected workspace. Use the organization selector to
+switch between active memberships. A newly invited account on a fresh device
+opens the academy when its personal workspace is empty.
+
+The dashboard is served at `/dashboard`; the Player Hub is served at
+`/player` or the dashboard landing of a selected player membership.
+Role enforcement lives in the server guard (`serviceGuard.ts` and
+`permissions.ts`), with organization/team/self scopes. The role-specific
+navigation and controls reflect those server permissions.
+
+The current self-service player scope supports one linked roster enrollment;
+simultaneous player enrollment across multiple academies still needs explicit
+selection.
 
 ## Test suites
 
 ```bash
 cd engine   && python -m pytest tests/ -q
-cd server   && bun test
+cd server   && DATABASE_URL= bun test
 cd web-next && npm test
 ```
 
-Or run everything TypeScript with `npm run check` from the repo root (adds
+Or run everything TypeScript with `DATABASE_URL= npm run check` from the repo root (adds
 `tsc --noEmit`, eslint, and prettier checks). The live smoke suite
 (`server/scripts/smokeOrgHttp.ts`) needs `.env` + a running server backed by
 Neon. DB-integration tests run against the live DB locally (Bun autoloads

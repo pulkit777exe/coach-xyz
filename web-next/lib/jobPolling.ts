@@ -12,6 +12,13 @@ import type { CoachAIError } from '@/types'
 // onStatus / onComplete / onTransient / onError / onWarn instead of
 // re-implementing interval + retry + cancellation logic.
 
+/**
+ * Consecutive transient failures a status poll tolerates before giving up.
+ * A Render cold start takes about a minute and the backoff caps at 30s, so the
+ * old budget of 5 (2+4+8+16+30s ≈ 60s) failed on the very wake it should wait for.
+ */
+export const COLD_START_MAX_FAILURES = 8
+
 export type PollFailure = {
   kind: 'transient' | 'permanent' | 'timeout'
   error: CoachAIError

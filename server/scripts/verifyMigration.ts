@@ -9,10 +9,10 @@ async function main() {
   console.log('ensureInitialized() applied (idempotent).')
 
   const result = await withHistoryStore(async (db) => {
-    const columns = await db`
+    const columns = await db<{ table_name: string; column_name: string }[]>`
       select table_name, column_name, data_type, column_default
       from information_schema.columns
-      where table_name in ('users', 'students')
+      where table_name in ('coach_users', 'students')
         and column_name in ('role', 'account_auth0_id')
       order by table_name, column_name;
     `
@@ -20,7 +20,7 @@ async function main() {
     const constraints = await db`
       select conname
       from pg_constraint
-      where conname = 'users_role_check';
+      where conname = 'coach_users_role_check';
     `
 
     const indexes = await db`
@@ -36,7 +36,7 @@ async function main() {
       order by role;
     `
 
-    const linkedStudents = await db`
+    const linkedStudents = await db<{ linked: number }[]>`
       select count(*)::int as linked
       from students
       where account_auth0_id is not null;
@@ -53,7 +53,7 @@ async function main() {
   }
 
   const cols = result.columns ?? []
-  const hasUsersRole = cols.some((c) => c.table_name === 'users' && c.column_name === 'role')
+  const hasUsersRole = cols.some((c) => c.table_name === 'coach_users' && c.column_name === 'role')
   const hasStudentsLink = cols.some(
     (c) => c.table_name === 'students' && c.column_name === 'account_auth0_id',
   )
@@ -81,7 +81,7 @@ async function main() {
       usersRoleCheck: hasCheck,
       studentsAccountIndex: hasIndex,
       roleDistribution: result.roleDistribution ?? [],
-      linkedStudents: result.linkedStudents?.linked ?? 0,
+      linkedStudents: result.linkedStudents?.[0]?.linked ?? 0,
     }),
   )
   process.exit(0)

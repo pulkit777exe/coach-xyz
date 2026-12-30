@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getAuthorizedDownloadUrl, getDownloadUrl, getJobStatus, requestScanIntent } from '../scan'
+import {
+  getAuthorizedDownloadUrl,
+  getDownloadUrl,
+  getJobStatus,
+  requestScanIntent,
+  scanFromKey,
+} from '../scan'
 import { getConversation, sendHistoryChatMessage } from '../chat'
 import {
   cancelAnalysis,
@@ -46,6 +52,66 @@ describe('scan facade', () => {
     })
   })
 
+  it('reuses the presigned object when a scan slot is temporarily full', async () => {
+    vi.useFakeTimers()
+    try {
+      const busy = { code: 'QUEUE_UNAVAILABLE', message: 'Busy', layer: 'server', retryable: true }
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(busy, 503))
+        .mockResolvedValueOnce(jsonResponse({ session_token: 's1', players: [] }))
+      vi.stubGlobal('fetch', fetchMock)
+      const pending = scanFromKey({
+        key: 'raw/key',
+        session_token: 's1',
+        angle: 'primary',
+        upload: { mode: 'presigned', url: 'http://localhost:19000', fields: {} },
+      })
+      await vi.runAllTimersAsync()
+      await expect(pending).resolves.toMatchObject({ session_token: 's1' })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(lastCall(fetchMock)[0]).toBe('http://localhost:3000/api/scan-from-key')
+      expect(JSON.parse(lastCall(fetchMock)[1].body as string).storage_key).toBe('raw/key')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('aborts a busy scan retry without replaying the uploaded key', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse(
+            { code: 'QUEUE_UNAVAILABLE', message: 'Busy', layer: 'server', retryable: true },
+            503,
+          ),
+        )
+      vi.stubGlobal('fetch', fetchMock)
+      const controller = new AbortController()
+      const pending = scanFromKey(
+        {
+          key: 'raw/key',
+          session_token: 's1',
+          angle: 'primary',
+          upload: { mode: 'presigned', url: 'http://localhost:19000', fields: {} },
+        },
+        null,
+        {},
+        controller.signal,
+      )
+      const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+      await vi.advanceTimersByTimeAsync(0)
+      controller.abort()
+      await rejected
+      await vi.runAllTimersAsync()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('polls job status by id', async () => {
     const fetchMock = vi.fn().mockImplementation(() => jsonResponse({ state: 'analyzing' }))
     vi.stubGlobal('fetch', fetchMock)
@@ -56,7 +122,7 @@ describe('scan facade', () => {
     expect(url).toBe('http://localhost:3000/api/job-status/job-1')
   })
 
-  it('builds download URLs, appending attribution when mintable', async () => {
+  it('builds stable download URLs without query credentials', async () => {
     expect(getDownloadUrl('job-1')).toBe('/api/download/job-1')
 
     const fetchMock = vi
@@ -64,9 +130,8 @@ describe('scan facade', () => {
       .mockResolvedValue(jsonResponse({ token: 'tok', exp: Date.now() + 60_000 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getAuthorizedDownloadUrl('job-1')).resolves.toBe(
-      '/api/download/job-1?attribution=tok',
-    )
+    await expect(getAuthorizedDownloadUrl('job-1')).resolves.toBe('/api/download/job-1')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

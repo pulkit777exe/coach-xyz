@@ -3,15 +3,18 @@
 // Server is the source of truth. Frontend mirrors them.
 
 export const DEFAULT_MODEL = 'gemini-3.8-flash'
-export const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
 
 export type Player = {
   player_index: number
   confidence: number
   crop_base64: string
+  frame_timestamp?: number
+  first_seen?: number
+  last_seen?: number
 }
 
 export type ScanResult = {
+  file_size_bytes?: number
   session_token: string
   video_key: string
   /** Camera perspective this upload was scanned as (engine-normalized). */
@@ -298,6 +301,7 @@ export type AnalysisFailure = {
 export type AnalysisSummary = {
   sport: string
   action_id?: string | null
+  analysis_role?: string | null
   sport_pack_version?: string | number | null
   player_name?: string
   session_date?: string | null

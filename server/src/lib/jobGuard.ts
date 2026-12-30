@@ -45,9 +45,7 @@ export const authorizeJob = async (
     }
   }
   if (caller.verified !== auth0Id) {
-    const allowed = resource
-      ? caller.decide(permission, resource).allow
-      : caller.can(permission)
+    const allowed = resource ? caller.decide(permission, resource).allow : caller.can(permission)
     if (!allowed) {
       return { ok: false, status: 403, error: buildError('FORBIDDEN', deniedMessage, false) }
     }

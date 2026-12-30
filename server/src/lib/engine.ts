@@ -1,6 +1,7 @@
 import type { CoachAIError, JobStatus, ScanResult } from '../types'
+import { envString } from './env'
 
-const engineAddress = process.env.ENGINE_URL?.trim() || 'http://localhost:8001'
+const engineAddress = envString('ENGINE_URL', 'http://localhost:8001')
 export const ENGINE_URL = (
   /^https?:\/\//i.test(engineAddress) ? engineAddress : `http://${engineAddress}`
 ).replace(/\/+$/, '')
@@ -13,14 +14,13 @@ export type EngineJobStatus = JobStatus & { created_at: string | null }
 
 /** Shared-secret header the engine enforces when SERVICE_TOKEN is set. */
 export const engineServiceHeaders = (requestId?: string | null): Record<string, string> => ({
-  ...(process.env.SERVICE_TOKEN ? { 'x-service-token': process.env.SERVICE_TOKEN } : {}),
+  ...(envString('SERVICE_TOKEN') ? { 'x-service-token': envString('SERVICE_TOKEN') } : {}),
   ...(requestId ? { 'x-request-id': requestId } : {}),
 })
 
 /** Correlation id for one client request: forwarded when the web sent one,
  * generated otherwise so every engine call is traceable end to end. */
-export const requestIdFrom = (request: Request): string =>
-  request.headers.get('x-request-id')?.trim() || crypto.randomUUID()
+export { requestIdFrom } from './requestMeta'
 
 function engineError(code: string, message: string, retryable = true): CoachAIError {
   return { code, message, layer: 'engine', retryable }
@@ -37,7 +37,7 @@ export const withTimeout = async (
   try {
     return await fetch(input, {
       ...init,
-      signal: controller.signal,
+      signal: init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal,
     })
   } finally {
     clearTimeout(timeoutId)
@@ -55,13 +55,17 @@ const throwNonOk = async (res: Response): Promise<never> => {
 
 export type EngineRequestOpts<T> = {
   method?: string
-  /** Plain objects serialize as JSON (plus content-type); FormData passes through. */
-  body?: Record<string, unknown> | FormData | string | null
+  /** Plain objects serialize as JSON (plus content-type); FormData and byte
+   *  streams pass through (a stream needs `contentType`). */
+  body?: Record<string, unknown> | FormData | string | ReadableStream<Uint8Array> | null
+  /** Required for stream bodies (e.g. the inbound multipart content type). */
+  contentType?: string
   requestId?: string | null
   /** Omitted for held-open streams (scan-progress): plain fetch, no abort. */
   timeoutMs?: number
   accept?: string
   range?: string | null
+  signal?: AbortSignal
   redirect?: RequestInit['redirect']
   /** Non-ok mapping (default: structured errors pass through). */
   mapNotOk?: (res: Response) => Promise<T>
@@ -79,10 +83,13 @@ export type EngineRequestOpts<T> = {
  */
 export const engineRequest = async <T>(path: string, opts: EngineRequestOpts<T>): Promise<T> => {
   const headers: Record<string, string> = { ...engineServiceHeaders(opts.requestId) }
-  let body: FormData | string | undefined
+  let body: FormData | string | ReadableStream<Uint8Array> | undefined
   if (opts.body !== undefined && opts.body !== null) {
     if (opts.body instanceof FormData) {
       body = opts.body
+    } else if (opts.body instanceof ReadableStream) {
+      body = opts.body
+      if (opts.contentType) headers['Content-Type'] = opts.contentType
     } else if (typeof opts.body === 'object') {
       headers['Content-Type'] = 'application/json'
       body = JSON.stringify(opts.body)
@@ -94,11 +101,14 @@ export const engineRequest = async <T>(path: string, opts: EngineRequestOpts<T>)
   if (opts.range) headers.Range = opts.range
 
   try {
-    const init: RequestInit = {
+    const init: RequestInit & { duplex?: 'half' } = {
       method: opts.method ?? 'GET',
       headers,
       body,
       redirect: opts.redirect,
+      signal: opts.signal,
+      // Required by the fetch spec when streaming a request body.
+      ...(body instanceof ReadableStream ? { duplex: 'half' as const } : {}),
     }
     const res =
       opts.timeoutMs === undefined
@@ -154,6 +164,29 @@ export const scanVideo = async (
   })
 }
 
+/**
+ * Forward a raw multipart upload to the engine without buffering it in the
+ * server. The caller owns the byte cap (see capStream) and the content type
+ * (boundary included). Upload time counts against the timeout, so it is
+ * longer than the buffered path's post-upload scan budget.
+ */
+export const scanUploadStream = async (
+  body: ReadableStream<Uint8Array>,
+  contentType: string,
+  requestId?: string | null,
+  timeoutMs = 10 * 60 * 1000,
+  maxUploadBytes?: number,
+  signal?: AbortSignal,
+): Promise<ScanResult> =>
+  engineRequest<ScanResult>(maxUploadBytes ? `/scan?max_upload_bytes=${maxUploadBytes}` : '/scan', {
+    method: 'POST',
+    body,
+    contentType,
+    requestId,
+    timeoutMs,
+    signal,
+  })
+
 export type UploadIntent = {
   key: string
   session_token: string
@@ -168,6 +201,7 @@ export const requestUploadIntent = async (
     filename: string
     mime_type: string
     size_bytes: number
+    max_upload_bytes?: number
     session_token?: string | null
     angle?: string | null
   },
@@ -182,14 +216,21 @@ export const requestUploadIntent = async (
 }
 
 export const scanFromKey = async (
-  payload: { storage_key: string; session_token?: string | null; angle?: string | null },
+  payload: {
+    storage_key: string
+    session_token?: string | null
+    angle?: string | null
+    max_upload_bytes?: number
+  },
   requestId?: string | null,
+  signal?: AbortSignal,
 ): Promise<ScanResult> => {
   return engineRequest<ScanResult>('/scan-from-key', {
     method: 'POST',
     body: payload,
     requestId,
     timeoutMs: 180_000,
+    signal,
   })
 }
 
@@ -197,6 +238,7 @@ export const getDownloadStream = async (
   engineJobId: string,
   requestId?: string | null,
   range?: string | null,
+  signal?: AbortSignal,
 ): Promise<Response> => {
   const timeoutMs = 60_000
   return engineRequest<Response>(`/download/${engineJobId}`, {
@@ -204,6 +246,7 @@ export const getDownloadStream = async (
     requestId,
     timeoutMs,
     range,
+    signal,
     redirect: 'manual',
     mapNotOk: async (res) => {
       // Follow the engine's signed object URL with a clean set of headers.
@@ -216,7 +259,7 @@ export const getDownloadStream = async (
         }
         const media = await withTimeout(
           signedUrl.toString(),
-          { headers: range ? { Range: range } : {}, redirect: 'error' },
+          { headers: range ? { Range: range } : {}, redirect: 'error', signal },
           timeoutMs,
         )
         if (media.ok || media.status === 416) return media
@@ -256,19 +299,42 @@ export type AnalyzePayload = {
   player_index: number | null
   video_key: string | null
   angle?: string | null
+  sport?: string | null
+  analysis_role?: string | null
 }
 
 export const analyzeVideo = async (
   payload: AnalyzePayload,
   requestId?: string | null,
 ): Promise<void> => {
-  await engineRequest<void>('/analyze', {
-    method: 'POST',
-    body: payload,
-    requestId,
-    timeoutMs: 12 * 60 * 1000, // 12 min max — longest single analysis span
-    parse: async () => undefined,
-  })
+  const { engine_job_id, ...params } = payload
+  const job = await engineRequest<{ state: string; error?: Partial<CoachAIError> | null }>(
+    '/jobs',
+    {
+      method: 'POST',
+      body: { ...params, job_id: engine_job_id },
+      requestId,
+      timeoutMs: 30_000,
+    },
+  )
+  if (job.state === 'cancelled') {
+    throw engineError('ANALYSIS_CANCELLED', 'Analysis was cancelled.', false)
+  }
+  if (job.state === 'failed') {
+    if (job.error?.retryable !== true) {
+      throw engineError(
+        job.error?.code ?? 'ANALYSIS_FAILED',
+        job.error?.message ?? 'Analysis failed.',
+        false,
+      )
+    }
+    await engineRequest<void>(`/jobs/${encodeURIComponent(engine_job_id)}/retry`, {
+      method: 'POST',
+      requestId,
+      timeoutMs: 30_000,
+      parse: async () => undefined,
+    })
+  }
 }
 
 export type EngineStatusResult =

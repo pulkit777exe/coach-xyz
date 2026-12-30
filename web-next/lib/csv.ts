@@ -34,7 +34,7 @@ export function downloadCSV(filename: string, rows: (string | number | null)[][]
  * Entirely blank lines are skipped; cells otherwise keep their raw text,
  * including interior whitespace.
  */
-export function parseCSV(text: string): string[][] {
+export function parseCSV(text: string, strict = false): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let cell = ''
@@ -81,6 +81,8 @@ export function parseCSV(text: string): string[][] {
       cell += ch
     }
   }
+
+  if (strict && inQuotes) throw new Error('CSV contains an unclosed quoted field.')
 
   // Flush any trailing content without a final newline (skip dangling blanks).
   if (!(row.length === 0 && cell === '')) {

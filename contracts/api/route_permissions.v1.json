@@ -1,0 +1,692 @@
+{
+  "contract": "org_route_permissions",
+  "version": 1,
+  "entries": [
+    {
+      "module": "analysis",
+      "file": "server/src/routes/org/analysis.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/analyze",
+      "access": "org",
+      "permission": "analysis.create",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "analysis",
+      "file": "server/src/routes/org/analysis.ts",
+      "method": "PATCH",
+      "path": "/api/org/:auth0Id/analyses/:jobId/findings/:findingId",
+      "access": "org",
+      "permission": "finding.review",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "attendance",
+      "file": "server/src/routes/org/attendance.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/attendance",
+      "access": "org",
+      "permission": "team.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "attendance",
+      "file": "server/src/routes/org/attendance.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/attendance/summary",
+      "access": "org",
+      "permission": "team.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "attendance",
+      "file": "server/src/routes/org/attendance.ts",
+      "method": "PUT",
+      "path": "/api/org/:auth0Id/attendance",
+      "access": "org",
+      "permission": "attendance.mark",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "attendance",
+      "file": "server/src/routes/org/attendance.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/attendance/batch",
+      "access": "org",
+      "permission": "attendance.mark",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "attendance",
+      "file": "server/src/routes/org/attendance.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/attendance",
+      "access": "org",
+      "permission": "attendance.mark",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "billing",
+      "file": "server/src/routes/org/billing.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/subscription",
+      "access": "org",
+      "permission": "org.billing",
+      "enforcement": "caller.can"
+    },
+    {
+      "module": "compete",
+      "file": "server/src/routes/org/compete.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/seasons",
+      "access": "org",
+      "permission": "team.read",
+      "enforcement": "caller.can"
+    },
+    {
+      "module": "compete",
+      "file": "server/src/routes/org/compete.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/seasons",
+      "access": "org",
+      "permission": "team.manage",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "compete",
+      "file": "server/src/routes/org/compete.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/seasons/:id",
+      "access": "org",
+      "permission": "team.manage",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "compete",
+      "file": "server/src/routes/org/compete.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/matches",
+      "access": "org",
+      "permission": "team.read",
+      "enforcement": "caller.can"
+    },
+    {
+      "module": "compete",
+      "file": "server/src/routes/org/compete.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/matches",
+      "access": "org",
+      "permission": "team.manage",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "compete",
+      "file": "server/src/routes/org/compete.ts",
+      "method": "PATCH",
+      "path": "/api/org/:auth0Id/matches/:id/demo-fixture",
+      "access": "org",
+      "permission": "team.manage",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "compete",
+      "file": "server/src/routes/org/compete.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/matches/:id",
+      "access": "org",
+      "permission": "team.manage",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "objectives",
+      "file": "server/src/routes/org/objectives.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/objectives",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "objectives",
+      "file": "server/src/routes/org/objectives.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/objectives",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "objectives",
+      "file": "server/src/routes/org/objectives.ts",
+      "method": "PATCH",
+      "path": "/api/org/:auth0Id/objectives/:id",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "objectives",
+      "file": "server/src/routes/org/objectives.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/objectives/:id",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "overview",
+      "file": "server/src/routes/org/overview.ts",
+      "method": "PATCH",
+      "path": "/api/org/:auth0Id/settings",
+      "access": "org",
+      "permission": "org.settings",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "overview",
+      "file": "server/src/routes/org/overview.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/overview",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "overview",
+      "file": "server/src/routes/org/overview.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/search",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "performance",
+      "file": "server/src/routes/org/performance.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/performance",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "performance",
+      "file": "server/src/routes/org/performance.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/performance/:id",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "performance",
+      "file": "server/src/routes/org/performance.ts",
+      "method": "PUT",
+      "path": "/api/org/:auth0Id/performance/:id",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "performance",
+      "file": "server/src/routes/org/performance.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/students/:id/trends",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "performance",
+      "file": "server/src/routes/org/performance.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/students/comparison",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "plans",
+      "file": "server/src/routes/org/plans.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/plans",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "plans",
+      "file": "server/src/routes/org/plans.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/plans",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "plans",
+      "file": "server/src/routes/org/plans.ts",
+      "method": "PATCH",
+      "path": "/api/org/:auth0Id/plans/:id",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "plans",
+      "file": "server/src/routes/org/plans.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/plans/:id",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "reports",
+      "file": "server/src/routes/org/reports.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/reports",
+      "access": "org",
+      "permission": "report.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "reports",
+      "file": "server/src/routes/org/reports.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/reports/:id",
+      "access": "org",
+      "permission": "report.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "reports",
+      "file": "server/src/routes/org/reports.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/reports",
+      "access": "org",
+      "permission": "report.create",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "reports",
+      "file": "server/src/routes/org/reports.ts",
+      "method": "PUT",
+      "path": "/api/org/:auth0Id/reports/:id",
+      "access": "org",
+      "permission": "report.create",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "reports",
+      "file": "server/src/routes/org/reports.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/reports/:id",
+      "access": "org",
+      "permission": "report.delete",
+      "enforcement": "caller.decide"
+    },
+    {
+      "module": "schedule",
+      "file": "server/src/routes/org/schedule.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/schedule",
+      "access": "org",
+      "permission": "team.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "schedule",
+      "file": "server/src/routes/org/schedule.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/schedule",
+      "access": "org",
+      "permission": "schedule.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "schedule",
+      "file": "server/src/routes/org/schedule.ts",
+      "method": "PUT",
+      "path": "/api/org/:auth0Id/schedule/:id",
+      "access": "org",
+      "permission": "schedule.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "schedule",
+      "file": "server/src/routes/org/schedule.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/schedule/:id",
+      "access": "org",
+      "permission": "schedule.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/students",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/students/sports",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/students/:id",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/students",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "PUT",
+      "path": "/api/org/:auth0Id/students/:id",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/students/:id",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/students/import",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "caller.can"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/students/:id/performance",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/students/:id/performance",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/students/:id/analyses",
+      "access": "org",
+      "permission": "player.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "students",
+      "file": "server/src/routes/org/students.ts",
+      "method": "PUT",
+      "path": "/api/org/:auth0Id/analyses/:jobId/student",
+      "access": "org",
+      "permission": "player.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "wellness",
+      "file": "server/src/routes/org/wellness.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/students/:id/wellness",
+      "access": "org",
+      "permission": "medical.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "wellness",
+      "file": "server/src/routes/org/wellness.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/students/:id/wellness",
+      "access": "org",
+      "permission": "medical.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "members",
+      "file": "server/src/routes/members.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/members",
+      "access": "org",
+      "permission": null,
+      "enforcement": "orgRoleGuard",
+      "role_guard": true
+    },
+    {
+      "module": "members",
+      "file": "server/src/routes/members.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/members",
+      "access": "org",
+      "permission": "org.invite",
+      "enforcement": "authorizeOrg",
+      "role_guard": true
+    },
+    {
+      "module": "members",
+      "file": "server/src/routes/members.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/invites",
+      "access": "org",
+      "permission": "org.invite",
+      "enforcement": "authorizeOrg",
+      "role_guard": true
+    },
+    {
+      "module": "members",
+      "file": "server/src/routes/members.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/invites",
+      "access": "org",
+      "permission": null,
+      "enforcement": "orgRoleGuard",
+      "role_guard": true
+    },
+    {
+      "module": "members",
+      "file": "server/src/routes/members.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/invites/:id/revoke",
+      "access": "org",
+      "permission": null,
+      "enforcement": "orgRoleGuard",
+      "role_guard": true
+    },
+    {
+      "module": "members",
+      "file": "server/src/routes/members.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/audit",
+      "access": "org",
+      "permission": "org.audit",
+      "enforcement": "authorizeOrg",
+      "role_guard": true
+    },
+    {
+      "module": "members",
+      "file": "server/src/routes/members.ts",
+      "method": "PATCH",
+      "path": "/api/org/:auth0Id/members/:id/role",
+      "access": "org",
+      "permission": null,
+      "enforcement": "orgRoleGuard",
+      "role_guard": true
+    },
+    {
+      "module": "members",
+      "file": "server/src/routes/members.ts",
+      "method": "PATCH",
+      "path": "/api/org/:auth0Id/members/:id/grants",
+      "access": "org",
+      "permission": null,
+      "enforcement": "orgRoleGuard",
+      "role_guard": true
+    },
+    {
+      "module": "members",
+      "file": "server/src/routes/members.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/members/:id",
+      "access": "org",
+      "permission": null,
+      "enforcement": "orgRoleGuard",
+      "role_guard": true
+    },
+    {
+      "module": "teams",
+      "file": "server/src/routes/teams.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/teams",
+      "access": "org",
+      "permission": "team.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "teams",
+      "file": "server/src/routes/teams.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/teams",
+      "access": "org",
+      "permission": "team.create",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "teams",
+      "file": "server/src/routes/teams.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/teams/:teamId",
+      "access": "org",
+      "permission": "team.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "teams",
+      "file": "server/src/routes/teams.ts",
+      "method": "PATCH",
+      "path": "/api/org/:auth0Id/teams/:teamId",
+      "access": "org",
+      "permission": "team.manage",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "teams",
+      "file": "server/src/routes/teams.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/teams/:teamId",
+      "access": "org",
+      "permission": "team.delete",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "teams",
+      "file": "server/src/routes/teams.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/teams/:teamId/members",
+      "access": "org",
+      "permission": "team.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "teams",
+      "file": "server/src/routes/teams.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/teams/:teamId/members",
+      "access": "org",
+      "permission": "team.manage_members",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "teams",
+      "file": "server/src/routes/teams.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/teams/:teamId/members/:membershipId",
+      "access": "org",
+      "permission": "team.manage_members",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "aiReports",
+      "file": "server/src/routes/aiReports.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/reports/ai",
+      "access": "org",
+      "permission": "report.create",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "aiReports",
+      "file": "server/src/routes/aiReports.ts",
+      "method": "GET",
+      "path": "/api/org/:auth0Id/reports/ai/:reportJobId",
+      "access": "org",
+      "permission": "report.read",
+      "enforcement": "authorizeOrg"
+    },
+    {
+      "module": "share",
+      "file": "server/src/routes/share.ts",
+      "method": "POST",
+      "path": "/api/org/:auth0Id/analyses/:jobId/share-token",
+      "access": "org",
+      "permission": null,
+      "enforcement": "orgRoleGuard",
+      "role_guard": true
+    },
+    {
+      "module": "share",
+      "file": "server/src/routes/share.ts",
+      "method": "DELETE",
+      "path": "/api/org/:auth0Id/share-tokens/:token",
+      "access": "org",
+      "permission": null,
+      "enforcement": "orgRoleGuard",
+      "role_guard": true
+    },
+    {
+      "module": "share",
+      "file": "server/src/routes/share.ts",
+      "method": "GET",
+      "path": "/api/share/:token",
+      "access": "public",
+      "permission": null,
+      "enforcement": "none"
+    }
+  ]
+}

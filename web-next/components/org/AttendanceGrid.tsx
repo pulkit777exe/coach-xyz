@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 
 import { Button } from '@/components/9ui/ui/button'
+import { Textarea } from '@/components/9ui/ui/textarea'
 import { Input } from '@/components/9ui/ui/input'
 import {
   Dialog,
@@ -22,7 +23,7 @@ import {
   DialogFooter,
 } from '@/components/9ui/ui/dialog'
 import { Spinner } from './Spinner'
-import { downloadCSV } from '@/lib/csv'
+import { downloadCSV, parseCSV } from '@/lib/csv'
 import EmailAttendanceDialog from './EmailAttendanceDialog'
 
 import type { AttendanceStatus, Student } from '@/lib/org/types'
@@ -33,7 +34,7 @@ import {
   orgBatchAttendance,
   orgDeleteAttendance,
 } from '@/lib/org/attendance'
-import { toISODate } from '@/lib/date'
+import { isCalendarDate, toISODate } from '@/lib/date'
 import type { CoachAIError } from '@/lib/data/errors'
 
 type GridRecord = {
@@ -60,17 +61,64 @@ function keyOf(studentId: string, date: string) {
   return `${studentId}|${date}`
 }
 
+export function parseAttendanceImport(importText: string, students: Student[]) {
+  const entries: Parameters<typeof orgBatchAttendance>[1] = []
+  let rows: string[][]
+  try {
+    rows = parseCSV(importText.replace(/^\uFEFF/, ''), true)
+  } catch {
+    return { entries: [], error: 'CSV contains an unclosed quoted field.' }
+  }
+  const firstRow = rows[0]
+  if (!firstRow) return { entries, error: '' }
+  const headers = firstRow.map((value) => value.trim().toLowerCase())
+  const columns = ['student_id', 'session_date', 'status', 'note'].map((key) =>
+    headers.indexOf(key),
+  )
+  if (columns.slice(0, 3).some((index) => index < 0)) {
+    return { entries, error: 'Required headers: student_id, session_date, status.' }
+  }
+  if (rows.length > 201) return { entries, error: 'Maximum 200 attendance records per import.' }
+  const allowed = new Set(students.map((student) => student.id))
+  const seen = new Set<string>()
+  for (const [index, row] of rows.slice(1).entries()) {
+    const [studentId = '', date = '', status = '', note = ''] = columns.map(
+      (column) => row[column]?.trim() ?? '',
+    )
+    const key = keyOf(studentId, date)
+    if (
+      !allowed.has(studentId) ||
+      !isCalendarDate(date) ||
+      !ATTENDANCE_STATUSES.includes(status as AttendanceStatus) ||
+      seen.has(key)
+    ) {
+      return { entries: [], error: `Row ${index + 1}: invalid or duplicate attendance record.` }
+    }
+    entries.push({
+      student_id: studentId,
+      session_date: date,
+      status: status as AttendanceStatus,
+      note,
+    })
+    seen.add(key)
+  }
+  return { entries, error: '' }
+}
+
 export default function AttendanceGrid({
   auth0Id,
   students,
   initialRecords,
   canWrite = true,
+  canEmail = canWrite,
 }: {
   auth0Id: string
   students: Student[]
   initialRecords: GridRecord[]
-  /** attendance.write — false renders the grid read-only (analyst/medical). */
+  /** attendance.mark — false renders the grid read-only. */
   canWrite?: boolean
+  /** report.export — sending attendance data by email. */
+  canEmail?: boolean
 }) {
   const today = startOfLocalDay(new Date())
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
@@ -107,6 +155,15 @@ export default function AttendanceGrid({
   const [statusDraft, setStatusDraft] = useState<Record<string, AttendanceStatus>>({})
   const [notesSaving, setNotesSaving] = useState(false)
   const [emailAttOpen, setEmailAttOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [importText, setImportText] = useState('')
+  const [importError, setImportError] = useState('')
+  const [importBusy, setImportBusy] = useState(false)
+
+  const attendanceImport = useMemo(
+    () => parseAttendanceImport(importText, students),
+    [importText, students],
+  )
 
   const year = month.getFullYear()
   const monthNum = month.getMonth()
@@ -155,6 +212,23 @@ export default function AttendanceGrid({
     }
   }
 
+  const saveAttendanceImport = async () => {
+    if (!attendanceImport.entries.length || attendanceImport.error || importBusy) return
+    setImportBusy(true)
+    setImportError('')
+    try {
+      const result = await orgBatchAttendance(auth0Id, attendanceImport.entries)
+      setImportOpen(false)
+      setImportText('')
+      toast.success(`Saved ${result.count} attendance records`)
+      await fetchMonth(month)
+    } catch (err) {
+      setImportError((err as CoachAIError)?.message ?? 'Attendance import failed.')
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
   const nav = (delta: number) => {
     const next = new Date(year, monthNum + delta, 1)
     setMonth(next)
@@ -169,7 +243,7 @@ export default function AttendanceGrid({
     const current = records.get(k)
     const currentNote = notes.get(k)
     const nextIdx = current ? (STATUSES.indexOf(current) + 1) % (STATUSES.length + 1) : 0
-    const next: AttendanceStatus | null = nextIdx < STATUSES.length ? STATUSES[nextIdx] : null
+    const next: AttendanceStatus | null = STATUSES[nextIdx] ?? null
 
     setSavingKey(k)
     setRecords((prev) => {
@@ -358,7 +432,7 @@ export default function AttendanceGrid({
   }
 
   const rowCounts = (studentId: string) => {
-    const counts: Record<string, number> = { present: 0, late: 0, absent: 0, excused: 0 }
+    const counts: Record<AttendanceStatus, number> = { present: 0, late: 0, absent: 0, excused: 0 }
     for (const d of days) {
       const st = records.get(keyOf(studentId, toISODate(d)))
       if (st) counts[st] += 1
@@ -476,7 +550,12 @@ export default function AttendanceGrid({
               </span>
             ))}
           </div>
-          {canWrite && (
+          {canWrite ? (
+            <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+              Import
+            </Button>
+          ) : null}
+          {canEmail && (
             <Button variant="outline" size="sm" onClick={() => setEmailAttOpen(true)}>
               <MailIcon /> Email sheet
             </Button>
@@ -497,6 +576,71 @@ export default function AttendanceGrid({
         </div>
       </div>
 
+      <Dialog
+        open={importOpen}
+        onOpenChange={(open) => {
+          if (importBusy) return
+          setImportOpen(open)
+          if (!open) {
+            setImportText('')
+            setImportError('')
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import attendance records</DialogTitle>
+            <DialogDescription>
+              Download a roster template, enter dates and statuses, and paste the CSV below.
+              Existing records for the same student and date will be updated.
+            </DialogDescription>
+          </DialogHeader>
+          <Button
+            variant="outline"
+            disabled={importBusy}
+            onClick={() =>
+              downloadCSV('attendance-import.csv', [
+                ['student_id', 'session_date', 'status', 'note', 'student_name'],
+                ...students.map((student) => [
+                  student.id,
+                  toISODate(today),
+                  '',
+                  '',
+                  student.full_name,
+                ]),
+              ])
+            }
+          >
+            Download template
+          </Button>
+          <Textarea
+            aria-label="Attendance CSV"
+            rows={8}
+            disabled={importBusy}
+            value={importText}
+            onChange={(event) => {
+              setImportText(event.target.value)
+              setImportError('')
+            }}
+          />
+          <p role="status" className="text-meta text-muted-foreground">
+            {attendanceImport.entries.length} records ready
+          </p>
+          {attendanceImport.error || importError ? (
+            <p role="alert" className="text-meta text-destructive">
+              {attendanceImport.error || importError}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button
+              disabled={importBusy || !!attendanceImport.error || !attendanceImport.entries.length}
+              onClick={saveAttendanceImport}
+            >
+              {importBusy ? <Spinner /> : null} Save attendance
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="border-border overflow-x-auto rounded-[6px] border">
         <table className="w-full text-body">
           <caption className="sr-only">Attendance grid for {monthLabel}</caption>
@@ -782,7 +926,7 @@ export default function AttendanceGrid({
       )}
 
       {/* Email attendance */}
-      {canWrite && (
+      {canEmail && (
         <EmailAttendanceDialog
           auth0Id={auth0Id}
           open={emailAttOpen}

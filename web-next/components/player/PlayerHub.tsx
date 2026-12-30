@@ -12,6 +12,9 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import PlayerObjectiveFollowup from './PlayerObjectiveFollowup'
+import AnalysisRolePicker from '@/components/AnalysisRolePicker'
+import type { AnalysisSelection } from '@/lib/analysisRoles'
 import { Spinner } from '@/components/org/Spinner'
 import { Skeleton } from '@/components/9ui/ui/skeleton'
 import { ProgressBar } from '@/components/interior/progress-bar'
@@ -23,6 +26,7 @@ import { meStartAnalysis } from '@/lib/playerUpload'
 import { usePipeline } from '@/lib/usePipeline'
 import type { ScanResult } from '@/types'
 import {
+  cancelMyAnalysis,
   getMyProfile,
   getMyAttendance,
   getMySchedule,
@@ -87,7 +91,7 @@ export default function PlayerHub() {
       getMyPerformance(),
       getMyAnalyses(),
       getMyReports(),
-      getMyObjectives().catch(() => ({ objectives: [], linked: false })),
+      getMyObjectives(),
     ])
       .then(([profile, attendance, schedule, performance, analyses, reports, objectives]) => {
         if (cancelled) return
@@ -108,6 +112,16 @@ export default function PlayerHub() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (state.status !== 'ready') return
+    const hash = window.location.hash.slice(1)
+    if (!hash) return
+    const frame = requestAnimationFrame(() =>
+      document.getElementById(hash)?.scrollIntoView({ block: 'start' }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [state.status])
 
   if (state.status === 'loading') {
     return (
@@ -206,14 +220,14 @@ export default function PlayerHub() {
     {
       label: 'Analyses',
       value: String(analyses.analyses.length),
-      detail: analyses.analyses.length
+      detail: analyses.analyses[0]
         ? `Latest: ${formatDateShort(analyses.analyses[0].requested_at)}`
         : 'No analyses yet',
     },
     {
       label: 'Reports',
       value: String(reports.reports.length),
-      detail: reports.reports.length
+      detail: reports.reports[0]
         ? `Latest: ${formatDateShort(reports.reports[0].created_at)}`
         : 'No reports yet',
     },
@@ -235,20 +249,21 @@ export default function PlayerHub() {
   const hubDescription = hubMeta.length > 0 ? hubMeta.join(' · ') : undefined
 
   return (
-    <div className="mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
+    <div className="mx-auto max-w-[1180px] px-6 py-9 lg:px-10">
       <PageHeader
         trail={['My Hub', student.full_name || 'Details']}
         title={student.full_name || 'My Hub'}
         description={hubDescription}
       />
       {/* KPI stat tiles */}
-      <div className="mt-8 mb-8 grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div className="my-8 grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-card lg:grid-cols-5">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="rounded-[6px] border border-border bg-card p-5">
-            <p className="mb-3 text-label font-medium uppercase tracking-[0.08em] text-muted-foreground">
-              {kpi.label}
-            </p>
-            <p className="mb-1.5 truncate text-[28px] font-semibold leading-none tabular-nums text-foreground">
+          <div
+            key={kpi.label}
+            className="border-b border-r border-border p-5 last:border-b-0 lg:border-b-0 lg:last:border-r-0"
+          >
+            <p className="mb-3 text-meta font-medium text-muted-foreground">{kpi.label}</p>
+            <p className="mb-1.5 truncate text-[28px] font-mono font-medium leading-none tabular-nums text-foreground">
               {kpi.value}
             </p>
             <p className="truncate text-caption text-muted-foreground">{kpi.detail}</p>
@@ -257,12 +272,12 @@ export default function PlayerHub() {
       </div>
 
       {/* Analyze my video */}
-      <Section icon={<VideoIcon className="size-4" />} title="Analyze My Video">
+      <Section icon={<VideoIcon className="size-4" />} title="Analyze My Video" id="analyze">
         <AnalyzeVideoCard auth0Id={profile.user?.auth0_id} onCompleted={refreshAnalyses} />
       </Section>
 
       {/* Schedule */}
-      <Section icon={<CalendarIcon className="size-4" />} title="Schedule">
+      <Section icon={<CalendarIcon className="size-4" />} title="Schedule" id="schedule">
         {schedule.events.length === 0 ? (
           <Empty>No upcoming events.</Empty>
         ) : (
@@ -286,7 +301,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Attendance */}
-      <Section icon={<ClipboardListIcon className="size-4" />} title="Attendance">
+      <Section icon={<ClipboardListIcon className="size-4" />} title="Attendance" id="attendance">
         {attendance.records.length === 0 ? (
           <Empty>No attendance recorded yet.</Empty>
         ) : (
@@ -311,7 +326,11 @@ export default function PlayerHub() {
       </Section>
 
       {/* Performance */}
-      <Section icon={<TrendingUpIcon className="size-4" />} title="Performance Trend">
+      <Section
+        icon={<TrendingUpIcon className="size-4" />}
+        title="Performance Trend"
+        id="performance"
+      >
         {performance.points.length === 0 ? (
           <Empty>No performance data yet.</Empty>
         ) : (
@@ -333,7 +352,7 @@ export default function PlayerHub() {
                       {point.source === 'analysis' ? 'from analysis' : 'manual'}
                     </p>
                   </div>
-                  <span className="text-[17px] font-semibold tabular-nums text-foreground">
+                  <span className="text-[17px] font-mono font-medium tabular-nums text-foreground">
                     {point.metric_value}
                     {point.unit ? (
                       <span className="text-meta font-normal text-muted-foreground">
@@ -351,7 +370,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Analyses */}
-      <Section icon={<SparklesIcon className="size-4" />} title="Analyses">
+      <Section icon={<SparklesIcon className="size-4" />} title="Analyses" id="analyses">
         {analyses.analyses.length === 0 ? (
           <Empty>No analyses yet.</Empty>
         ) : (
@@ -362,21 +381,26 @@ export default function PlayerHub() {
                 className="flex items-center justify-between gap-4 py-4"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-body font-medium text-foreground">
+                  <Link
+                    className="truncate text-body font-medium text-link hover:underline"
+                    href={`/player/analyses/${encodeURIComponent(analysis.server_job_id)}`}
+                  >
                     {analysis.display_name || 'Untitled video'}
-                  </p>
+                  </Link>
                   <p className="mt-0.5 text-meta text-muted-foreground tabular-nums">
                     {formatDateShort(analysis.requested_at)}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   {analysisScore(analysis) !== null && (
-                    <span className="text-[17px] font-semibold tabular-nums text-foreground">
+                    <span className="text-[17px] font-mono font-medium tabular-nums text-foreground">
                       {formatFormScore(analysisScore(analysis))}
                     </span>
                   )}
-                  <StatusPill tone={analysis.complete ? 'green' : 'gray'}>
-                    {analysis.complete ? 'Done' : 'Processing'}
+                  <StatusPill
+                    tone={analysis.error_code ? 'gray' : analysis.complete ? 'green' : 'gray'}
+                  >
+                    {analysis.error_code ? 'Failed' : analysis.complete ? 'Done' : 'Processing'}
                   </StatusPill>
                 </div>
               </li>
@@ -386,7 +410,11 @@ export default function PlayerHub() {
       </Section>
 
       {/* Training objectives (set by your coach) */}
-      <Section icon={<ActivityIcon className="size-4" />} title="Training Objectives">
+      <Section
+        icon={<ActivityIcon className="size-4" />}
+        title="Training Objectives"
+        id="objectives"
+      >
         {objectives.objectives.length === 0 ? (
           <Empty>No objectives yet.</Empty>
         ) : (
@@ -400,6 +428,10 @@ export default function PlayerHub() {
                   <p className="mt-0.5 text-meta text-muted-foreground tabular-nums">
                     {objective.due_on ? `Due ${objective.due_on}` : 'No due date'}
                   </p>
+                  {objective.description ? (
+                    <p className="text-body whitespace-pre-line">{objective.description}</p>
+                  ) : null}
+                  <PlayerObjectiveFollowup objective={objective} analyses={analyses.analyses} />
                 </div>
                 <StatusPill tone={objective.status === 'done' ? 'green' : 'gray'}>
                   <span className="capitalize">{objective.status}</span>
@@ -411,7 +443,7 @@ export default function PlayerHub() {
       </Section>
 
       {/* Reports */}
-      <Section icon={<ActivityIcon className="size-4" />} title="Reports">
+      <Section icon={<ActivityIcon className="size-4" />} title="Reports" id="reports">
         {reports.reports.length === 0 ? (
           <Empty>No reports yet.</Empty>
         ) : (
@@ -445,17 +477,19 @@ export default function PlayerHub() {
 function Section({
   icon,
   title,
+  id,
   children,
 }: {
   icon: React.ReactNode
   title: string
+  id: string
   children: React.ReactNode
 }) {
   return (
-    <section className="mb-8">
+    <section id={id} className="mb-8 scroll-mt-28">
       <div className="mb-2 flex items-center gap-2 border-b border-border pb-3">
         <span className="text-muted-foreground">{icon}</span>
-        <h2 className="text-lead font-semibold text-foreground">{title}</h2>
+        <h2 className="text-lead font-medium text-foreground">{title}</h2>
       </div>
       {children}
     </section>
@@ -501,6 +535,7 @@ function AnalyzeVideoCard({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [fileName, setFileName] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
+  const [selection, setSelection] = useState<AnalysisSelection>({})
 
   const startAnalysisImpl = useCallback(
     (scan: ScanResult, playerIndex: number) =>
@@ -509,6 +544,11 @@ function AnalyzeVideoCard({
         player_index: playerIndex,
         video_key: scan.video_key,
         angle: scan.angle ?? null,
+        sport: scan.sport,
+        analysis_role: scan.analysis_role,
+        idempotencyKey: scan.analysis_group_id
+          ? `${scan.analysis_group_id}:${playerIndex}`
+          : undefined,
       }),
     [],
   )
@@ -525,8 +565,9 @@ function AnalyzeVideoCard({
     [],
   )
 
-  const { snapshot, send } = usePipeline(auth0Id ?? null, null, {
+  const { snapshot, send, isCancelling, cancelError } = usePipeline(auth0Id ?? null, null, {
     startAnalysisImpl,
+    cancelAnalysisImpl: cancelMyAnalysis,
     notify,
     onCompleted,
   })
@@ -559,7 +600,12 @@ function AnalyzeVideoCard({
   const displayPercent = snapshot.progress
   const error = stage === 'error' ? (snapshot.error?.message ?? 'Analysis failed.') : null
 
-  if (stage === 'uploading' || stage === 'scanning' || stage === 'analyzing') {
+  if (
+    stage === 'uploading' ||
+    stage === 'scanning' ||
+    stage === 'analyzing' ||
+    stage === 'rendering'
+  ) {
     return (
       <div className="flex items-center gap-3">
         <Spinner />
@@ -571,12 +617,27 @@ function AnalyzeVideoCard({
             completeLabel="Analysis complete"
             className="min-w-0 flex-1"
           />
-          {stage === 'analyzing' && (
+          {(stage === 'analyzing' || stage === 'rendering') && (
             <p className="mt-2 text-meta text-muted-foreground">
-              This usually takes under a minute. The result will appear under Analyses.
+              The result will appear under Analyses when processing finishes.
+            </p>
+          )}
+          {cancelError && (
+            <p role="status" className="mt-2 text-meta text-destructive">
+              {cancelError}
             </p>
           )}
         </div>
+        {(stage === 'analyzing' || stage === 'rendering') && snapshot.job.id && (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={isCancelling}
+            onClick={() => send({ type: 'cancel' })}
+          >
+            {isCancelling ? 'Cancelling…' : 'Cancel'}
+          </Button>
+        )}
       </div>
     )
   }
@@ -585,15 +646,18 @@ function AnalyzeVideoCard({
     return (
       <div>
         <p className="mb-3 text-body font-medium text-foreground">
-          Multiple players detected — who should we analyze?
+          Select the athlete and analysis focus.
         </p>
+        <div className="mb-4">
+          <AnalysisRolePicker selection={selection} onChange={setSelection} />
+        </div>
         <div className="flex flex-wrap gap-2">
           {scanPlayers.map((player) => (
             <Button
               key={player.player_index}
               variant="outline"
               size="sm"
-              onClick={() => send({ type: 'player', index: player.player_index })}
+              onClick={() => send({ type: 'player', index: player.player_index, selection })}
             >
               Player {player.player_index} · {formatConfidencePercent(player.confidence)}
             </Button>
@@ -625,16 +689,6 @@ function AnalyzeVideoCard({
         </div>
       )}
       <div
-        role="button"
-        tabIndex={0}
-        aria-label="Choose video file for analysis"
-        onClick={open}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            open()
-          }
-        }}
         onDragOver={(e) => {
           e.preventDefault()
           setIsDragging(true)
@@ -648,7 +702,7 @@ function AnalyzeVideoCard({
           setIsDragging(false)
           pick(e.dataTransfer.files[0])
         }}
-        className={`flex min-h-[140px] cursor-pointer flex-col items-center justify-center rounded-[6px] border-2 border-dashed p-5 text-center transition-colors ${
+        className={`flex min-h-[140px] flex-col items-center justify-center rounded-[6px] border-2 border-dashed p-5 text-center transition-colors ${
           isDragging
             ? 'border-primary bg-primary/10'
             : 'border-border bg-background hover:border-primary/40'
@@ -659,7 +713,7 @@ function AnalyzeVideoCard({
           type="file"
           accept="video/*"
           aria-label="Choose video file"
-          className="hidden"
+          hidden
           onChange={(e) => {
             pick(e.target.files?.[0])
             e.target.value = ''
@@ -669,15 +723,12 @@ function AnalyzeVideoCard({
           <VideoIcon className="size-5" aria-hidden="true" />
         </div>
         <p className="mt-3 text-body font-medium text-foreground">
-          {shownFileName || 'Drop video or click to browse'}
+          {shownFileName || 'Drop a training video here'}
         </p>
-        <p className="mt-1 text-meta text-muted-foreground">MP4, MOV, AVI · 500 MB max</p>
-        <span
-          aria-hidden="true"
-          className="pointer-events-none mt-3 inline-flex h-8 items-center justify-center rounded-[6px] bg-primary px-3 text-meta font-medium text-primary-foreground"
-        >
-          Choose video
-        </span>
+        <p className="mt-1 text-meta text-muted-foreground">MP4, MOV, AVI · 150 MB max</p>
+        <Button type="button" className="mt-3" onClick={open}>
+          Choose a video
+        </Button>
       </div>
       <p className="mt-3 text-meta text-muted-foreground">
         Your coach will see the result in their dashboard history, attributed to you.

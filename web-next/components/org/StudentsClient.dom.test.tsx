@@ -78,8 +78,9 @@ const load = async () => {
           fail: (reason) => reject(reason),
         })
       }),
-    orgImportStudents: async () => ({
-      imported: 1,
+    orgImportStudents: async (_org: string, _rows: unknown[], options?: { preview?: boolean }) => ({
+      imported: options?.preview ? 0 : 1,
+      ...(options?.preview ? { would_import: 1 } : {}),
       duplicates_skipped: 0,
       failed: [] as { row_index: number; reason: string }[],
     }),
@@ -263,7 +264,9 @@ describe('StudentsClient — only the newest roster read may answer', () => {
 
     await click(exactButton('Import'))
     await setNative('#import-paste', 'Full name,Status\nActive Alice,active')
-    await click(buttonByLabel('student(s)'))
+    await click(buttonByLabel('Validate import'))
+    expect(rosterCalls).toHaveLength(0)
+    await click(buttonByLabel('Import 1 students'))
     // The import resolved, so `refreshStudents` is now the in-flight roster read.
     expect(rosterCalls).toHaveLength(1)
     expect(rosterCalls[0].includeArchived).toBe(false)

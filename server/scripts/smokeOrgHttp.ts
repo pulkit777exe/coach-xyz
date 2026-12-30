@@ -15,6 +15,7 @@ import authRoute from '../src/routes/auth'
 import orgRoute from '../src/routes/org'
 import meRoute from '../src/routes/me'
 import emailRoute from '../src/routes/email'
+import teamsRoute from '../src/routes/teams'
 import { ensureInitialized, withHistoryStore } from '../src/lib/historyStore'
 import { globalErrorHandler } from '../src/lib/httpErrors'
 import type { CoachAIError } from '../src/lib/errors'
@@ -30,6 +31,7 @@ const app = new Elysia()
   .use(orgRoute)
   .use(meRoute)
   .use(emailRoute)
+  .use(teamsRoute)
 
 const base = 'http://smoke.test'
 const token = process.env.SERVICE_TOKEN
@@ -45,6 +47,7 @@ let eventId = ''
 let reportId = ''
 let metricId = ''
 let analysisId = ''
+let teamId = ''
 
 let passed = 0
 let failed = 0
@@ -58,11 +61,35 @@ function check(label: string, ok: boolean, detail?: unknown) {
   }
 }
 
+// The smoke runner checks a subset of each response. Keep the response shape
+// explicit so outdated API assertions fail the type check as well as the smoke.
+type SmokeResponse = Record<string, unknown> & {
+  user?: { role?: string; picture?: string | null }
+  team?: { id?: string }
+  student?: { id?: string; jersey_number?: number }
+  students?: unknown[]
+  event?: { id?: string; status?: string }
+  events?: unknown[]
+  record?: { status?: string }
+  records?: unknown[] | number
+  summary?: { attendance_rate?: number }
+  metric?: { id?: string; metric_value?: number }
+  metrics?: unknown[]
+  series?: unknown[]
+  report?: { id?: string; content_json?: unknown; report_type?: string }
+  reports?: unknown[]
+  analysis?: { student_id?: string | null }
+  analyses?: { student_id?: string | null }[]
+  clip?: { id?: string }
+  overview?: { student_count?: number }
+  points?: unknown[]
+}
+
 async function call(
   method: string,
   path: string,
   opts: { identity?: string; body?: unknown; rawToken?: string } = {},
-): Promise<{ status: number; json: Record<string, unknown> | null }> {
+): Promise<{ status: number; json: SmokeResponse | null }> {
   const pathResource = path.match(/\/api\/(?:org|email)\/([^/?]+)/)?.[1]
   const pathUser = path.match(/\/api\/auth\/user\/([^/?]+)/)?.[1]
   const bodySub =
@@ -81,9 +108,9 @@ async function call(
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     }),
   )
-  let json: Record<string, unknown> | null
+  let json: SmokeResponse | null
   try {
-    json = await res.json()
+    json = (await res.json()) as SmokeResponse
   } catch {
     json = null
   }
@@ -113,6 +140,7 @@ async function cleanup() {
       await db`delete from students where id = any(${ids}::uuid[]);`.catch(() => {})
     }
     await db`delete from coach_users where auth0_id in (${coachId}, ${playerId});`.catch(() => {})
+    if (teamId) await db`delete from teams where id = ${teamId}::uuid;`.catch(() => {})
     // cascade leftovers (metrics/reports/events/attendance) by coach scope
     await db`delete from performance_metrics where auth0_id = ${coachId};`.catch(() => {})
     await db`delete from coach_reports where auth0_id = ${coachId};`.catch(() => {})
@@ -146,6 +174,15 @@ async function main() {
   r = await call('GET', `/api/org/${coachId}/students`)
   check('list students (empty)', r.status === 200 && Array.isArray(r.json?.students), r.json)
 
+  // Create a team first so the smoke student can be placed on it and the
+  // linked player can see team-scoped schedule events.
+  r = await call('POST', `/api/org/${coachId}/teams`, {
+    identity: coachId,
+    body: { name: 'Smoke Squad' },
+  })
+  check('create team → 201', r.status === 201 && Boolean(r.json?.team?.id), r.json)
+  teamId = typeof r.json?.team?.id === 'string' ? r.json.team.id : ''
+
   r = await call('POST', `/api/org/${coachId}/students`, {
     identity: coachId,
     body: {
@@ -155,9 +192,10 @@ async function main() {
       position: 'PG',
       status: 'active',
       joined_on: '2026-01-15',
+      ...(teamId ? { team_id: teamId } : {}),
     },
   })
-  check('create student → 201', r.status === 201 && r.json?.student?.id, r.json)
+  check('create student → 201', r.status === 201 && Boolean(r.json?.student?.id), r.json)
   studentId = r.json?.student?.id ?? ''
 
   r = await call('GET', `/api/org/${coachId}/students/${studentId}`, {
@@ -218,7 +256,11 @@ async function main() {
   check('batch attendance → count 2', r.status === 200 && r.json?.count === 2, r.json)
 
   r = await call('GET', `/api/org/${coachId}/attendance?from=2026-09-01&to=2026-09-30`)
-  check('list attendance', r.status === 200 && r.json?.records?.length === 3, r.json)
+  check(
+    'list attendance',
+    r.status === 200 && Array.isArray(r.json?.records) && r.json.records.length === 3,
+    r.json,
+  )
 
   r = await call('GET', `/api/org/${coachId}/attendance/summary`)
   check(
@@ -236,9 +278,10 @@ async function main() {
       event_type: 'practice',
       starts_at: '2026-09-10T16:00:00Z',
       status: 'scheduled',
+      ...(teamId ? { team_id: teamId } : {}),
     },
   })
-  check('create event → 201', r.status === 201 && r.json?.event?.id, r.json)
+  check('create event → 201', r.status === 201 && Boolean(r.json?.event?.id), r.json)
   eventId = r.json?.event?.id ?? ''
 
   r = await call('PUT', `/api/org/${coachId}/schedule/${eventId}`, {
@@ -261,7 +304,7 @@ async function main() {
       measured_at: '2026-09-05T10:00:00Z',
     },
   })
-  check('create metric → 201', r.status === 201 && r.json?.metric?.id, r.json)
+  check('create metric → 201', r.status === 201 && Boolean(r.json?.metric?.id), r.json)
   metricId = r.json?.metric?.id ?? ''
 
   r = await call('GET', `/api/org/${coachId}/students/${studentId}/performance`)
@@ -302,7 +345,7 @@ async function main() {
   check('get report', r.status === 200 && r.json?.report?.id === reportId, r.json)
 
   r = await call('GET', `/api/org/${coachId}/reports?studentId=${studentId}`)
-  check('list reports', r.status === 200 && r.json?.reports?.length >= 1, r.json)
+  check('list reports', r.status === 200 && (r.json?.reports?.length ?? 0) >= 1, r.json)
 
   r = await call('PUT', `/api/org/${coachId}/reports/${reportId}`, {
     identity: coachId,
@@ -357,7 +400,7 @@ async function main() {
     identity: coachId,
     body: { label: 'Release', start_ms: 1200, end_ms: 3400 },
   })
-  check('create clip → 201', r.status === 201 && r.json?.clip?.id, r.json)
+  check('create clip → 201', r.status === 201 && Boolean(r.json?.clip?.id), r.json)
   const clipId = (r.json?.clip as { id?: string } | undefined)?.id ?? ''
 
   r = await call('POST', `/api/auth/user/${coachId}/analyses/${analysisId}/clips`, {
@@ -431,7 +474,10 @@ async function main() {
   r = await call('GET', '/api/me/attendance', { identity: playerId })
   check(
     'me attendance',
-    r.status === 200 && r.json?.records?.length === 3 && r.json?.linked === true,
+    r.status === 200 &&
+      Array.isArray(r.json?.records) &&
+      r.json.records.length === 3 &&
+      r.json?.linked === true,
     r.json,
   )
 
@@ -439,7 +485,7 @@ async function main() {
   check('me schedule', r.status === 200 && r.json?.events?.length === 1, r.json)
 
   r = await call('GET', '/api/me/performance', { identity: playerId })
-  check('me performance', r.status === 200 && r.json?.points?.length >= 1, r.json)
+  check('me performance', r.status === 200 && (r.json?.points?.length ?? 0) >= 1, r.json)
 
   r = await call('GET', '/api/me/analyses', { identity: playerId })
   check('me analyses', r.status === 200 && r.json?.analyses?.length === 1, r.json)

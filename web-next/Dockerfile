@@ -4,12 +4,12 @@
 # package.json. Runtime is the Next standalone server under an unprivileged
 # user, with only the traced production dependencies copied in.
 
-FROM node:22-slim AS deps
+FROM docker.io/library/node:22-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-FROM node:22-slim AS builder
+FROM docker.io/library/node:22-slim AS builder
 WORKDIR /app
 # NEXT_PUBLIC_* values are inlined into the client bundle at build time, so
 # they must be build args, not runtime env.
@@ -24,7 +24,7 @@ COPY . .
 # Next standalone expects a public/ directory even when the app has none.
 RUN mkdir -p public && npm run build
 
-FROM node:22-slim AS runner
+FROM docker.io/library/node:22-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

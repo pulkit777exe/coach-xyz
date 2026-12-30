@@ -17,6 +17,8 @@ export type TrainingObjective = {
   description: string | null
   status: 'active' | 'done' | 'archived'
   due_on: string | null
+  followup_analysis_job_id?: string | null
+  followup_submitted_at?: string | null
   created_by: string | null
   created_at: string
   updated_at: string

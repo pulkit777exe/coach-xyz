@@ -59,6 +59,7 @@ export default function OrgPill({
   if (!orgs.length) return null
 
   const current = orgs.find((o) => o.org_auth0_id === currentAuth0Id) ?? orgs[0]
+  if (!current) return null
   const label = current.display_name ?? 'Organization'
   const multi = orgs.length > 1
 
@@ -92,16 +93,17 @@ export default function OrgPill({
     if (orgId === current.org_auth0_id) return
     setOrgCookie(orgId)
     startTransition(() => {
+      router.push('/dashboard')
       router.refresh()
     })
   }
 
   return (
-    <div className="hidden sm:block">
+    <div className="min-w-0">
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label="Switch organization"
-          className={cn(TRIGGER_CLASS, 'max-w-[260px]', isPending && 'opacity-60')}
+          className={cn(TRIGGER_CLASS, 'max-w-[125px] sm:max-w-[260px]', isPending && 'opacity-60')}
         >
           {face}
         </DropdownMenuTrigger>

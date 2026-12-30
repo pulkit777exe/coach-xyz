@@ -19,6 +19,9 @@ venv/
 .venv/
 engine/coach0/
 
+# Local persona browser sessions (contain synthetic cookies — never commit)
+web-next/.personas/
+
 # IDE
 .idea/
 

@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
-from . import config
+from . import config, stages
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -137,6 +137,7 @@ def build(
     preprocessing: dict | None = None,
     research_mode: bool = False,
     detected_angle: str | None = None,
+    checkpoints: dict[str, str] | None = None,
 ) -> dict:
     """The manifest stored under ``result.provenance.manifest``."""
     phases = [p.get("id") for p in (getattr(pack, "phases", None) or []) if p.get("id")]
@@ -148,6 +149,8 @@ def build(
             "pipeline_version": config.PIPELINE_VERSION,
             "git_commit": git_commit(),
         },
+        "stages": stages.versions(),
+        "pipeline_contract": stages.contract()["hash"],
         "sport_pack": pack_manifest(pack),
         "models": {
             "pose": pose_model_manifest(),
@@ -176,6 +179,7 @@ def build(
             "model": judgement.model,
         },
         "pack_changed_after_judge": bool(pack_changed_after_judge),
+        "checkpoints": checkpoints or {},
         "evaluated_at": datetime.now(UTC).isoformat(),
         "environment": environment(),
     }

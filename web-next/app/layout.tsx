@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
-import { Inter, JetBrains_Mono } from 'next/font/google'
+import { Inter, Geist_Mono } from 'next/font/google'
+import localFont from 'next/font/local'
 import { ThemeProvider } from 'next-themes'
 import AuthHeader from '@/components/AuthHeader'
 import SkipLink from '@/components/SkipLink'
@@ -8,6 +9,9 @@ import { PreferencesProvider } from '@/lib/preferences'
 import { Toaster } from '@/components/9ui/ui/sonner'
 import './globals.css'
 import { Analytics } from '@vercel/analytics/next'
+
+// Per-request CSP nonces and authenticated headers require dynamic rendering.
+export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
   title: 'CoachXYZ | AI Sports Form Analysis',
@@ -30,10 +34,19 @@ const inter = Inter({
   display: 'swap',
 })
 
-const jetbrainsMono = JetBrains_Mono({
+const geistMono = Geist_Mono({
   subsets: ['latin'],
   weight: ['400', '500'],
-  variable: '--font-jetbrains',
+  variable: '--font-geist-mono',
+  display: 'swap',
+})
+
+// Google Fonts Latin WOFF2, with the ELSH axis preserved. See fonts/OFL-Geist-Pixel.txt.
+const geistPixelCircle = localFont({
+  src: './fonts/geist-pixel-latin.woff2',
+  weight: '400',
+  variable: '--font-geist-pixel',
+  adjustFontFallback: false,
   display: 'swap',
 })
 
@@ -51,11 +64,8 @@ export default async function RootLayout({
       lang="en"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
-      className={`${inter.variable} ${jetbrainsMono.variable}`}
+      className={`${inter.variable} ${geistMono.variable} ${geistPixelCircle.variable}`}
     >
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-      </head>
       <body className="min-h-screen antialiased bg-background text-foreground">
         <Analytics />
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem nonce={nonce}>

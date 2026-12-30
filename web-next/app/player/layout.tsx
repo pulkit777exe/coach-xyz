@@ -1,8 +1,11 @@
 import { getSession } from '@/lib/session'
+import { getMyProfileCached, getMyOrgsCached } from '@/lib/serverData'
 import { redirect } from 'next/navigation'
 import SidebarProfileMenu from '@/components/SidebarProfileMenu'
 import MobileNavDrawer from '@/components/MobileNavDrawer'
+import WorkspaceSidebar from '@/components/WorkspaceSidebar'
 import PlayerSidebarNav from '@/components/player/PlayerSidebarNav'
+import OrgSwitcher from '@/components/org/OrgSwitcher'
 
 export default async function PlayerLayout({ children }: { children: React.ReactNode }) {
   let session
@@ -20,7 +23,19 @@ export default async function PlayerLayout({ children }: { children: React.React
   // Sidebar body — one source rendered twice: desktop aside + mobile drawer.
   // Nav-only: the app brand lives in the topbar; the mobile bar shows the
   // player's own name (personal workspace), never an app name.
-  const sidebarTop = <PlayerSidebarNav />
+  const [profile, membership] = await Promise.all([
+    getMyProfileCached().catch(() => null),
+    getMyOrgsCached().catch(() => null),
+  ])
+  const playerOrgs = membership?.orgs.filter((org) => org.role === 'player') ?? []
+  const sidebarTop = (
+    <>
+      {playerOrgs.length > 1 ? (
+        <OrgSwitcher orgs={playerOrgs} currentAuth0Id={profile?.coach_auth0_id ?? ''} />
+      ) : null}
+      <PlayerSidebarNav linked={Boolean(profile?.student)} />
+    </>
+  )
 
   // Footer block — account menu (Notion opens it upward from here)
   const sidebarFooter = (
@@ -35,19 +50,21 @@ export default async function PlayerLayout({ children }: { children: React.React
 
   return (
     <div className="flex min-h-screen bg-background">
-      {/* Sidebar — same Notion chrome as the dashboard shell; strictly below
-          the fixed topbar so the footer stays on screen (see dashboard). */}
-      <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-[240px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">{sidebarTop}</div>
-        <div className="shrink-0 border-t border-sidebar-border px-2 py-1.5">{sidebarFooter}</div>
-      </aside>
+      <WorkspaceSidebar label={session.user.name ?? 'My hub'} footer={sidebarFooter}>
+        {sidebarTop}
+      </WorkspaceSidebar>
 
       {/* Main column — below md the sidebar collapses into the drawer bar. */}
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileNavDrawer label={session.user.name ?? 'My hub'} footer={sidebarFooter}>
           {sidebarTop}
         </MobileNavDrawer>
-        <main id="main" tabIndex={-1} className="flex-1 min-w-0 overflow-auto bg-background">
+        <main
+          key={profile?.coach_auth0_id ?? 'unlinked'}
+          id="main"
+          tabIndex={-1}
+          className="workspace-content flex-1 min-w-0 overflow-auto bg-background"
+        >
           {children}
         </main>
       </div>

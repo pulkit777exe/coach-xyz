@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, useImperativeHandle, type Ref } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { VideoPlayerHandle } from '@/components/VideoPlayer'
+import type { JobStatus } from '@/types'
 
 let container: HTMLDivElement
 let root: Root
@@ -22,7 +23,12 @@ afterEach(() => {
 })
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const load = async (opts?: { shareToken?: { url: string; expires_at: string } }) => {
+const load = async (opts?: {
+  shareToken?: { url: string; expires_at: string }
+  jobStatus?: Partial<JobStatus>
+}) => {
+  const refresh = vi.fn()
+  const router = { push: vi.fn(), refresh }
   const createShareToken = vi.fn(
     async () => opts?.shareToken ?? { url: '/share/abc', expires_at: '2026-12-01T00:00:00Z' },
   )
@@ -33,11 +39,15 @@ const load = async (opts?: { shareToken?: { url: string; expires_at: string } })
       </a>
     ),
   }))
-  vi.doMock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
+  vi.doMock('next/navigation', () => ({ useRouter: () => router }))
   vi.doMock('next/dynamic', () => ({ default: () => () => null }))
   vi.doMock('loading-dev', () => ({ Slide: () => <span>loading</span> }))
   vi.doMock('@/components/AnalysisTitle', () => ({ default: () => <div>Title</div> }))
-  vi.doMock('@/components/AnalysisProgress', () => ({ default: () => <div>progress</div> }))
+  vi.doMock('@/components/AnalysisProgress', () => ({
+    default: ({ onCancel }: any) => (
+      <div>progress{onCancel ? <button>Cancel analysis</button> : null}</div>
+    ),
+  }))
   vi.doMock('@/components/ErrorScreen', () => ({ default: () => <div>error</div> }))
   vi.doMock('@/components/analysis/ProStatsPanel', () => ({ default: () => <div>prostats</div> }))
   vi.doMock('@/components/HistoryChat', () => ({ default: () => <div>chat</div> }))
@@ -54,11 +64,13 @@ const load = async (opts?: { shareToken?: { url: string; expires_at: string } })
     getDownloadUrl: () => '/dl',
   }))
   vi.doMock('@/lib/aiReports', () => ({ createShareToken }))
+  const jobStatus = opts?.jobStatus
   vi.doMock('@/lib/jobPolling', () => ({
+    COLD_START_MAX_FAILURES: 8,
     startJobPolling: (opts: any) => {
-      const s = { complete: true, video_ready: false, summary: null }
+      const s = { complete: true, video_ready: false, summary: null, ...jobStatus }
       opts.onStatus?.(s)
-      opts.onComplete?.(s)
+      if (s.complete) opts.onComplete?.(s)
       return { stop: () => {}, refresh: () => {} }
     },
   }))
@@ -95,7 +107,7 @@ const load = async (opts?: { shareToken?: { url: string; expires_at: string } })
   }))
   vi.doMock('@/lib/date', () => ({ formatDateTime: (v: string) => v }))
   const mod = await import('@/components/AnalysisDetailClient')
-  return { Detail: mod.default, createShareToken, seekTo }
+  return { Detail: mod.default, createShareToken, seekTo, refresh }
 }
 
 const baseData = {
@@ -289,6 +301,26 @@ test('share dialog exposes a labelled, keyboard-focusable link field and closes'
   expect(document.body.querySelector('[role="dialog"]')).toBeNull()
 })
 
+test('renders the terminal result without reloading an initially incomplete analysis', async () => {
+  const { Detail, refresh } = await load({
+    jobStatus: {
+      complete: true,
+      video_ready: true,
+      progress: 100,
+      stage: 6,
+      stage_name: 'Complete',
+      summary: { summary: 'Live result ready' } as JobStatus['summary'],
+    },
+  })
+  const inProgress = { ...baseData, complete: false, video_ready: false, summary_json: null }
+  await act(async () => root.render(<Detail auth0Id="u" jobId="s1" initialData={inProgress} />))
+  expect(container.textContent).toContain('Live result ready')
+  expect(container.textContent).toContain('Review the clip')
+  expect(container.textContent).toContain('Download Video')
+  expect(container.textContent).not.toContain('Cancel analysis')
+  expect(refresh).toHaveBeenCalledOnce()
+})
+
 describe('AnalysisDetailClient A2 capability gating', () => {
   test('hides manage/delete actions when capabilities are false', async () => {
     const { Detail } = await load()
@@ -318,7 +350,7 @@ describe('AnalysisDetailClient A2 capability gating', () => {
   })
 
   test('shows manage actions and hides delete when only manage is allowed', async () => {
-    const { Detail } = await load()
+    const { Detail } = await load({ jobStatus: { complete: false } })
     const inProgress = { ...baseData, complete: false, video_ready: false, summary_json: null }
     await act(async () => {
       root.render(

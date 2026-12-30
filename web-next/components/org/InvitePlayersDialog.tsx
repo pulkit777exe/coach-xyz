@@ -90,8 +90,8 @@ export default function InvitePlayersDialog({
         <DialogHeader>
           <DialogTitle>Invite players</DialogTitle>
           <DialogDescription>
-            Enter email addresses below. Players will sign up via Auth0 and automatically link to
-            the roster by email.
+            Enter email addresses below. Players will sign up via Neon Managed Better Auth and
+            automatically link to the roster by email.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">

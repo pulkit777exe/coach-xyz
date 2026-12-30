@@ -16,7 +16,7 @@ const CAMERA_LABEL: Record<string, string> = Object.assign(Object.create(null), 
 
 function cameraLabel(value: string): string {
   return typeof value === 'string' && Object.hasOwn(CAMERA_LABEL, value)
-    ? CAMERA_LABEL[value]
+    ? (CAMERA_LABEL[value] ?? `Camera ${value}`)
     : `Camera ${value}`
 }
 
@@ -122,8 +122,7 @@ export default function MovementMap({ map }: { map: AnalysisSummaryMovementMap }
       <div className="rounded-[6px] border border-border bg-background p-4">
         <p className="text-body font-medium text-foreground">Not available for this clip.</p>
         <p className="mt-1 text-meta text-muted-foreground">
-          The camera moved while this clip was recorded. Use a static wide-angle clip for a
-          frame-space map.
+          Use a continuous, static wide-angle clip for a frame-space map.
         </p>
       </div>
     )

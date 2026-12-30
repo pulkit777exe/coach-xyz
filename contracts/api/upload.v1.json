@@ -1,0 +1,20 @@
+{
+  "contract": "upload",
+  "version": 1,
+  "intent_response_fields": ["key", "session_token", "angle", "upload"],
+  "upload_modes": ["multipart", "presigned"],
+  "multipart_fields": ["mode", "scan_url"],
+  "presigned_fields": ["mode", "url", "fields"],
+  "scan_result_required_fields": [
+    "session_token",
+    "video_key",
+    "player_count",
+    "players"
+  ],
+  "scan_result_optional_fields": [
+    "file_size_bytes",
+    "angle",
+    "angles",
+    "media"
+  ]
+}

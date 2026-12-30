@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { cache } from 'react'
 import { unstable_noStore as noStore } from 'next/cache'
 import { ClockIcon, LinkIcon } from 'lucide-react'
 import { resolveShareToken } from '@/lib/aiReports'
@@ -23,6 +24,12 @@ import {
 // slice of the analysis. Lives under /share/<token> (outside the coach-only
 // dashboard layout).
 
+// generateMetadata and the page body both need the token resolution; React's
+// per-request cache turns that into one backend call instead of two (each call
+// would otherwise wake a sleeping API twice). Never a cross-request cache:
+// share links are token-scoped and private.
+const resolveShare = cache(resolveShareToken)
+
 export async function generateMetadata({
   params,
 }: {
@@ -30,7 +37,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { token } = await params
   try {
-    const res = await resolveShareToken(token)
+    const res = await resolveShare(token)
     const label = res.analysis.display_name || res.server_job_id.slice(0, 8)
     return {
       title: `${label} | CoachXYZ`,
@@ -48,7 +55,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
   let data: SharedAnalysis | null = null
   let problem: { expired: boolean; message: string } | null = null
   try {
-    data = await resolveShareToken(token)
+    data = await resolveShare(token)
   } catch (err) {
     const e = err as CoachAIError
     problem = {

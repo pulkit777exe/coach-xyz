@@ -1,6 +1,7 @@
 import type { ScanResult, JobStatus, UploadProgress } from '@/types'
 
 import { getAttributionToken } from './data/attribution'
+import { isCoachAIError } from './errors'
 import {
   mutateJson,
   postJob,
@@ -46,6 +47,7 @@ export async function scanVideoWithProgress(
       undefined,
       opts.signal,
     )
+    onProgress({ phase: 'scanning', percent: 0 })
     return scanFromKey(intent, auth0Id, headers, opts.signal)
   }
 
@@ -54,7 +56,13 @@ export async function scanVideoWithProgress(
   if (opts.sessionToken) formFields.session_token = opts.sessionToken
   if (opts.angle) formFields.angle = opts.angle
   return uploadXhr<ScanResult>({
-    url: capabilityUrl('/api/scan-video'),
+    url: (() => {
+      const base = capabilityUrl('/api/scan-video')
+      // Carry the intent key so the server can keep the real file name/size
+      // for history while streaming the multipart body without parsing it.
+      const query = new URLSearchParams({ video_key: intent.key }).toString()
+      return `${base}${base.includes('?') ? '&' : '?'}${query}`
+    })(),
     file,
     fieldName: 'video',
     formFields,
@@ -99,6 +107,26 @@ export async function requestScanIntent(
   )
 }
 
+// A busy scan slot is rejected by the server before it consumes the upload
+// intent. Reuse the uploaded object for bounded retries rather than sending the
+// video again. Never replay ambiguous network or engine failures.
+const SCAN_SLOT_RETRY_MS = [750, 1_500, 3_000, 6_000] as const
+
+function waitForScanSlot(ms: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 export async function scanFromKey(
   intent: UploadIntent,
   auth0Id?: string | null,
@@ -106,16 +134,31 @@ export async function scanFromKey(
   signal?: AbortSignal,
 ): Promise<ScanResult> {
   void auth0Id
-  return mutateJson<ScanResult>(
-    capabilityUrl('/api/scan-from-key'),
-    'POST',
-    {
-      storage_key: intent.key,
-      session_token: intent.session_token,
-      angle: intent.angle,
-    },
-    { headers: extraHeaders, signal },
-  )
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted()
+    try {
+      return await mutateJson<ScanResult>(
+        capabilityUrl('/api/scan-from-key'),
+        'POST',
+        {
+          storage_key: intent.key,
+          session_token: intent.session_token,
+          angle: intent.angle,
+        },
+        { headers: extraHeaders, signal },
+      )
+    } catch (error) {
+      const delay = SCAN_SLOT_RETRY_MS[attempt]
+      if (
+        !delay ||
+        !isCoachAIError(error) ||
+        error.code !== 'QUEUE_UNAVAILABLE' ||
+        !error.retryable
+      )
+        throw error
+      await waitForScanSlot(delay, signal)
+    }
+  }
 }
 
 export type ScanProgressEvent = {
@@ -155,9 +198,12 @@ export async function startAnalysis(params: {
   player_index: number | null
   video_key?: string | null
   angle?: string | null
+  sport?: string
+  analysis_role?: string
   auth0Id?: string | null
+  idempotencyKey?: string
 }): Promise<{ job_id: string }> {
-  const { auth0Id, ...rest } = params
+  const { auth0Id, idempotencyKey, ...rest } = params
   const attribution = auth0Id ? await getAttributionToken() : null
   return postJob(
     capabilityUrl('/api/analyze-video'),
@@ -167,6 +213,7 @@ export async function startAnalysis(params: {
     },
     {
       timeoutMs: 30_000, // 30s for enqueue
+      idempotencyKey,
       headers: attribution ? { 'x-attribution': attribution } : {},
     },
   )
@@ -189,14 +236,15 @@ export function getDownloadUrl(jobId: string): string {
   return downloadPath(jobId)
 }
 
-/**
- * Headerless consumers (`<video src>`, `<a href>`, `window.location.href`)
- * cannot send `x-attribution`, so owned-job downloads carry the signed token
- * as an `?attribution=` query param instead — the server verifies it exactly
- * like the header. Anonymous jobs need no token; the base URL is returned.
- */
+/** Compatibility helper. Media routes authorize via the same-origin session. */
 export async function getAuthorizedDownloadUrl(jobId: string): Promise<string> {
-  const base = getDownloadUrl(jobId)
-  const token = await getAttributionToken().catch(() => null)
-  return token ? `${base}?attribution=${encodeURIComponent(token)}` : base
+  return getDownloadUrl(jobId)
+}
+
+/** Cancel an anonymous bearer job. Owned jobs must use their authenticated route. */
+export async function cancelGuestAnalysis(jobId: string): Promise<{ cancelled: boolean }> {
+  return mutateJson<{ cancelled: boolean }>(
+    capabilityUrl(`/api/job-status/${encodeURIComponent(jobId)}/cancel`),
+    'POST',
+  )
 }

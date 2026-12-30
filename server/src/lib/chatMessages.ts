@@ -27,6 +27,10 @@ export type ChatMessage = {
  */
 export const ANONYMOUS_AUTH0_ID = 'anonymous'
 
+/** Default/max page bounds for GET /api/conversation/:jobId?limit=&offset=. */
+export const DEFAULT_CHAT_PAGE_LIMIT = 100
+export const MAX_CHAT_PAGE_LIMIT = 200
+
 /** Bun returns jsonb columns as text — parse defensively to number arrays. */
 const parseRefs = (value: unknown): number[] | undefined => {
   const list = Array.isArray(value)
@@ -126,7 +130,10 @@ export const getChatMessagesPage = async (
   auth0Id: string,
   opts: { limit?: number; offset?: number } = {},
 ): Promise<{ messages: ChatMessageRecord[]; total: number; hasMore: boolean }> => {
-  const limit = Math.max(1, Math.min(Math.floor(opts.limit ?? 100), 200))
+  const limit = Math.max(
+    1,
+    Math.min(Math.floor(opts.limit ?? DEFAULT_CHAT_PAGE_LIMIT), MAX_CHAT_PAGE_LIMIT),
+  )
   const offset = Math.max(0, Math.floor(opts.offset ?? 0))
   return (
     (await withHistoryStore(async (db) => {

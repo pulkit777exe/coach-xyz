@@ -1,9 +1,11 @@
+import { retainRows } from './retention'
 import { removeAnalysisDerivedRows } from './analysisAggregate'
 import type { SQL } from 'bun'
 
 import type { Player } from '../types'
 import type { RequestMeta } from './requestMeta'
 import { withHistoryStore, withHistoryStoreOrThrow, withTransaction } from './historyStore'
+import { envInt, envString } from './env'
 import { persistFindings, type FindingRecord } from './findings'
 import { persistPlayerEvents } from './registry'
 import { stopAnalysisJob } from './serverJobsStore'
@@ -34,6 +36,40 @@ type AnalysisStartRecord = RequestMeta & {
   videoKey?: string | null
   reanalyzedFromJobId?: string | null
   analysisKind?: 'standard' | 'reanalyze'
+  /** Client retry key; unique per organization, verified requester and retry key. */
+  idempotencyKey?: string | null
+}
+
+/** Owner scope for idempotency: the user, or the IP for anonymous callers. */
+type AnalysisIdempotencyScope = { owner: string; requester: string }
+
+export const idempotencyScope = (record: {
+  auth0Id?: string | null
+  clientIp?: string | null
+  requestedBy?: string | null
+}): AnalysisIdempotencyScope => ({
+  owner: record.auth0Id || record.clientIp || 'anonymous',
+  requester: record.requestedBy || '',
+})
+
+/** Existing job for a verified caller's retry key, or null. */
+export const findAnalysisByIdempotencyKey = async (
+  key: string,
+  scope: AnalysisIdempotencyScope,
+  tx?: SQL,
+): Promise<string | null> => {
+  const read = async (db: SQL): Promise<string | null> => {
+    const [row] = await db<{ server_job_id: string }[]>`
+      select server_job_id from analysis_history
+      where idempotency_key = ${key}
+        and coalesce(auth0_id, client_ip, 'anonymous') = ${scope.owner}
+        and coalesce(requested_by, '') = ${scope.requester}
+      limit 1;
+    `
+    return row?.server_job_id ?? null
+  }
+  if (tx) return read(tx)
+  return (await withHistoryStore(read)) ?? null
 }
 
 type AnalysisStatusRecord = {
@@ -89,9 +125,8 @@ export const ANALYSES_SELECT_COLUMNS = `
   v.player_count
 `
 
-const supabaseProjectUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim() || null
-const supabasePublishableKey =
-  (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ?? '').trim() || null
+const supabaseProjectUrl = envString('NEXT_PUBLIC_SUPABASE_URL') || null
+const supabasePublishableKey = envString('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY') || null
 
 export const persistVideoConversation = async (record: VideoConversationRecord): Promise<void> => {
   await withHistoryStore(async (db) => {
@@ -139,11 +174,49 @@ export const persistVideoConversation = async (record: VideoConversationRecord):
   })
 }
 
+/** Retention for scan/upload metadata (IP/UA/file name/scan payload). */
+export const videoConversationRetentionDays = (): number =>
+  envInt('VIDEO_CONVERSATION_RETENTION_DAYS', 90, 7, 3650)
+
+/**
+ * Delete old scan/upload metadata rows. Safe: consumers LEFT JOIN this table and
+ * only read cosmetic file metadata; analysis_history keeps the analysis record.
+ */
+export const pruneVideoConversations = async (
+  days = videoConversationRetentionDays(),
+): Promise<number> => retainRows('video_conversations', Math.max(1, Math.floor(days)))
+
+/** Retention for request metadata (IP/UA) on analysis rows. */
+export const analysisRequestMetaRetentionDays = (): number =>
+  envInt('ANALYSIS_REQUEST_META_RETENTION_DAYS', videoConversationRetentionDays(), 7, 3650)
+
+/**
+ * Scrub IP/UA (and stale idempotency keys) from old analysis rows.
+ * Idempotency is only needed at creation; nulling the key also avoids a
+ * partial unique-index conflict when client_ip is cleared.
+ */
+export const pruneAnalysisRequestMeta = async (
+  days = analysisRequestMetaRetentionDays(),
+): Promise<number> => retainRows('analysis_request_meta', Math.max(1, Math.floor(days)))
+
+/**
+ * Persist the analysis registry row. Returns the ACTUAL server job id: when a
+ * caller retries with an idempotency key that already belongs to this scope,
+ * the existing row's id is returned instead of inserting a second job.
+ */
 export const persistAnalysisStart = async (
   record: AnalysisStartRecord,
   tx?: SQL,
-): Promise<void> => {
-  const write = async (db: SQL) => {
+): Promise<string> => {
+  const write = async (db: SQL): Promise<string> => {
+    if (record.idempotencyKey) {
+      const existing = await findAnalysisByIdempotencyKey(
+        record.idempotencyKey,
+        idempotencyScope(record),
+        db,
+      )
+      if (existing) return existing
+    }
     await db`
       insert into analysis_history (
         server_job_id,
@@ -161,6 +234,7 @@ export const persistAnalysisStart = async (
         video_key,
         reanalyzed_from_job_id,
         analysis_kind,
+        idempotency_key,
         updated_at
       ) values (
         ${record.serverJobId},
@@ -178,6 +252,7 @@ export const persistAnalysisStart = async (
         ${record.videoKey ?? null},
         ${record.reanalyzedFromJobId ?? null},
         ${record.analysisKind ?? 'standard'},
+        ${record.idempotencyKey ?? null},
         now()
       )
       on conflict (server_job_id) do update set
@@ -197,15 +272,17 @@ export const persistAnalysisStart = async (
         analysis_kind = coalesce(analysis_history.analysis_kind, excluded.analysis_kind),
         updated_at = now();
     `
+    return record.serverJobId
   }
-  if (tx) await write(tx)
-  else await withHistoryStore(write)
+  if (tx) return write(tx)
+  return (await withHistoryStore(write)) ?? record.serverJobId
 }
 
 export const persistAnalysisStatus = async (
   record: AnalysisStatusRecord,
   requirePersistence = false,
   workerAttempt?: number,
+  leaseToken?: string | null,
 ): Promise<void> => {
   const summaryJson = record.status.summary ? JSON.stringify(record.status.summary) : null
   const errorCode = record.status.error_code ?? (record.status.error ? 'ANALYSIS_FAILED' : null)
@@ -244,6 +321,8 @@ export const persistAnalysisStatus = async (
         const [claim] = await tx`
           select key from server_jobs where kind = 'analysis' and key = ${record.serverJobId}
             and status = 'processing' and attempts = ${workerAttempt}
+            and lease_token is not distinct from ${leaseToken ?? null}::text
+            and lease_expires_at > now()
           for update;
         `
         if (!claim) throw new Error('Analysis queue claim expired.')
@@ -368,8 +447,9 @@ export const persistAnalysisStatus = async (
 }
 
 export const cancelAnalysis = async (
-  auth0Id: string,
+  auth0Id: string | null,
   serverJobId: string,
+  scope?: { studentId: string; requestedBy: string },
 ): Promise<string | null> =>
   withTransaction(async (tx) => {
     const [analysis] = await tx<{ engine_job_id: string }[]>`
@@ -382,7 +462,10 @@ export const cancelAnalysis = async (
             'complete', true, 'video_ready', false, 'summary', null,
             'error', 'Analysis cancelled.', 'error_code', 'ANALYSIS_CANCELLED', 'retryable', false
           )
-      where auth0_id = ${auth0Id} and server_job_id = ${serverJobId} and not complete
+      where auth0_id is not distinct from ${auth0Id}::text and server_job_id = ${serverJobId} and not complete
+        and (${auth0Id}::text is not null or (requested_by is null and student_id is null))
+        and (${scope?.studentId ?? null}::uuid is null or student_id = ${scope?.studentId ?? null}::uuid)
+        and (${scope?.requestedBy ?? null}::text is null or requested_by = ${scope?.requestedBy ?? null}::text)
       returning engine_job_id;
     `
     if (!analysis) return null
@@ -497,6 +580,7 @@ export type DashboardAnalysis = {
   video_key: string | null
   reanalyzed_from_job_id: string | null
   analysis_kind: string | null
+  unreviewed_findings?: number
 }
 
 export type DashboardStats = {
@@ -516,6 +600,7 @@ export type GetUserAnalysesOpts = {
   sport?: string
   dateFrom?: string
   dateTo?: string
+  scopeTeamIds?: string[] | null
 }
 
 export const getUserAnalyses = async (
@@ -554,10 +639,19 @@ export const getUserAnalyses = async (
       const dateToFilter = dateTo
         ? db`and a.requested_at < (${dateTo}::date + interval '1 day')`
         : db``
-      const where = db`where a.auth0_id = ${auth0Id} ${unlinkedFilter} ${qFilter} ${statusFilter} ${sportFilter} ${dateFromFilter} ${dateToFilter}`
+      const scopeFilter =
+        opts.scopeTeamIds === null || opts.scopeTeamIds === undefined
+          ? db``
+          : db`and exists (
+        select 1 from students st where st.id = a.student_id and st.auth0_id = a.auth0_id and st.team_id = any(${opts.scopeTeamIds}::uuid[])
+      )`
+      const where = db`where a.auth0_id = ${auth0Id} ${unlinkedFilter} ${qFilter} ${statusFilter} ${sportFilter} ${dateFromFilter} ${dateToFilter} ${scopeFilter}`
       const [rows, countRows] = await Promise.all([
         db<DashboardAnalysis[]>`
-          select ${db.unsafe(ANALYSES_SELECT_COLUMNS)}
+          select ${db.unsafe(ANALYSES_SELECT_COLUMNS)},
+            (select count(*)::int from findings f
+              where f.server_job_id = a.server_job_id and f.review_state in ('auto', 'needs_review')
+              and not exists (select 1 from coach_finding_reviews r where r.server_job_id = f.server_job_id and r.finding_id = f.id)) as unreviewed_findings
           from analysis_history a
           left join video_conversations v on a.session_token = v.session_token
           ${where}
@@ -634,7 +728,10 @@ export const getAnalysisOwner = async (
   return withHistoryStore(run)
 }
 
-export const getUserStats = async (auth0Id: string): Promise<DashboardStats> => {
+export const getUserStats = async (
+  auth0Id: string,
+  scopeTeamIds?: string[] | null,
+): Promise<DashboardStats> => {
   return (
     (await withHistoryStore(async (db) => {
       const rows = await db<DashboardStats[]>`
@@ -644,8 +741,11 @@ export const getUserStats = async (auth0Id: string): Promise<DashboardStats> => 
         count(*) filter (where complete = false and error_code is null)::int as in_progress_analyses,
         count(*) filter (where error_code is not null)::int as failed_analyses,
         coalesce(sum(download_count), 0)::int as total_downloads
-      from analysis_history
-      where auth0_id = ${auth0Id};
+      from analysis_history a
+      where auth0_id = ${auth0Id}
+        and (${scopeTeamIds === null || scopeTeamIds === undefined} or exists (
+          select 1 from students st where st.id = a.student_id and st.auth0_id = a.auth0_id and st.team_id = any(${scopeTeamIds ?? []}::uuid[])
+        ));
     `
       return (
         rows?.[0] ?? {

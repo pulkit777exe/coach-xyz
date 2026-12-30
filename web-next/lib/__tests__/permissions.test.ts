@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { ORG_MEMBER_ROLES, type OrgMemberRole } from '@/lib/members'
+import { ORG_MEMBER_INVITE_ROLES, ORG_MEMBER_ROLES, type OrgMemberRole } from '@/lib/members'
 import {
   AUTH_USER_ALLOWED_MEMBER_ROLES,
   MEMBER_INVITE_ROLES,
@@ -13,43 +15,23 @@ import {
   type Permission,
 } from '@/lib/permissions'
 
-// ── Contract: web matrix mirrors server/src/lib/permissions.ts ──────────────
-// Canonical literal — values AND structure must match the server module.
-// Single-sided edits (server or web) break this test on the unchanged side,
-// surfacing drift in CI, exactly like the orgMembers/orgEnums contract tests.
+// Read the declarations in the server's policy module directly. A copied
+// test literal can drift alongside the web policy and miss a real mismatch.
+const serverPolicy = readFileSync(
+  resolve(import.meta.dirname, '../../../server/src/lib/permissions.ts'),
+  'utf8',
+)
+function serverPermissions(name: string): Permission[] {
+  const declaration = serverPolicy.match(new RegExp(`const ${name}[^=]*=\\s*\\[([^\\]]*)\\]`))
+  if (!declaration) throw new Error(`Missing server permission declaration: ${name}`)
+  return [...declaration[1].matchAll(/'([^']+)'/g)].map((match) => match[1] as Permission)
+}
+
 const CANONICAL: Record<OrgMemberRole, readonly Permission[]> = {
-  owner: PERMISSIONS,
-  head_coach: [
-    'org.invite',
-    'team.manage',
-    'team.manage_members',
-    'team.read',
-    'analysis.create',
-    'analysis.read',
-    'analysis.manage',
-    'analysis.delete',
-    'player.read',
-    'player.manage',
-    'report.read',
-    'report.create',
-    'report.publish',
-    'report.delete',
-    'finding.review',
-    'attendance.mark',
-    'attendance.write',
-    'schedule.manage',
-  ],
-  junior_coach: [
-    'team.read',
-    'analysis.create',
-    'analysis.read',
-    'player.read',
-    'report.read',
-    'report.create',
-    'attendance.mark',
-    'attendance.write',
-  ],
-  player: ['analysis.read', 'report.read', 'team.read'],
+  owner: serverPermissions('PERMISSIONS'),
+  head_coach: serverPermissions('HEAD_COACH_PERMISSIONS'),
+  junior_coach: serverPermissions('JUNIOR_COACH_PERMISSIONS'),
+  player: serverPermissions('PLAYER_PERMISSIONS'),
 }
 
 // Route floors as mounted by the server (guards are server-side; these lists
@@ -90,14 +72,27 @@ describe('role → permission matrix (mirrors the server)', () => {
     expect(hasPermission(undefined, 'report.read')).toBe(false)
   })
 
-  test('attendance.write is held by the coaching roles only', () => {
+  test('attendance.mark is held by the coaching roles only', () => {
     for (const role of ['owner', 'head_coach', 'junior_coach'] as const) {
-      expect(hasPermission(role, 'attendance.write'), `role: ${role}`).toBe(true)
+      expect(hasPermission(role, 'attendance.mark'), `role: ${role}`).toBe(true)
     }
     for (const role of ['player'] as const) {
-      expect(hasPermission(role, 'attendance.write'), `role: ${role}`).toBe(false)
+      expect(hasPermission(role, 'attendance.mark'), `role: ${role}`).toBe(false)
     }
   })
+
+  test.each(['owner', 'head_coach', 'junior_coach', 'player'] as const)(
+    '%s sees academy actions consistent with server permissions',
+    (role) => {
+      const canManage = role === 'owner' || role === 'head_coach'
+      expect(hasPermission(role, 'org.invite')).toBe(canManage)
+      expect(hasPermission(role, 'schedule.manage')).toBe(canManage)
+      expect(hasPermission(role, 'report.export')).toBe(canManage)
+      expect(hasPermission(role, 'report.delete')).toBe(canManage)
+      expect(hasPermission(role, 'report.create')).toBe(role !== 'player')
+      expect(hasPermission(role, 'attendance.mark')).toBe(role !== 'player')
+    },
+  )
 
   test('owner holds every permission', () => {
     for (const permission of PERMISSIONS) {
@@ -218,5 +213,46 @@ describe('auth-user cross-account floor (dashboard stats + analyses)', () => {
       expect(hasPermission(role, 'analysis.read'), `role: ${role}`).toBe(true)
     }
     expect(AUTH_USER_ALLOWED_MEMBER_ROLES.includes('player')).toBe(false)
+  })
+})
+
+// Shared contract file at the repository root (contracts/README.md).
+const rolesContract = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, '../../../contracts/api/roles.v1.json'), 'utf8'),
+) as {
+  user_roles: string[]
+  org_member_roles: string[]
+  org_member_invite_roles: string[]
+  permissions: Permission[]
+  grants: string[]
+  role_permissions: Record<OrgMemberRole, Permission[]>
+  route_floors: {
+    report_send_roles: OrgMemberRole[]
+    team_delete_roles: OrgMemberRole[]
+    member_invite_roles: OrgMemberRole[]
+    auth_user_allowed_member_roles: OrgMemberRole[]
+  }
+}
+
+describe('shared roles contract (contracts/api/roles.v1.json)', () => {
+  test('org roles and invite roles match the shared contract', () => {
+    expect([...ORG_MEMBER_ROLES]).toEqual(rolesContract.org_member_roles)
+    expect([...ORG_MEMBER_INVITE_ROLES]).toEqual(rolesContract.org_member_invite_roles)
+  })
+
+  test('permission vocabulary and matrix match the shared contract', () => {
+    expect([...PERMISSIONS]).toEqual(rolesContract.permissions)
+    for (const role of ORG_MEMBER_ROLES) {
+      expect([...ROLE_PERMISSIONS[role]], role).toEqual(rolesContract.role_permissions[role])
+    }
+  })
+
+  test('route floors match the shared contract', () => {
+    expect([...REPORT_SEND_ROLES]).toEqual(rolesContract.route_floors.report_send_roles)
+    expect([...TEAM_DELETE_ROLES]).toEqual(rolesContract.route_floors.team_delete_roles)
+    expect([...MEMBER_INVITE_ROLES]).toEqual(rolesContract.route_floors.member_invite_roles)
+    expect([...AUTH_USER_ALLOWED_MEMBER_ROLES]).toEqual(
+      rolesContract.route_floors.auth_user_allowed_member_roles,
+    )
   })
 })

@@ -91,6 +91,10 @@ export async function* parseEventStream<T>(
     buffer += decoder.decode()
     if (buffer) yield* emitLine(buffer.endsWith('\r') ? buffer.slice(0, -1) : buffer)
   } finally {
+    // Consumers may stop after a terminal event or abort during a pending read.
+    // Cancel the body as well as releasing its reader lock.
+    const cancelled = reader.cancel().catch(() => {})
     reader.releaseLock()
+    void cancelled
   }
 }

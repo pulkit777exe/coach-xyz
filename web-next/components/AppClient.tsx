@@ -1,12 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { Slide } from 'loading-dev'
-import { ProgressBar } from '@/components/interior/progress-bar'
-import { Button } from '@/components/9ui/ui/button'
+import BrandMark from '@/components/BrandMark'
 import LandingPage from '@/components/LandingPage'
 import PlayerSelector from '@/components/PlayerSelector'
 import AnalysisProgress from '@/components/AnalysisProgress'
+import UploadProgress from '@/components/UploadProgress'
 import dynamic from 'next/dynamic'
 
 // `ResultsSummary` pulls in GSAP, and GSAP has exactly ONE importer in this app —
@@ -24,65 +22,13 @@ const ResultsSummary = dynamic(() => import('@/components/ResultsSummary'), {
   ssr: false,
   loading: () => (
     <div className="flex min-h-screen items-center justify-center pt-20">
-      <Slide />
+      <BrandMark className="size-8" loading />
     </div>
   ),
 })
 import ErrorScreen from '@/components/ErrorScreen'
 import ChatLayout from '@/components/ChatLayout'
 import { usePipeline } from '@/lib/usePipeline'
-
-const UPLOAD_MESSAGES = ['Uploading video...', 'Compressing frames...', 'Almost there...']
-
-const SCANNING_MESSAGES = [
-  'Finding players...',
-  'Detecting movement patterns...',
-  'Analyzing form...',
-  'Identifying key moments...',
-]
-
-function RotatingMessage({ messages, percent }: { messages: string[]; percent: number }) {
-  const [index, setIndex] = useState(0)
-  const [opacity, setOpacity] = useState(0)
-
-  useEffect(() => {
-    const fadeIn = setTimeout(() => setOpacity(1), 50)
-    return () => clearTimeout(fadeIn)
-  }, [])
-
-  useEffect(() => {
-    let fadeBack: ReturnType<typeof setTimeout> | undefined
-    const interval = setInterval(() => {
-      setOpacity(0)
-      fadeBack = setTimeout(() => {
-        setIndex((prev) => (prev + 1) % messages.length)
-        setOpacity(1)
-      }, 300)
-    }, 2500)
-    return () => {
-      clearInterval(interval)
-      if (fadeBack) clearTimeout(fadeBack)
-    }
-  }, [messages.length])
-
-  return (
-    <div className="flex flex-col items-center gap-2">
-      <p
-        className="text-foreground text-title font-medium transition-opacity duration-200 ease-in-out"
-        style={{ opacity }}
-      >
-        {messages[index]}
-      </p>
-      <ProgressBar
-        value={percent > 0 ? percent : null}
-        label="Progress"
-        pendingLabel="Starting"
-        completeLabel="Upload complete"
-        className="mt-1 w-full max-w-[320px]"
-      />
-    </div>
-  )
-}
 
 export default function AppClient({
   auth0Id,
@@ -102,13 +48,18 @@ export default function AppClient({
     uploadProgress,
     handleFileSelected,
     handlePlayerSelected,
+    handlePlayersSelected,
     handleAddAngle,
     handleAngleChange,
     handleRetry,
+    handleCancel,
+    handleRefreshStatus,
+    isCancelling,
+    cancelError,
     handleReset,
     handleStartChat,
     handleBackToResults,
-  } = usePipeline(auth0Id)
+  } = usePipeline(auth0Id, null, {})
 
   const progressPercent = uploadProgress?.percent ?? 0
   const activeScan = angleScans.find((s) => (s.angle ?? 'primary') === activeAngle) ?? scanResult
@@ -116,25 +67,19 @@ export default function AppClient({
 
   switch (pipelineState) {
     case 'idle':
-      return <LandingPage onFileSelected={handleFileSelected} />
+      return <LandingPage onFileSelected={handleFileSelected} isAuthenticated={Boolean(auth0Id)} />
 
     case 'uploading':
     case 'scanning':
       return (
-        <div className="min-h-screen bg-background flex flex-col items-center justify-center">
-          <Slide size={48} className="mb-6" />
-          <RotatingMessage
-            messages={pipelineState === 'uploading' ? UPLOAD_MESSAGES : SCANNING_MESSAGES}
-            percent={progressPercent}
-          />
-          <Button variant="ghost" size="sm" className="mt-8" onClick={handleReset}>
-            Cancel
-          </Button>
-        </div>
+        <UploadProgress state={pipelineState} percent={progressPercent} onCancel={handleReset} />
       )
 
     case 'selecting':
-      if (!activeScan) return <LandingPage onFileSelected={handleFileSelected} />
+      if (!activeScan)
+        return (
+          <LandingPage onFileSelected={handleFileSelected} isAuthenticated={Boolean(auth0Id)} />
+        )
       return (
         <PlayerSelector
           players={activeScan.players}
@@ -143,15 +88,27 @@ export default function AppClient({
           onAngleChange={handleAngleChange}
           onAddAngle={handleAddAngle}
           onSelect={handlePlayerSelected}
+          onSelectMany={auth0Id ? handlePlayersSelected : undefined}
         />
       )
 
     case 'analyzing':
     case 'rendering':
-      return <AnalysisProgress status={jobStatus} />
+      return (
+        <AnalysisProgress
+          status={jobStatus}
+          onCancel={jobId ? handleCancel : undefined}
+          onRefresh={jobId ? handleRefreshStatus : undefined}
+          isCancelling={isCancelling}
+          notice={cancelError}
+        />
+      )
 
     case 'completed':
-      if (!jobStatus || !jobId) return <LandingPage onFileSelected={handleFileSelected} />
+      if (!jobStatus || !jobId)
+        return (
+          <LandingPage onFileSelected={handleFileSelected} isAuthenticated={Boolean(auth0Id)} />
+        )
       return (
         <ResultsSummary
           status={jobStatus}
@@ -162,7 +119,10 @@ export default function AppClient({
       )
 
     case 'chatting':
-      if (!jobId) return <LandingPage onFileSelected={handleFileSelected} />
+      if (!jobId)
+        return (
+          <LandingPage onFileSelected={handleFileSelected} isAuthenticated={Boolean(auth0Id)} />
+        )
       return (
         <ChatLayout
           auth0Id={auth0Id}
@@ -174,10 +134,13 @@ export default function AppClient({
       )
 
     case 'error':
-      if (!errorStatus) return <LandingPage onFileSelected={handleFileSelected} />
+      if (!errorStatus)
+        return (
+          <LandingPage onFileSelected={handleFileSelected} isAuthenticated={Boolean(auth0Id)} />
+        )
       return <ErrorScreen error={errorStatus} onRetry={handleRetry} />
 
     default:
-      return <LandingPage onFileSelected={handleFileSelected} />
+      return <LandingPage onFileSelected={handleFileSelected} isAuthenticated={Boolean(auth0Id)} />
   }
 }

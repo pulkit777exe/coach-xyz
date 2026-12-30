@@ -1,4 +1,4 @@
-import { withHistoryStoreOrThrow } from './historyStore'
+import { withHistoryStoreOrThrow, withTransaction } from './historyStore'
 import { STUDENT_STATUSES } from './orgEnums'
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -85,13 +85,22 @@ export type LinkedPlayer = {
  * Returns the student row plus the owning coach's auth0_id so the player
  * routes can scope every query to the correct org.
  */
-export const getLinkedPlayer = async (accountAuth0Id: string): Promise<LinkedPlayer | null> => {
+export const getLinkedPlayer = async (
+  accountAuth0Id: string,
+  preferredOrg?: string | null,
+): Promise<LinkedPlayer | null> => {
   return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<Student[]>`
-      select * from students where account_auth0_id = ${accountAuth0Id} limit 1;
+      select * from students
+      where account_auth0_id = ${accountAuth0Id}
+      order by (auth0_id = ${preferredOrg ?? ''}) desc, id
+      limit 2;
     `
-    if (!rows?.[0]) return null
-    return { student: rows[0], coachAuth0Id: rows[0].auth0_id }
+    const first = rows[0]
+    if (!first) return null
+    if (rows.length > 1 && (first.auth0_id !== preferredOrg || rows[1]?.auth0_id === preferredOrg))
+      return null
+    return { student: first, coachAuth0Id: first.auth0_id }
   })
 }
 
@@ -124,7 +133,7 @@ export const createStudent = async (
     )
     const placeholders = ['$1', ...cols.map((_, i) => `$${i + 2}`)].join(', ')
     const sql = `
-      insert into students (auth0_id, ${cols.join(', ')})
+      insert into students (auth0_id, ${cols.map((col) => `"${col}"`).join(', ')})
       values (${placeholders})
       returning *;
     `
@@ -148,7 +157,7 @@ export const updateStudent = async (
       team_id: '::uuid',
     } as Record<string, string>
     const setClause =
-      cols.map((k, i) => `${k} = $${i + 1}${colCasts[k] ?? ''}`).join(', ') +
+      cols.map((k, i) => `"${k}" = $${i + 1}${colCasts[k] ?? ''}`).join(', ') +
       (cols.length ? ', ' : '')
     const sql = `
       update students set
@@ -219,6 +228,7 @@ export type Match = {
   match_on: string | null
   location: string | null
   result: string | null
+  demo_fixture_id?: string | null
   created_at: string
 }
 
@@ -326,6 +336,24 @@ export const getMatch = async (auth0Id: string, id: string): Promise<Match | nul
   })
 }
 
+export const setMatchDemoFixture = async (
+  auth0Id: string,
+  id: string,
+  teamId: string,
+  fixtureId: string | null,
+): Promise<Match | null> => {
+  return withHistoryStoreOrThrow(async (db) => {
+    const rows = await db<Match[]>`
+      update matches set demo_fixture_id = ${fixtureId}
+      where org_auth0_id = ${auth0Id} and id = ${id} and team_id = ${teamId}
+        and exists (select 1 from teams where id = ${teamId} and org_auth0_id = ${auth0Id}
+          and lower(trim(sport)) = 'football')
+      returning *;
+    `
+    return rows?.[0] ?? null
+  })
+}
+
 export const deleteMatch = async (auth0Id: string, id: string): Promise<boolean> => {
   return withHistoryStoreOrThrow(async (db) => {
     const rows = await db<{ id: string }[]>`
@@ -350,73 +378,55 @@ export type ImportResult = {
  */
 export const importStudents = async (
   auth0Id: string,
-  rows: Array<{ cleaned: Record<string, unknown> }>,
+  rows: Array<{ cleaned: Record<string, unknown>; row_index?: number }>,
+  preview = false,
 ): Promise<ImportResult> => {
-  return withHistoryStoreOrThrow(async (db) => {
-    const result: ImportResult = {
-      imported: 0,
-      failed: [],
-      duplicates_skipped: 0,
+  return withTransaction(async (db) => {
+    const result: ImportResult = { imported: 0, failed: [], duplicates_skipped: 0 }
+    if (!preview) {
+      await db`select pg_advisory_xact_lock(hashtextextended(${'roster-import:' + auth0Id}, 0));`
     }
-
-    if (rows.length === 0) return result
-
-    // Fetch existing emails for duplicate detection
-    const existingEmails = await db<{ email: string | null }[]>`
-      select lower(email) as email from students
+    const existingEmails = await db<{ email: string }[]>`
+      select lower(trim(email)) as email from students
       where auth0_id = ${auth0Id} and email is not null;
     `
-    const emailSet = new Set((existingEmails ?? []).map((r) => r.email))
+    const emailSet = new Set(existingEmails.map((r) => r.email))
 
-    // Process each row individually (best-effort within the transaction)
-    for (let i = 0; i < rows.length; i++) {
-      const { cleaned } = rows[i]
-
-      // Duplicate check by email
-      const email = typeof cleaned.email === 'string' ? cleaned.email.toLowerCase() : null
+    for (const [i, row] of rows.entries()) {
+      const { cleaned } = row
+      const rowIndex = row.row_index ?? i
+      const email = typeof cleaned.email === 'string' ? cleaned.email.trim().toLowerCase() : null
       if (email && emailSet.has(email)) {
         result.duplicates_skipped++
         continue
       }
-
-      // Build insert
-      const cols = Object.keys(cleaned).filter(
+      const cols = Object.keys(studentInsertCols).filter(
         (k) => cleaned[k] !== undefined && cleaned[k] !== null && cleaned[k] !== '',
       )
-      if (cols.length === 0) {
-        result.failed.push({
-          row_index: i,
-          reason: 'No valid fields after cleaning',
-        })
+      if (!cols.includes('full_name')) {
+        result.failed.push({ row_index: rowIndex, reason: 'full_name is required' })
         continue
       }
-
-      try {
-        const placeholders = ['$1', ...cols.map((_, j) => `$${j + 2}`)].join(', ')
-        const sql = `
-          insert into students (auth0_id, ${cols.join(', ')})
-          values (${placeholders})
-          returning id;
-        `
-        const values = cols.map((k) => cleaned[k])
-        const rowsInserted = await db.unsafe<{ id: string }[]>(sql, [auth0Id, ...values])
-        if (rowsInserted?.[0]) {
-          result.imported++
-          if (email) emailSet.add(email)
-        } else {
-          result.failed.push({
-            row_index: i,
-            reason: 'Insert returned no rows',
-          })
+      if (!preview) {
+        await db`savepoint roster_row`
+        try {
+          const placeholders = ['$1', ...cols.map((_, j) => `$${j + 2}`)].join(', ')
+          const columns = cols.map((col) => `"${col}"`).join(', ')
+          await db.unsafe(`insert into students (auth0_id, ${columns}) values (${placeholders})`, [
+            auth0Id,
+            ...cols.map((k) => cleaned[k]),
+          ])
+        } catch {
+          await db`rollback to savepoint roster_row`
+          await db`release savepoint roster_row`
+          result.failed.push({ row_index: rowIndex, reason: 'Row could not be saved' })
+          continue
         }
-      } catch (err) {
-        result.failed.push({
-          row_index: i,
-          reason: err instanceof Error ? err.message : 'Database error',
-        })
+        await db`release savepoint roster_row`
       }
+      result.imported++
+      if (email) emailSet.add(email)
     }
-
     return result
   })
 }

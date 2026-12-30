@@ -17,10 +17,9 @@ export default async function AttendancePage() {
   await connection()
   const [session, orgCtx] = await Promise.all([getSession(), getOrgContext()])
   if (!session) redirect('/auth/login')
+  if (orgCtx.role === 'player') redirect('/dashboard')
   const { auth0Id } = orgCtx
-  // attendance.write mirrors the server floor on the attendance routes: the
-  // grid hides what the server would reject for this role.
-  const canWrite = hasPermission(orgCtx.role, 'attendance.write')
+  const canWrite = hasPermission(orgCtx.role, 'attendance.mark')
 
   const today = new Date()
   const first = new Date(today.getFullYear(), today.getMonth(), 1)
@@ -34,7 +33,7 @@ export default async function AttendancePage() {
   const active = studentsRes.students.filter((s) => s.status === 'active')
 
   return (
-    <div className="bg-grid relative mx-auto max-w-[1080px] px-6 py-6 lg:px-8">
+    <div className="relative mx-auto max-w-[1180px] px-6 py-9 lg:px-10">
       <PageHeader
         trail={['Home', 'Attendance']}
         title="Attendance"
@@ -51,6 +50,7 @@ export default async function AttendancePage() {
           auth0Id={auth0Id}
           students={active}
           canWrite={canWrite}
+          canEmail={hasPermission(orgCtx.role, 'report.export')}
           initialRecords={attendanceRes.records.map((r) => ({
             student_id: r.student_id,
             session_date: r.session_date,

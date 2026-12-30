@@ -24,3 +24,17 @@ def test_deep_health_requires_pose_model_and_writable_capacity(tmp_path, monkeyp
     healthy = client.get("/health/deep")
     assert healthy.status_code == 200
     assert healthy.json()["pose_model"] is True
+    assert healthy.json()["state_backend"] == "sqlite"
+    assert healthy.json()["state_ready"] is True
+
+    from core import db
+
+    def unavailable(*_args, **_kwargs):
+        raise RuntimeError("fixture database unavailable")
+
+    monkeypatch.setattr(db, "one", unavailable)
+    failed = client.get("/health/deep")
+    assert failed.status_code == 503
+    assert failed.json()["state_ready"] is False
+    assert failed.json()["jobs_active"] is None
+    assert client.get("/health").status_code == 200

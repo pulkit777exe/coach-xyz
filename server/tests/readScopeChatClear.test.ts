@@ -506,3 +506,60 @@ describe('read-scope and chat-clear regression', () => {
     })
   })
 })
+
+describe('football demonstration match linking', () => {
+  const id = '11111111-1111-1111-1111-111111111111'
+  const teamId = '22222222-2222-2222-2222-222222222222'
+  const previous = process.env.SERVICE_TOKEN
+  beforeEach(() => {
+    delete process.env.SERVICE_TOKEN
+  })
+  afterEach(() => {
+    if (previous === undefined) delete process.env.SERVICE_TOKEN
+    else process.env.SERVICE_TOKEN = previous
+  })
+  for (const [role, scoped, expected] of [
+    ['owner', false, 200],
+    ['head_coach', true, 200],
+    ['head_coach', false, 404],
+    ['junior_coach', true, 403],
+    ['player', true, 404],
+  ] as const) {
+    test(`${role}, assigned team ${scoped}: HTTP ${expected}`, async () => {
+      const match = {
+        id,
+        org_auth0_id: ORG,
+        team_id: teamId,
+        season_id: null,
+        opponent: 'Demo',
+        match_on: null,
+        location: null,
+        result: null,
+        created_at: '2026-01-01T00:00:00Z',
+      }
+      let calls = 0
+      const app = competeRoute({
+        resolveCaller: async () =>
+          makeCaller({ verified: ORG, role, teamIds: scoped ? [teamId] : [] }),
+        getMatch: async () => match,
+        setMatchDemoFixture: async (org, matchId, team, fixture) => {
+          expect([org, matchId, team, fixture]).toEqual([ORG, id, teamId, 'football-receptions-v1'])
+          calls++
+          return { ...match, demo_fixture_id: fixture }
+        },
+      })
+      const response = await app.handle(
+        new Request(
+          `http://localhost/api/org/${encodeURIComponent(ORG)}/matches/${id}/demo-fixture`,
+          {
+            method: 'PATCH',
+            headers: { ...headersFor(ORG), 'content-type': 'application/json' },
+            body: JSON.stringify({ fixture_id: 'football-receptions-v1' }),
+          },
+        ),
+      )
+      expect(response.status).toBe(expected)
+      expect(calls).toBe(expected === 200 ? 1 : 0)
+    })
+  }
+})

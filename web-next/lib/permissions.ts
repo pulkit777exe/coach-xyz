@@ -34,7 +34,6 @@ export const PERMISSIONS = [
   'finding.review',
   'medical.read',
   'attendance.mark',
-  'attendance.write',
   'schedule.manage',
 ] as const
 
@@ -57,9 +56,9 @@ const HEAD_COACH_PERMISSIONS: readonly Permission[] = [
   'report.create',
   'report.publish',
   'report.delete',
+  'report.export',
   'finding.review',
   'attendance.mark',
-  'attendance.write',
   'schedule.manage',
 ]
 
@@ -71,7 +70,6 @@ const JUNIOR_COACH_PERMISSIONS: readonly Permission[] = [
   'report.read',
   'report.create',
   'attendance.mark',
-  'attendance.write',
 ]
 
 const PLAYER_PERMISSIONS: readonly Permission[] = ['team.read', 'analysis.read', 'report.read']

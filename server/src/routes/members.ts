@@ -1,3 +1,4 @@
+import { boundedInt } from '../lib/env'
 import { Elysia } from 'elysia'
 
 import { badRequest, buildError } from '../lib/errors'
@@ -176,8 +177,7 @@ export default new Elysia()
           return auth.body
         }
         const url = new URL(request.url)
-        const limitRaw = Number(url.searchParams.get('limit') || 50)
-        const limit = Number.isFinite(limitRaw) ? limitRaw : 50
+        const limit = boundedInt(url.searchParams.get('limit'), 50, 1, 200)
         set.status = 200
         return { logs: await listAuditLogs(auth0Id, limit) }
       }),

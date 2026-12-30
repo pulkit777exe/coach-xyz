@@ -19,7 +19,8 @@ from core.summary_contract import (
 from core.track import Track
 from core.video import Media
 
-FIXTURE = Path(__file__).parent / "fixtures" / "analysis_summary_v5.json"
+# Canonical fixture shared across engine, server and web (see contracts/README.md).
+FIXTURE = Path(__file__).resolve().parents[2] / "contracts" / "analysis" / "analysis_summary.v5.json"
 
 
 def _track(
@@ -39,7 +40,7 @@ def _track(
     return Track(
         t,
         lm,
-        np.tile([0, 0, 10, 10.0], (len(t), 1)),
+        np.tile([350, 0, 650, 650.0], (len(t), 1)),
         np.ones(len(t), np.float32),
         1000,
         1000,

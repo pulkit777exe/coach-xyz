@@ -98,7 +98,13 @@ export function identityFromRequest(url: string, body?: BodyInit | null): string
   }
 
   const scoped = path.match(/\/api\/(?:org|email|auth\/user)\/([^/]+)/)
-  if (scoped) return decodeURIComponent(scoped[1])
+  if (scoped?.[1]) {
+    try {
+      return decodeURIComponent(scoped[1])
+    } catch {
+      return undefined
+    }
+  }
 
   if (path.endsWith('/api/auth/sync') && typeof body === 'string') {
     try {
@@ -114,13 +120,12 @@ export function identityFromRequest(url: string, body?: BodyInit | null): string
 /**
  * Server-side identity for identity-bearing calls. Never trust a path-scoped id
  * here: the backend authorizes the REAL caller, so the header must be the
- * session sub (the actual user), not the org id in the URL. Falls back to the
- * path-derived id only when no session is available (e.g. auth/sync during
- * onboarding, or non-request contexts).
+ * session sub (the actual user). Identity routes fail closed when no
+ * verified session identity is available.
  */
 export async function serverIdentity(
   url: string,
-  body?: BodyInit | null,
+  _body?: BodyInit | null,
 ): Promise<string | undefined> {
   let path = url
   try {
@@ -141,15 +146,15 @@ export async function serverIdentity(
     const sub = session?.user?.sub
     if (sub) return sub
   } catch {
-    // Not in a request context (tests, build-time) — fall through.
+    // Outside an authenticated request, no verified identity exists.
   }
-  return identityFromRequest(url, body)
+  return undefined
 }
 
 /**
  * Service headers for server-side identity-bearing calls (service token + the
  * session sub as the REAL caller). Empty client-side — the `/api/service`
- * proxy injects them from auth0 itself — and empty for capability routes.
+ * proxy injects them from the verified managed-auth session — and empty for capability routes.
  */
 export async function serviceHeaders(
   url: string,
@@ -161,5 +166,15 @@ export async function serviceHeaders(
   const headers: Record<string, string> = {}
   if (process.env.SERVICE_TOKEN) headers['x-service-token'] = process.env.SERVICE_TOKEN
   headers['x-verified-auth0-id'] = identity
+  try {
+    const { cookies } = await import('next/headers')
+    const { ORG_COOKIE } = await import('../orgCookie')
+    const preferredOrg = (await cookies()).get(ORG_COOKIE)?.value
+    if (preferredOrg && new URL(url).pathname.startsWith('/api/me/')) {
+      headers['x-player-org'] = preferredOrg
+    }
+  } catch {
+    // Calls without an active cookie store have no workspace preference.
+  }
   return headers
 }

@@ -15,12 +15,20 @@ from __future__ import annotations
 
 import math
 from statistics import median
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 import numpy as np
 
-if TYPE_CHECKING:  # pragma: no cover - typing only
-    from .track import Track
+
+class _TrackLike(Protocol):
+    """Structural view of ``track.Track`` (avoids a core import cycle)."""
+
+    valid: np.ndarray
+    lm: np.ndarray
+    t: np.ndarray
+    camera_motion: str | None
+    width: int
+    height: int
 
 GRID_COLS = 24
 GRID_ROWS = 14
@@ -75,7 +83,7 @@ def _body_point(lm: np.ndarray) -> np.ndarray | None:
     return (hip + foot) / 2
 
 
-def _dominant_landmark(track: Track, indices: tuple[int, ...]) -> int | None:
+def _dominant_landmark(track: _TrackLike, indices: tuple[int, ...]) -> int | None:
     """Pick one stable landmark (the more visible side) for the whole clip."""
     valid = track.valid
     if not valid.any():
@@ -101,7 +109,7 @@ def _add_to_grid(grid: np.ndarray, point: np.ndarray) -> bool:
     return True
 
 
-def _focus_map(track: Track, sport: str | None) -> dict | None:
+def _focus_map(track: _TrackLike, sport: str | None) -> dict | None:
     spec = _FOCUS.get((sport or "").lower())
     if spec is None:
         return None
@@ -156,7 +164,7 @@ def classify_camera_motion(samples: list[dict[str, float]]) -> str:
 
 
 def build(
-    track: Track,
+    track: _TrackLike,
     camera_motion: str | None = None,
     *,
     sport: str | None = None,
@@ -186,7 +194,9 @@ def build(
         "Where the tracked athlete appeared in the camera frame. "
         "Not court position, distance covered, speed, or a shot chart."
     )
-    if motion == "unknown":
+    if getattr(track, "camera_cuts", 0):
+        note += " The clip changes camera shots, so the map is withheld."
+    elif motion == "unknown":
         note += " Camera motion could not be measured."
     elif motion == "panning":
         note += " The camera moved during this clip, so the map is withheld."
@@ -203,7 +213,7 @@ def build(
         "coverage": round(samples / len(track.t), 3) if len(track.t) else 0.0,
         "time_range": [round(min(times), 2), round(max(times), 2)],
         "camera_motion": motion,
-        "available": motion != "panning",
+        "available": motion != "panning" and not getattr(track, "camera_cuts", 0),
         "aspect": round(track.width / track.height, 4) if track.height else None,
         "focus": _focus_map(track, sport),
         "note": note,

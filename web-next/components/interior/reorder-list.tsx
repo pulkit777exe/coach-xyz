@@ -28,8 +28,8 @@ export function ReorderList<T>({
   const move = (from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return
     const next = [...items]
-    const [removed] = next.splice(from, 1)
-    next.splice(to, 0, removed)
+    const removed = next.splice(from, 1)
+    next.splice(to, 0, ...removed)
     onReorder(next)
   }
 

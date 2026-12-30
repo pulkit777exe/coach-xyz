@@ -36,7 +36,7 @@ describe('withTimeout', () => {
     const mod = await loadEngine()
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response('{"ok":true}', { status: 200 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const res = await mod.withTimeout('http://engine.test/scan', { method: 'POST' }, 5_000)
     expect(res.status).toBe(200)
@@ -55,7 +55,7 @@ describe('withTimeout', () => {
             { once: true },
           )
         }),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     try {
       await mod.withTimeout('http://engine.test/slow', {}, 20)
@@ -104,12 +104,12 @@ describe('scanVideo', () => {
           { status: 200 },
         ),
       ),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const result = await mod.scanVideo(new File(['data'], 'clip.mp4'))
     expect(result.session_token).toBe('tok')
 
-    const fetchMock = globalThis.fetch as ReturnType<typeof mock>
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>
     const [input, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(input).toBe('http://engine.test/scan')
     expect(init.method).toBe('POST')
@@ -118,7 +118,9 @@ describe('scanVideo', () => {
   test('maps connectivity failures to ENGINE_UNAVAILABLE', async () => {
     process.env.ENGINE_URL = 'http://engine.test'
     const mod = await loadEngine()
-    globalThis.fetch = mock(() => Promise.reject(new TypeError('fetch failed'))) as typeof fetch
+    globalThis.fetch = mock(() =>
+      Promise.reject(new TypeError('fetch failed')),
+    ) as unknown as typeof fetch
 
     try {
       await mod.scanVideo(new File(['data'], 'clip.mp4'))
@@ -132,13 +134,61 @@ describe('scanVideo', () => {
   })
 })
 
+describe('scanUploadStream', () => {
+  test('forwards the raw multipart stream and content type to /scan', async () => {
+    process.env.ENGINE_URL = 'http://engine.test'
+    const mod = await loadEngine()
+    globalThis.fetch = mock(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            session_token: 'tok',
+            video_key: 'k',
+            player_count: 0,
+            players: [],
+          }),
+          { status: 200 },
+        ),
+      ),
+    ) as unknown as typeof fetch
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('abc'))
+        controller.close()
+      },
+    })
+    const controller = new AbortController()
+    const result = await mod.scanUploadStream(
+      stream,
+      'multipart/form-data; boundary=x',
+      'req-1',
+      undefined,
+      undefined,
+      controller.signal,
+    )
+    expect(result.session_token).toBe('tok')
+
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>
+    const [input, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(input).toBe('http://engine.test/scan')
+    expect(init.method).toBe('POST')
+    expect((init.headers as Record<string, string>)['Content-Type']).toBe(
+      'multipart/form-data; boundary=x',
+    )
+    expect(init.body).toBe(stream)
+    controller.abort()
+    expect(init.signal?.aborted).toBe(true)
+  })
+})
+
 describe('getEngineJobStatus', () => {
   test('returns not_found on 404', async () => {
     process.env.ENGINE_URL = 'http://engine.test'
     const mod = await loadEngine()
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response(null, { status: 404 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const result = await mod.getEngineJobStatus('j1')
     expect(result).toEqual({ status: 'not_found' })
@@ -153,7 +203,7 @@ describe('getEngineJobStatus', () => {
           status: 200,
         }),
       ),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const result = await mod.getEngineJobStatus('j1')
     expect(result.status).toBe('found')
@@ -163,7 +213,9 @@ describe('getEngineJobStatus', () => {
   test('returns transient_error on connectivity failures', async () => {
     process.env.ENGINE_URL = 'http://engine.test'
     const mod = await loadEngine()
-    globalThis.fetch = mock(() => Promise.reject(new TypeError('fetch failed'))) as typeof fetch
+    globalThis.fetch = mock(() =>
+      Promise.reject(new TypeError('fetch failed')),
+    ) as unknown as typeof fetch
 
     const result = await mod.getEngineJobStatus('j1')
     expect(result).toEqual({ status: 'transient_error' })
@@ -176,7 +228,7 @@ describe('getDownloadStream', () => {
     const mod = await loadEngine()
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response('video', { status: 200 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const res = await mod.getDownloadStream('j1')
     expect(res.status).toBe(200)
@@ -187,7 +239,7 @@ describe('getDownloadStream', () => {
     const mod = await loadEngine()
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response(null, { status: 404 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     try {
       await mod.getDownloadStream('gone')
@@ -199,12 +251,12 @@ describe('getDownloadStream', () => {
 })
 
 describe('analyzeVideo', () => {
-  test('POSTs the analyze payload to /analyze', async () => {
+  test('submits the durable job to /jobs', async () => {
     process.env.ENGINE_URL = 'http://engine.test'
     const mod = await loadEngine()
     globalThis.fetch = mock(() =>
-      Promise.resolve(new Response(null, { status: 200 })),
-    ) as typeof fetch
+      Promise.resolve(new Response(JSON.stringify({ state: 'queued' }), { status: 202 })),
+    ) as unknown as typeof fetch
 
     await mod.analyzeVideo({
       engine_job_id: 'j1',
@@ -213,12 +265,12 @@ describe('analyzeVideo', () => {
       video_key: 'k',
     })
 
-    const fetchMock = globalThis.fetch as ReturnType<typeof mock>
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>
     const [input, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(input).toBe('http://engine.test/analyze')
+    expect(input).toBe('http://engine.test/jobs')
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body as string)).toEqual({
-      engine_job_id: 'j1',
+      job_id: 'j1',
       session_token: 'tok',
       player_index: 2,
       video_key: 'k',
@@ -240,7 +292,7 @@ describe('analyzeVideo', () => {
           { status: 404 },
         ),
       ),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     try {
       await mod.analyzeVideo({
@@ -262,7 +314,9 @@ describe('analyzeVideo', () => {
   test('maps connectivity failures to retryable ENGINE_UNAVAILABLE', async () => {
     process.env.ENGINE_URL = 'http://engine.test'
     const mod = await loadEngine()
-    globalThis.fetch = mock(() => Promise.reject(new TypeError('fetch failed'))) as typeof fetch
+    globalThis.fetch = mock(() =>
+      Promise.reject(new TypeError('fetch failed')),
+    ) as unknown as typeof fetch
 
     try {
       await mod.analyzeVideo({
@@ -288,7 +342,7 @@ describe('markEngineJobFailed', () => {
     const mod = await loadEngine()
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response(null, { status: 200 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     await mod.markEngineJobFailed('j1', 'boom', 'INTERNAL_ERROR', true)
   })
@@ -296,7 +350,9 @@ describe('markEngineJobFailed', () => {
   test('swallows connectivity errors (best-effort failure reporting)', async () => {
     process.env.ENGINE_URL = 'http://engine.test'
     const mod = await loadEngine()
-    globalThis.fetch = mock(() => Promise.reject(new TypeError('fetch failed'))) as typeof fetch
+    globalThis.fetch = mock(() =>
+      Promise.reject(new TypeError('fetch failed')),
+    ) as unknown as typeof fetch
 
     await mod.markEngineJobFailed('j1', 'boom', 'INTERNAL_ERROR', true)
   })
@@ -308,7 +364,7 @@ describe('engineRequest', () => {
     const mod = await loadEngine()
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response('{"a":1}', { status: 200 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const out = await mod.engineRequest<{ a: number }>('/ping', {
       method: 'POST',
@@ -318,7 +374,7 @@ describe('engineRequest', () => {
     })
     expect(out).toEqual({ a: 1 })
 
-    const fetchMock = globalThis.fetch as ReturnType<typeof mock>
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>
     const [input, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(input).toBe('http://engine.test/ping')
     expect(init.method).toBe('POST')
@@ -334,11 +390,11 @@ describe('engineRequest', () => {
     form.append('video', new File(['x'], 'v.mp4', { type: 'video/mp4' }))
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response('{}', { status: 200 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     await mod.engineRequest('/scan', { method: 'POST', body: form, timeoutMs: 5_000 })
 
-    const fetchMock = globalThis.fetch as ReturnType<typeof mock>
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(init.body).toBe(form)
     expect((init.headers as Record<string, string>)['Content-Type']).toBeUndefined()
@@ -349,7 +405,7 @@ describe('engineRequest', () => {
     const mod = await loadEngine()
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response(null, { status: 404 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const mapped = await mod.engineRequest<string>('/thing', {
       timeoutMs: 5_000,
@@ -357,7 +413,9 @@ describe('engineRequest', () => {
     })
     expect(mapped).toBe('missing')
 
-    globalThis.fetch = mock(() => Promise.reject(new TypeError('fetch failed'))) as typeof fetch
+    globalThis.fetch = mock(() =>
+      Promise.reject(new TypeError('fetch failed')),
+    ) as unknown as typeof fetch
     const fallback = await mod.engineRequest<string>('/thing', {
       timeoutMs: 5_000,
       mapConnectivity: () => 'offline',
@@ -370,7 +428,7 @@ describe('engineRequest', () => {
     const mod = await loadEngine()
     globalThis.fetch = mock(() =>
       Promise.resolve(new Response('x', { status: 200 })),
-    ) as typeof fetch
+    ) as unknown as typeof fetch
 
     const res = await mod.engineRequest<Response>('/scan-progress/s1', {
       accept: 'text/event-stream',
@@ -378,7 +436,7 @@ describe('engineRequest', () => {
     })
     expect(res.status).toBe(200)
 
-    const fetchMock = globalThis.fetch as ReturnType<typeof mock>
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof mock>
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(init.signal).toBeUndefined()
     expect((init.headers as Record<string, string>)['Accept']).toBe('text/event-stream')

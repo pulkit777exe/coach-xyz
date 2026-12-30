@@ -5,7 +5,8 @@ import { scanVideoWithProgress, streamScanProgress } from '@/lib/scan'
 import type { CoachAIError } from '@/types'
 import { clientError, engineError, toCoachAIError } from '@/lib/errors'
 import type { ScanResult, UploadProgress } from '@/types'
-import { MAX_FILE_SIZE_BYTES } from '@/types'
+import type { AnalysisSelection } from './analysisRoles'
+import { ANON_MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES } from '@/lib/uploadLimits'
 
 // ── Shared scan flow ─────────────────────────────────────────────────────────
 // The scan phase (validate → upload → SSE progress → player select → angle
@@ -20,6 +21,7 @@ export type ScanPhase = 'idle' | 'uploading' | 'scanning' | 'selecting' | 'analy
 
 export interface ScanFlowOptions {
   auth0Id: string | null
+  requireSelection?: boolean
   /** Kick off analysis for a scanned perspective + player. Rejections are
    * reported back to this module (error state) AND rethrown so callers can
    * react (their own error/toast handling). */
@@ -37,7 +39,8 @@ export interface ScanFlow {
   handleFileSelected: (file: File) => void
   handleAddAngle: (file: File, angle: string) => void
   handleAngleChange: (angle: string) => void
-  handlePlayerSelected: (playerIndex: number) => void
+  handlePlayerSelected: (playerIndex: number, selection?: AnalysisSelection) => void
+  handlePlayersSelected: (playerIndices: number[], selection?: AnalysisSelection) => void
   reset: () => void
   revive: () => void
 }
@@ -45,10 +48,17 @@ export interface ScanFlow {
 const invalidTypeError = (): CoachAIError =>
   clientError('INVALID_TYPE', 'Please select a valid video file.')
 
-const tooLargeError = (): CoachAIError =>
-  clientError('FILE_TOO_LARGE', 'File size must be less than 500MB.')
+const tooLargeError = (maxBytes: number): CoachAIError =>
+  clientError(
+    'FILE_TOO_LARGE',
+    `File size must be less than ${Math.round(maxBytes / (1024 * 1024))}MB.`,
+  )
 
-export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
+export function useScanFlow({
+  auth0Id,
+  onAnalyze,
+  requireSelection = false,
+}: ScanFlowOptions): ScanFlow {
   const [phase, setPhase] = useState<ScanPhase>('idle')
   const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null)
   const [scanResult, setScanResult] = useState<ScanResult | null>(null)
@@ -107,7 +117,10 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         const result = await scanVideoWithProgress(
           file,
           (progress) => {
-            if (mountedRef.current && !scanCancelledRef.current) setUploadProgress(progress)
+            if (mountedRef.current && !scanCancelledRef.current && myGen === scanGenRef.current) {
+              setUploadProgress(progress)
+              if (progress.phase === 'scanning') setPhase('scanning')
+            }
           },
           auth0Id,
           append
@@ -178,7 +191,11 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
           throw err
         }
 
+        if (myGen !== scanGenRef.current) throw new Error('__STALE_SCAN__')
         return result
+      } catch (err) {
+        if (myGen !== scanGenRef.current) throw new Error('__STALE_SCAN__')
+        throw err
       } finally {
         clearTimeout(scanTimeout)
         if (activeScanRef.current === scanAbort) {
@@ -193,6 +210,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
   /** Enter the analyzing phase and delegate kickoff to the caller. */
   const beginAnalyze = useCallback(
     async (scan: ScanResult, playerIndex: number) => {
+      const generation = scanGenRef.current
       if (mountedRef.current) {
         setSelectedPlayerIndex(playerIndex)
         setPhase('analyzing')
@@ -201,6 +219,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
       try {
         await onAnalyze(scan, playerIndex)
       } catch (e: unknown) {
+        if (generation !== scanGenRef.current) return
         if (mountedRef.current) {
           setErrorStatus(toCoachAIError(e))
           setPhase('error')
@@ -217,8 +236,10 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         fail(invalidTypeError())
         return
       }
-      if (file.size > MAX_FILE_SIZE_BYTES) {
-        fail(tooLargeError())
+      // Guests get the tight anonymous cap; signed-in callers the full one.
+      const maxBytes = auth0Id ? MAX_FILE_SIZE_BYTES : ANON_MAX_FILE_SIZE_BYTES
+      if (file.size > maxBytes) {
+        fail(tooLargeError(maxBytes))
         return
       }
 
@@ -231,7 +252,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         setActiveAngle(result.angle ?? 'primary')
         setUploadProgress(null)
 
-        if (result.player_count === 1) {
+        if (result.player_count === 1 && !requireSelection) {
           const playerIdx = result.players[0]?.player_index ?? 1
           await beginAnalyze(result, playerIdx)
         } else {
@@ -241,14 +262,15 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         fail(e)
       }
     },
-    [runScan, beginAnalyze, fail],
+    [auth0Id, runScan, beginAnalyze, fail, requireSelection],
   )
 
   const handleAddAngle = useCallback(
     async (file: File, angle: string) => {
       if (!scanResult) return
-      if (!file.type.startsWith('video/') || file.size > MAX_FILE_SIZE_BYTES) {
-        fail(file.type.startsWith('video/') ? tooLargeError() : invalidTypeError())
+      const maxBytes = auth0Id ? MAX_FILE_SIZE_BYTES : ANON_MAX_FILE_SIZE_BYTES
+      if (!file.type.startsWith('video/') || file.size > maxBytes) {
+        fail(file.type.startsWith('video/') ? tooLargeError(maxBytes) : invalidTypeError())
         return
       }
 
@@ -271,7 +293,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
         fail(e)
       }
     },
-    [scanResult, runScan, fail],
+    [auth0Id, scanResult, runScan, fail],
   )
 
   const handleAngleChange = useCallback((angle: string) => {
@@ -279,22 +301,38 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
     setSelectedPlayerIndex(null)
   }, [])
 
-  const handlePlayerSelected = useCallback(
-    async (playerIndex: number) => {
-      const active = angleScans.find((s) => (s.angle ?? 'primary') === activeAngle) ?? scanResult
+  const handlePlayersSelected = useCallback(
+    async (playerIndices: number[], selection?: AnalysisSelection) => {
+      const active =
+        angleScans.find((scan) => (scan.angle ?? 'primary') === activeAngle) ?? scanResult
       if (!active) return
+      const valid = new Set(active.players.map((player) => player.player_index))
+      const indices = [...new Set(playerIndices)].filter((index) => valid.has(index))
+      if (!indices[0]) return
       try {
-        await beginAnalyze(active, playerIndex)
+        const selectedScan = {
+          ...active,
+          ...selection,
+          selected_player_indices: indices,
+          analysis_group_id: crypto.randomUUID(),
+        }
+        setScanResult(selectedScan)
+        await beginAnalyze(selectedScan, indices[0])
       } catch {
-        // Error state already recorded by beginAnalyze; callers that passed
-        // onAnalyze observe the rejection through their own handling.
+        // beginAnalyze records the error and preserves the selections for replay.
       }
     },
     [angleScans, activeAngle, scanResult, beginAnalyze],
   )
 
+  const handlePlayerSelected = useCallback(
+    (index: number, selection?: AnalysisSelection) => handlePlayersSelected([index], selection),
+    [handlePlayersSelected],
+  )
+
   const reset = useCallback(() => {
     scanCancelledRef.current = true
+    scanGenRef.current += 1
     activeScanRef.current?.abort()
     activeScanRef.current = null
     setPhase('idle')
@@ -327,6 +365,7 @@ export function useScanFlow({ auth0Id, onAnalyze }: ScanFlowOptions): ScanFlow {
     handleAddAngle,
     handleAngleChange,
     handlePlayerSelected,
+    handlePlayersSelected,
     reset,
     revive,
   }

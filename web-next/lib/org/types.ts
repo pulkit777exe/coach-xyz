@@ -160,6 +160,7 @@ export type StudentImportRow = {
 
 export type StudentImportResult = {
   imported: number
+  would_import?: number
   failed: Array<{ row_index: number; reason: string }>
   duplicates_skipped: number
 }

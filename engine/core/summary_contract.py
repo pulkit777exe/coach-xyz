@@ -34,6 +34,7 @@ REQUIRED_SUMMARY_KEYS: tuple[str, ...] = (
 # are contract drift warnings, not hard failures for older/partial payloads.
 EXPECTED_SUMMARY_KEYS: tuple[str, ...] = REQUIRED_SUMMARY_KEYS + (
     "action_id",
+    "analysis_role",
     "sport_pack_version",
     "player_name",
     "session_date",
@@ -269,6 +270,7 @@ def build_summary(result: dict) -> dict:
         "schema_version": result.get("schema_version", SUMMARY_SCHEMA_VERSION),
         "sport": result["sport"],
         "action_id": result.get("action_id"),
+        "analysis_role": result.get("analysis_role"),
         "sport_pack_version": result.get("sport_pack_version"),
         "player_name": "Player",
         "session_date": None,
@@ -400,7 +402,10 @@ def validate_summary(summary: Any) -> list[str]:
                         )
                         break
                     if any(
-                        not isinstance(v, (int, float)) or isinstance(v, bool) or v < 0 or not math.isfinite(v)
+                        not isinstance(v, (int, float))
+                        or isinstance(v, bool)
+                        or v < 0
+                        or not math.isfinite(v)
                         for v in row
                     ):
                         issues.append(

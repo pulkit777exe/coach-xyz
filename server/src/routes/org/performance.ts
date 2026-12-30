@@ -8,7 +8,7 @@ import {
 } from '../../lib/orgReports'
 import { getStudent } from '../../lib/orgRoster'
 import { DEFAULT_COMPARISON_METRIC_KEY } from '../../lib/orgValidate'
-import { buildError } from '../../lib/errors'
+import { badRequest, buildError } from '../../lib/errors'
 import { serviceGuard, serviceGuardEnabled } from '../../lib/serviceGuard'
 import { authorizeOrg } from '../../lib/orgRoute'
 import { studentScope } from './shared'
@@ -100,6 +100,8 @@ export default new Elysia()
       set.status = auth.status
       return auth.body
     }
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return badRequest(set, 'Invalid metric request body.')
     const { metric_value, unit } = body as Record<string, unknown>
     if (typeof metric_value !== 'number' || !Number.isFinite(metric_value)) {
       set.status = 400

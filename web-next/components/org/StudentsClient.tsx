@@ -453,6 +453,7 @@ export default function StudentsClient({
 
       {/* Import students */}
       <StudentImportDialog
+        teams={teams}
         open={importOpen}
         onOpenChange={setImportOpen}
         auth0Id={auth0Id}

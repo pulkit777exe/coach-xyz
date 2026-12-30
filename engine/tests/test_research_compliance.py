@@ -43,12 +43,23 @@ def track_at(
     return Track(
         t,
         lm,
-        np.tile([0, 0, 10, 10.0], (len(t), 1)),
+        np.tile([400, 350, 650, 950.0], (len(t), 1)),
         np.ones(len(t), np.float32),
         1000,
         1000,
         rate,
     )
+
+
+def test_pixelated_distant_athlete_does_not_receive_precise_joint_scores():
+    track = track_at()
+    track.box[:] = [480, 480, 510, 520]
+    track.lm[:, :, :2] = 0.48 + track.lm[:, :, :2] * 0.04
+    rows = measure.measure(track, 10, "right", sports.load("basketball"), angle="side")[
+        "criteria"
+    ]
+    assert all(row["score"] is None for row in rows)
+    assert any("too small" in row.get("note", "") for row in rows)
 
 
 def test_invalid_camera_view_is_not_scored():

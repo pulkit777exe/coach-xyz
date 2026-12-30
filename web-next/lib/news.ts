@@ -99,11 +99,11 @@ export const NEWS_SOURCES: NewsFeed[] = [
     canShowImages: false,
   },
   {
-    id: 'espn-soccer',
+    id: 'espn-football',
     name: 'ESPN',
     sport: 'football',
-    url: 'https://www.espn.com/espn/rss/soccer/news',
-    homepage: 'https://www.espn.com/soccer/',
+    url: 'https://www.espn.com/espn/rss/football/news',
+    homepage: 'https://www.espn.com/football/',
     licenseStatus: 'approved',
     licenseUrl: 'https://www.espn.com/espn/news/story/_/page/rssinfo',
     licenseNote:
@@ -249,8 +249,17 @@ export const NEWS_FEEDS: NewsFeed[] = NEWS_SOURCES.filter(
 export function enabledNewsFeeds(
   feeds: NewsFeed[] = NEWS_FEEDS,
   rawSwitch: string | undefined = process.env.NEWS_ENABLED_SOURCES,
+  imageGrants: string | undefined = process.env.NEWS_LICENSED_IMAGE_SOURCES,
 ): NewsFeed[] {
-  const approved = feeds.filter((feed) => feed.licenseStatus === 'approved')
+  const licensedImages = new Set(
+    (imageGrants ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+  )
+  const approved = feeds
+    .filter((feed) => feed.licenseStatus === 'approved')
+    .map((feed) => (licensedImages.has(feed.id) ? { ...feed, canShowImages: true } : feed))
   if (rawSwitch === undefined) return approved
   const allowed = new Set(
     rawSwitch
@@ -387,7 +396,7 @@ function imageFrom(block: string, description: string): string | null {
   const img =
     /<img\b[^>]*\bsrc=["']([^"']+)["']/i.exec(block) ??
     /<img\b[^>]*\bsrc=["']([^"']+)["']/i.exec(description)
-  return safeHttpUrl(img ? decodeEntities(img[1]) : null)
+  return safeHttpUrl(img?.[1] ? decodeEntities(img[1]) : null)
 }
 
 function articleLink(block: string): string | null {
@@ -429,14 +438,14 @@ export function parseFeed(xml: string, feed: NewsFeed, limit = 10): NewsArticle[
   const articles: NewsArticle[] = []
   for (const match of blocks) {
     const block = match[1]
+    if (!block) continue
     const title = tagText(block, ['title'])
     const link = articleLink(block)
     if (!title || !link) continue
     // Publisher terms override the feed contents: when the licence does not
     // cover summaries or images they are dropped here, not hidden in the UI.
-    const summary = feed.canShowSummary
-      ? stripHtml(tagText(block, ['description', 'summary', 'content:encoded']) ?? '')
-      : ''
+    const rawDescription = tagText(block, ['description', 'summary', 'content:encoded']) ?? ''
+    const summary = feed.canShowSummary ? stripHtml(rawDescription) : ''
     articles.push({
       id: articleId(link, title),
       title,
@@ -447,7 +456,7 @@ export function parseFeed(xml: string, feed: NewsFeed, limit = 10): NewsArticle[
       source: feed.name,
       attribution: feed.attribution,
       sport: feed.sport,
-      imageUrl: feed.canShowImages ? imageFrom(block, summary) : null,
+      imageUrl: feed.canShowImages ? imageFrom(block, rawDescription) : null,
       coachAngle: coachAngle(title, feed.sport),
     })
     if (articles.length >= limit) break
@@ -595,6 +604,7 @@ export async function fetchNews(
   const byKey = new Map<string, NewsArticle>()
   settled.forEach((result, index) => {
     const feed = feeds[index]
+    if (!feed) return
     if (result.status === 'rejected') {
       const reason = result.reason instanceof Error ? result.reason.message : 'feed unavailable'
       failures.push({ sourceId: feed.id, source: feed.name, message: reason })
@@ -633,4 +643,30 @@ export function formatNewsTime(iso: string | null, now: number = Date.now()): st
   const days = Math.round(hours / 24)
   if (Math.abs(days) < 7) return formatter.format(days, 'day')
   return formatDateShort(iso)
+}
+
+/** Workspace relevance is a ranking signal; headlines and dates stay intact. */
+export function prioritizeCoachNews(
+  articles: readonly NewsArticle[],
+  teamSports: readonly string[],
+  nextOpponents: ReadonlyArray<{ sport: string; opponent: string }>,
+): NewsArticle[] {
+  const normalize = (value: string) =>
+    value
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, ' ')
+  const sports = new Set(teamSports.map(normalize))
+  const score = (article: NewsArticle) => {
+    const headline = ` ${normalize(article.title)} `
+    const fixtureMatch = nextOpponents.some(({ sport, opponent }) => {
+      const name = normalize(opponent).trim()
+      return name.length >= 3 && sport === article.sport && headline.includes(` ${name} `)
+    })
+    return Number(sports.has(article.sport)) + (fixtureMatch ? 2 : 0)
+  }
+  return articles
+    .map((article, index) => ({ article, index, relevance: score(article) }))
+    .sort((a, b) => b.relevance - a.relevance || a.index - b.index)
+    .map(({ article }) => article)
 }

@@ -14,11 +14,18 @@ import { DEFAULT_MODEL } from '../types'
 import {
   generateAiReport,
   initAiReportJob,
-  persistAiReportRecord,
+  getAiReportJob,
+  publishClaimedAiReport,
+  updateClaimedAiReportJob,
   updateAiReportJob,
 } from './aiReportData'
-import { reserveAnalysisAdmission } from './analysisPolicy'
-import { persistAnalysisStart, persistAnalysisStatus } from './analyses'
+import { lockAnalysisAdmission, reserveAnalysisAdmission } from './analysisPolicy'
+import {
+  findAnalysisByIdempotencyKey,
+  idempotencyScope,
+  persistAnalysisStart,
+  persistAnalysisStatus,
+} from './analyses'
 import {
   analyzeVideo,
   cancelEngineAnalysis,
@@ -26,10 +33,21 @@ import {
   getEngineJobStatus,
   markEngineJobFailed,
 } from './engine'
-import { historyStoreEnabled, shutdownHistoryStore, withTransaction } from './historyStore'
+import {
+  historyStoreEnabled,
+  isUniqueViolation,
+  shutdownHistoryStore,
+  withTransaction,
+} from './historyStore'
 import { getJob } from './jobs'
 import { logEvent } from './log'
-import { notifyAnalysisOutcome } from './notificationsEvents'
+import { recordJobDuration, recordJobOutcome, recordOutboxDrain } from './metrics'
+import {
+  analysisOutcomeOutbox,
+  analysisOutcomeOutboxHandlers,
+  enqueueAnalysisOutcome,
+} from './notificationsEvents'
+import { drainOutboxOnce, pruneOutboxEvents } from './outbox'
 import {
   JOB_PRIORITY,
   SHUTDOWN_TIMEOUT_MS,
@@ -41,6 +59,10 @@ import {
   handleAnalysisFailure,
   handleReportFailure,
   pruneOldAnalyses,
+  pruneOldVideoConversations,
+  pruneOldAnalysisRequestMeta,
+  pruneOldVideos,
+  pruneOldAiReportJobs,
   runAiReportProcessor,
   runAnalysisProcessor,
   startSweeps,
@@ -48,12 +70,14 @@ import {
 } from './workerJobs'
 import {
   claimDueJobs,
+  claimExhaustedJobs,
   completeJob,
   renewJobClaim,
   confirmEngineCancellation,
   enqueueDurableJob,
   failJob,
   failStuckJobs,
+  pruneJobExecutionRecords,
   pruneTerminalJobs,
   queueCounts,
   reclaimStuckJobs,
@@ -61,20 +85,27 @@ import {
   takePendingCancellations,
 } from './serverJobsStore'
 import { isDbBackingOff } from './historyStore'
+import { envBool, envInt } from './env'
 import { AUDIT_RETENTION_DAYS, pruneAuditLogs } from './audit'
+import { pruneExpiredShareTokens } from './shareTokens'
+import { pruneNotifications } from './notificationsStore'
+import { pruneOrgInvites } from './invites'
+import { pruneRateLimitBuckets } from './ratelimit'
+import { recoverExhaustedAnalysisClaim } from './stuckRecovery'
 import type { AiReportPayload, AnalysisPayload } from './workerJobs'
 
 export * from './workerJobs'
 
-const ANALYSIS_POLL_MS = Math.max(200, Number(process.env.ANALYSIS_QUEUE_POLL_MS) || 1000)
-const ANALYSIS_DRAIN_BATCH = Math.max(1, Number(process.env.ANALYSIS_DRAIN_BATCH) || 4)
-const REPORT_DRAIN_BATCH = Math.max(1, Number(process.env.REPORT_DRAIN_BATCH) || 2)
+const ANALYSIS_POLL_MS = envInt('ANALYSIS_QUEUE_POLL_MS', 1000, 200, 60_000)
+const ANALYSIS_DRAIN_BATCH = envInt('ANALYSIS_DRAIN_BATCH', 4, 1, 100)
+const REPORT_DRAIN_BATCH = envInt('REPORT_DRAIN_BATCH', 2, 1, 100)
 const TERMINAL_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 let drainTimer: ReturnType<typeof setInterval> | null = null
 let shuttingDown = false
 let analysisInFlight = 0
 let reportInFlight = 0
+let cancellationInFlight = 0
 let isDraining = false
 let nextCancellationSweepAt = 0
 let lastQueuePollAt = 0
@@ -84,32 +115,55 @@ export const hasRecentQueuePoll = (): boolean =>
 
 // ── Enqueue paths ────────────────────────────────────────────────────────────
 
-/** Store the analysis registry entry and queue job in one transaction. */
+/**
+ * Store the analysis registry entry and queue job in one transaction.
+ * Idempotent per (caller, `record.idempotencyKey`): a retry returns the first
+ * job instead of creating a second one.
+ */
 export async function enqueueAnalysis(
   job: AnalysisPayload,
   record: Parameters<typeof persistAnalysisStart>[0],
   orgAuth0Id?: string | null,
-): Promise<void> {
+): Promise<{ serverJobId: string; duplicate: boolean }> {
   if (!historyStoreEnabled()) throw new Error('QUEUE_UNAVAILABLE')
-  await withTransaction(async (tx) => {
-    if (orgAuth0Id) {
+  const scope = idempotencyScope(record)
+  const quotaOrg = orgAuth0Id ?? record.auth0Id ?? null
+  try {
+    return await withTransaction(async (tx) => {
+      await lockAnalysisAdmission(tx, quotaOrg)
+      if (record.idempotencyKey) {
+        const existing = await findAnalysisByIdempotencyKey(record.idempotencyKey, scope, tx)
+        if (existing) return { serverJobId: existing, duplicate: true }
+      }
       const reserved = await reserveAnalysisAdmission(
         tx,
-        orgAuth0Id,
+        quotaOrg,
         record.serverJobId,
         record.reanalyzedFromJobId ?? null,
       )
-      if (!reserved) return
+      if (!reserved) return { serverJobId: record.serverJobId, duplicate: true }
+      const serverJobId = await persistAnalysisStart(record, tx)
+      if (serverJobId !== record.serverJobId) {
+        return { serverJobId, duplicate: true }
+      }
+      await enqueueDurableJob(
+        'analysis',
+        serverJobId,
+        { ...job, server_job_id: serverJobId },
+        { priority: job.priority ?? JOB_PRIORITY, maxAttempts: 3 },
+        tx,
+      )
+      return { serverJobId, duplicate: false }
+    })
+  } catch (error) {
+    // Two retries raced past the pre-check: the unique index picked one, and
+    // the loser returns the winner's job instead of surfacing a 500.
+    if (record.idempotencyKey && isUniqueViolation(error)) {
+      const existing = await findAnalysisByIdempotencyKey(record.idempotencyKey, scope)
+      if (existing) return { serverJobId: existing, duplicate: true }
     }
-    await persistAnalysisStart(record, tx)
-    await enqueueDurableJob(
-      'analysis',
-      job.server_job_id,
-      { ...job },
-      { priority: job.priority ?? JOB_PRIORITY, maxAttempts: 3 },
-      tx,
-    )
-  })
+    throw error
+  }
 }
 
 /** Create a queued report job record and enqueue the durable job. */
@@ -138,18 +192,37 @@ export const enqueueAiReport = async (
 
 // ── Job processing ───────────────────────────────────────────────────────────
 
-type ClaimedAnalysis = {
+export type ClaimedAnalysis = {
   key: string
   payload: AnalysisPayload
   attempts: number
   max_attempts: number
+  lease_token?: string | null
 }
-type ClaimedReport = {
+export type ClaimedReport = {
   key: string
   payload: AiReportPayload
   attempts: number
   max_attempts: number
+  lease_token?: string | null
 }
+
+/** Preserve the fence token when mapping a claimed row into a worker job. */
+export const toClaimedAnalysis = (job: ClaimedAnalysis): ClaimedAnalysis => ({
+  key: job.key,
+  payload: job.payload,
+  attempts: job.attempts,
+  max_attempts: job.max_attempts,
+  lease_token: job.lease_token ?? null,
+})
+
+export const toClaimedReport = (job: ClaimedReport): ClaimedReport => ({
+  key: job.key,
+  payload: job.payload,
+  attempts: job.attempts,
+  max_attempts: job.max_attempts,
+  lease_token: job.lease_token ?? null,
+})
 
 const notifyFailure = async (
   payload: AnalysisPayload,
@@ -167,22 +240,20 @@ const notifyFailure = async (
     { markEngineJobFailed, getJob, persistAnalysisStatus },
     DEFAULT_MODEL,
   )
-  const analysis = await getJob(payload.server_job_id)
-  if (analysis?.cancellation_progress === undefined) {
-    await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'failed')
-  }
 }
 
 async function withClaimHeartbeat(
   kind: 'analysis' | 'ai_report',
-  job: { key: string; attempts: number },
+  job: { key: string; attempts: number; lease_token?: string | null },
   processJob: () => Promise<void>,
 ): Promise<void> {
   let pending = false
   const timer = setInterval(() => {
     if (pending || shuttingDown) return
     pending = true
-    void renewJobClaim(kind, job.key, job.attempts).finally(() => {
+    void renewJobClaim(kind, job.key, job.attempts, job.lease_token, {
+      leaseMs: STUCK_TIMEOUT_MS,
+    }).finally(() => {
       pending = false
     })
   }, STUCK_TIMEOUT_MS / 3)
@@ -196,6 +267,7 @@ async function withClaimHeartbeat(
 
 async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
   const payload = job.payload
+  const startedAt = performance.now()
   try {
     await runAnalysisProcessor(
       payload,
@@ -208,12 +280,24 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
         getEngineJobStatus,
         getJob,
         persistAnalysisStatus: (record, required) =>
-          persistAnalysisStatus(record, required, job.attempts),
+          persistAnalysisStatus(record, required, job.attempts, job.lease_token),
       },
       DEFAULT_MODEL,
     )
-    if (!(await completeJob('analysis', job.key, job.attempts))) return
-    await notifyAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
+    if (
+      !(await completeJob(
+        'analysis',
+        job.key,
+        job.attempts,
+        job.lease_token,
+        analysisOutcomeOutbox(payload.server_job_id, payload.engine_job_id, 'completed'),
+      ))
+    ) {
+      recordJobOutcome('analysis', 'lease_lost')
+      return
+    }
+    recordJobOutcome('analysis', 'completed')
+    recordJobDuration('analysis', performance.now() - startedAt)
   } catch (error) {
     const mapped = classifyProcessorError(error)
     const permanent = error instanceof UnrecoverableError || !mapped.retryable
@@ -221,8 +305,12 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
       message: `${mapped.code}: ${mapped.message}`,
       permanent,
       attempt: job.attempts,
+      leaseToken: job.lease_token,
+      outbox: analysisOutcomeOutbox(payload.server_job_id, payload.engine_job_id, 'failed'),
     })
     if (status === 'failed') {
+      recordJobOutcome('analysis', 'failed')
+      recordJobDuration('analysis', performance.now() - startedAt)
       // Preserve the UnrecoverableError marker for permanent failures so the
       // handler persists terminal status on attempt 1 (D6) and keeps the
       // retryable=false/code semantics.
@@ -237,6 +325,7 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
         server_job_id: payload.server_job_id,
       })
     } else if (status === 'queued') {
+      recordJobOutcome('analysis', 'retry_scheduled')
       logEvent('warn', 'analysis_job_retry_scheduled', {
         engine_job_id: payload.engine_job_id,
         attempt: job.attempts,
@@ -249,13 +338,29 @@ async function processAnalysisJob(job: ClaimedAnalysis): Promise<void> {
 
 async function processReportJob(job: ClaimedReport): Promise<void> {
   const payload = job.payload
+  const startedAt = performance.now()
   try {
-    await runAiReportProcessor(payload, async () => 'processing', {
-      generateAiReport,
-      updateAiReportJob,
-      persistAiReportRecord,
-    })
-    await completeJob('ai_report', job.key, job.attempts)
+    const result = await runAiReportProcessor(
+      payload,
+      async () => {
+        const prior = await getAiReportJob(payload.report_job_id)
+        return prior?.status === 'done' ? 'completed' : 'processing'
+      },
+      {
+        generateAiReport,
+        updateAiReportJob: (id, patch) => updateClaimedAiReportJob(job, id, patch),
+        publishReport: (id, input) => publishClaimedAiReport(job, id, input),
+      },
+    )
+    if (
+      !result.skipped ||
+      (await completeJob('ai_report', job.key, job.attempts, job.lease_token))
+    ) {
+      recordJobOutcome('ai_report', 'completed')
+      recordJobDuration('ai_report', performance.now() - startedAt)
+    } else {
+      recordJobOutcome('ai_report', 'lease_lost')
+    }
   } catch (error) {
     const mapped = classifyProcessorError(error, 'Unknown AI report error.')
     const permanent = error instanceof UnrecoverableError || !mapped.retryable
@@ -263,8 +368,11 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
       message: `${mapped.code}: ${mapped.message}`,
       permanent,
       attempt: job.attempts,
+      leaseToken: job.lease_token,
     })
     if (status === 'failed') {
+      recordJobOutcome('ai_report', 'failed')
+      recordJobDuration('ai_report', performance.now() - startedAt)
       await handleReportFailure(
         { jobId: job.key, failedReason: `${mapped.code}: ${mapped.message}` },
         async () => ({
@@ -278,6 +386,8 @@ async function processReportJob(job: ClaimedReport): Promise<void> {
         report_job_id: payload.report_job_id,
         code: mapped.code,
       })
+    } else if (status === 'queued') {
+      recordJobOutcome('ai_report', 'retry_scheduled')
     }
   }
 }
@@ -287,15 +397,20 @@ export async function deliverAnalysisCancellation(
   engineJobId: string,
   removeArtifacts = false,
 ): Promise<void> {
+  cancellationInFlight += 1
   try {
-    await cancelEngineAnalysis(engineJobId, key)
-    if (removeArtifacts) await deleteEngineAnalysis(engineJobId, key)
-    await confirmEngineCancellation(key, removeArtifacts)
-  } catch (error) {
-    logEvent('warn', 'analysis_cancellation_pending', {
-      server_job_id: key,
-      error: error instanceof Error ? error.message : 'Engine cancellation failed',
-    })
+    try {
+      await cancelEngineAnalysis(engineJobId, key)
+      if (removeArtifacts) await deleteEngineAnalysis(engineJobId, key)
+      await confirmEngineCancellation(key, removeArtifacts)
+    } catch (error) {
+      logEvent('warn', 'analysis_cancellation_pending', {
+        server_job_id: key,
+        error: error instanceof Error ? error.message : 'Engine cancellation failed',
+      })
+    }
+  } finally {
+    cancellationInFlight = Math.max(0, cancellationInFlight - 1)
   }
 }
 
@@ -311,9 +426,24 @@ async function drain(): Promise<void> {
       }
     }
     await drainAvailableJobs()
+    await drainOutbox()
     lastQueuePollAt = Date.now()
   } finally {
     isDraining = false
+  }
+}
+
+async function drainOutbox(): Promise<void> {
+  try {
+    const result = await drainOutboxOnce(analysisOutcomeOutboxHandlers, 20)
+    recordOutboxDrain(result)
+    if (result.delivered > 0 || result.failed > 0 || result.retried > 0) {
+      logEvent('info', 'outbox_drained', result)
+    }
+  } catch (error) {
+    logEvent('error', 'outbox_drain_error', {
+      error: error instanceof Error ? error.message : String(error),
+    })
   }
 }
 
@@ -326,10 +456,10 @@ async function drainAvailableJobs(): Promise<void> {
 
   const [claimedAnalysis, claimedReports] = await Promise.all([
     analysisBatch > 0
-      ? claimDueJobs<AnalysisPayload>('analysis', analysisBatch)
+      ? claimDueJobs<AnalysisPayload>('analysis', analysisBatch, { leaseMs: STUCK_TIMEOUT_MS })
       : Promise.resolve([] as Awaited<ReturnType<typeof claimDueJobs<AnalysisPayload>>>),
     reportBatch > 0
-      ? claimDueJobs<AiReportPayload>('ai_report', reportBatch)
+      ? claimDueJobs<AiReportPayload>('ai_report', reportBatch, { leaseMs: STUCK_TIMEOUT_MS })
       : Promise.resolve([] as Awaited<ReturnType<typeof claimDueJobs<AiReportPayload>>>),
   ])
   if (claimedAnalysis.length === 0 && claimedReports.length === 0) return
@@ -337,26 +467,14 @@ async function drainAvailableJobs(): Promise<void> {
   analysisInFlight += claimedAnalysis.length
   reportInFlight += claimedReports.length
   for (const job of claimedAnalysis) {
-    void withClaimHeartbeat('analysis', job, () =>
-      processAnalysisJob({
-        key: job.key,
-        payload: job.payload,
-        attempts: job.attempts,
-        max_attempts: job.max_attempts,
-      }),
-    ).finally(() => {
+    const claimed = toClaimedAnalysis(job)
+    void withClaimHeartbeat('analysis', claimed, () => processAnalysisJob(claimed)).finally(() => {
       analysisInFlight = Math.max(0, analysisInFlight - 1)
     })
   }
   for (const job of claimedReports) {
-    void withClaimHeartbeat('ai_report', job, () =>
-      processReportJob({
-        key: job.key,
-        payload: job.payload,
-        attempts: job.attempts,
-        max_attempts: job.max_attempts,
-      }),
-    ).finally(() => {
+    const claimed = toClaimedReport(job)
+    void withClaimHeartbeat('ai_report', claimed, () => processReportJob(claimed)).finally(() => {
       reportInFlight = Math.max(0, reportInFlight - 1)
     })
   }
@@ -378,20 +496,56 @@ function startDrainTimer(): void {
 
 let sweeps: { stop: () => void } | null = null
 
+type InFlightSnapshot = {
+  analysis: number
+  report: number
+  cancellations: number
+  draining: boolean
+}
+
+export const waitUntilIdle = async (
+  getCounts: () => InFlightSnapshot,
+  timeoutMs: number,
+  pollMs = 50,
+): Promise<boolean> => {
+  const deadline = Date.now() + Math.max(0, timeoutMs)
+  while (true) {
+    const { analysis, report, cancellations, draining } = getCounts()
+    if (analysis === 0 && report === 0 && cancellations === 0 && !draining) return true
+    if (Date.now() >= deadline) return false
+    await new Promise((resolve) => setTimeout(resolve, pollMs))
+  }
+}
+
 const runStuckRecovery = async () => {
   if (isDbBackingOff()) return
   let reclaimed = 0
   for (const kind of ['analysis', 'ai_report'] as const) {
     reclaimed += (await reclaimStuckJobs(kind, STUCK_TIMEOUT_MS)).length
   }
-  for (const job of await failStuckJobs('analysis', STUCK_TIMEOUT_MS)) {
-    const payload = job.payload as unknown as AnalysisPayload
-    await notifyFailure(
-      payload,
-      'Job exceeded the 13 minute timeout.',
-      job.attempts,
-      job.max_attempts,
-    )
+  for (const job of await claimExhaustedJobs('analysis', STUCK_TIMEOUT_MS)) {
+    // Claim first (atomic) so two sweeps cannot handle the same row. Then move
+    // to completed/requeued/failed based on engine state; notify only on a real
+    // row transition.
+    await recoverExhaustedAnalysisClaim(job, {
+      getEngineJobStatus: (engineJobId) => getEngineJobStatus(engineJobId),
+      getJob,
+      persistAnalysisStatus,
+      notify: async (claimed, outcome) => {
+        const payload = claimed.payload as unknown as AnalysisPayload
+        if (outcome === 'completed') {
+          await enqueueAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'completed')
+        } else {
+          await notifyFailure(
+            payload,
+            'Job exceeded the 13 minute timeout.',
+            claimed.attempts,
+            claimed.max_attempts,
+          )
+          await enqueueAnalysisOutcome(payload.server_job_id, payload.engine_job_id, 'failed')
+        }
+      },
+    })
     reclaimed += 1
   }
   for (const job of await failStuckJobs('ai_report', STUCK_TIMEOUT_MS)) {
@@ -409,7 +563,12 @@ const runStuckRecovery = async () => {
   if (reclaimed > 0) {
     logEvent('info', 'stuck_jobs_reclaimed', { count: reclaimed })
   }
-  await pruneTerminalJobs(TERMINAL_RETENTION_MS)
+  try {
+    await pruneTerminalJobs(TERMINAL_RETENTION_MS)
+    await pruneJobExecutionRecords(TERMINAL_RETENTION_MS)
+  } catch (error) {
+    logEvent('error', 'terminal_jobs_prune_error', { error: String(error) })
+  }
 }
 
 function registerSignalHandlers(): void {
@@ -421,38 +580,122 @@ function registerSignalHandlers(): void {
   }
 }
 
-const doBootReal = async () => {
-  startDrainTimer()
-  sweeps = startSweeps(
-    () => {
-      void runStuckRecovery()
-    },
-    () => {
-      if (isDbBackingOff()) return
-      void pruneOldAnalyses()
-      if (process.env.AUDIT_PRUNE_ENABLED === 'true') {
-        void pruneAuditLogs(AUDIT_RETENTION_DAYS)
-          .then((pruned) => {
-            if (pruned > 0)
-              logEvent('info', 'audit_retention_pruned', {
-                rows: pruned,
-                retention_days: AUDIT_RETENTION_DAYS,
-              })
-          })
-          .catch((err) => {
-            logEvent('error', 'audit_retention_prune_error', {
-              error: err instanceof Error ? err.message : String(err),
-            })
-          })
-      }
-    },
-  )
-  registerSignalHandlers()
-  // Drain immediately so work enqueued before boot does not wait for the first tick.
-  void drain().catch((error) => {
+export type BootRuntimeSteps = {
+  recoverStuck: () => Promise<void>
+  startDrain: () => void
+  startSweeps: () => { stop: () => void }
+  registerSignals: () => void
+  drain: () => Promise<void>
+}
+
+/**
+ * Boot sequence, exported for its ordering test. Recovery runs BEFORE the
+ * first drain: a Free instance can spin down mid-job, leaving `server_jobs`
+ * rows claimed by a dead process, and the drain cannot see them until the
+ * stuck sweep requeues them.
+ */
+export async function bootWorkerRuntime(steps: BootRuntimeSteps): Promise<void> {
+  // Recovery is best-effort at boot: it must never prevent the drain timer,
+  // sweeps or signal handlers from starting. The 30s stuck sweep re-runs the
+  // same recovery once the instance is up, so a failed attempt only defers it.
+  try {
+    await steps.recoverStuck()
+  } catch (error) {
+    logEvent('error', 'worker_boot_recovery_failed', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
+  steps.startDrain()
+  sweeps = steps.startSweeps()
+  steps.registerSignals()
+  void steps.drain().catch((error) => {
     logEvent('error', 'queue_drain_error', {
       error: error instanceof Error ? error.message : String(error),
     })
+  })
+}
+
+const doBootReal = async () => {
+  await bootWorkerRuntime({
+    recoverStuck: runStuckRecovery,
+    startDrain: startDrainTimer,
+    startSweeps: () =>
+      startSweeps(
+        () => {
+          void runStuckRecovery()
+        },
+        () => {
+          if (isDbBackingOff()) return
+          void pruneOldAnalyses()
+          void pruneOldVideoConversations()
+          void pruneOldAnalysisRequestMeta()
+          void pruneOldVideos()
+          void pruneOldAiReportJobs()
+          void pruneExpiredShareTokens()
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'share_tokens_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'share_tokens_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          void pruneNotifications()
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'notifications_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'notifications_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          void pruneOrgInvites()
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'org_invites_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'org_invites_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          void pruneRateLimitBuckets()
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'rate_limit_buckets_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'rate_limit_buckets_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          void pruneOutboxEvents(TERMINAL_RETENTION_MS)
+            .then((pruned) => {
+              if (pruned > 0) logEvent('info', 'outbox_events_pruned', { rows: pruned })
+            })
+            .catch((err) => {
+              logEvent('error', 'outbox_events_prune_error', {
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          if (envBool('AUDIT_PRUNE_ENABLED')) {
+            void pruneAuditLogs(AUDIT_RETENTION_DAYS)
+              .then((pruned) => {
+                if (pruned > 0)
+                  logEvent('info', 'audit_retention_pruned', {
+                    rows: pruned,
+                    retention_days: AUDIT_RETENTION_DAYS,
+                  })
+              })
+              .catch((err) => {
+                logEvent('error', 'audit_retention_prune_error', {
+                  error: err instanceof Error ? err.message : String(err),
+                })
+              })
+          }
+        },
+      ),
+    registerSignals: registerSignalHandlers,
+    // Drain immediately so work enqueued before boot does not wait for the first tick.
+    drain,
   })
 }
 
@@ -469,10 +712,21 @@ export const bootWorkers = createIdempotentBoot(async () => {
 export async function shutdownWorkers(signal: string): Promise<void> {
   if (shuttingDown) return
   shuttingDown = true
-  logEvent('info', 'shutdown_start', { signal, timestamp: new Date().toISOString() })
+  logEvent('info', 'shutdown_start', {
+    signal,
+    analysis_in_flight: analysisInFlight,
+    report_in_flight: reportInFlight,
+    cancellations_in_flight: cancellationInFlight,
+    timestamp: new Date().toISOString(),
+  })
 
   const forceExit = setTimeout(() => {
-    logEvent('error', 'shutdown_timeout', { signal })
+    logEvent('error', 'shutdown_timeout', {
+      signal,
+      analysis_in_flight: analysisInFlight,
+      report_in_flight: reportInFlight,
+      cancellations_in_flight: cancellationInFlight,
+    })
     process.exit(1)
   }, SHUTDOWN_TIMEOUT_MS)
   forceExit.unref()
@@ -483,6 +737,23 @@ export async function shutdownWorkers(signal: string): Promise<void> {
       drainTimer = null
     }
     sweeps?.stop()
+    const drained = await waitUntilIdle(
+      () => ({
+        analysis: analysisInFlight,
+        report: reportInFlight,
+        cancellations: cancellationInFlight,
+        draining: isDraining,
+      }),
+      Math.max(0, SHUTDOWN_TIMEOUT_MS - 1000),
+    )
+    if (!drained) {
+      logEvent('warn', 'shutdown_drain_incomplete', {
+        signal,
+        analysis_in_flight: analysisInFlight,
+        report_in_flight: reportInFlight,
+        cancellations_in_flight: cancellationInFlight,
+      })
+    }
     await shutdownHistoryStore()
     logEvent('info', 'shutdown_complete', { signal, timestamp: new Date().toISOString() })
   } catch (err) {

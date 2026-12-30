@@ -9,7 +9,7 @@ interface PageHeaderProps {
 
 export default function PageHeader({ trail, title, description, actions }: PageHeaderProps) {
   return (
-    <div className="mb-7">
+    <div className="mb-7 border-b border-border pb-5">
       {trail && trail.length > 0 ? (
         <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-1.5">
           {trail.map((crumb, i) => {
@@ -21,7 +21,7 @@ export default function PageHeader({ trail, title, description, actions }: PageH
                   className={
                     isLast
                       ? 'text-meta leading-5 text-foreground'
-                      : 'text-meta leading-5 text-muted-foreground transition-colors hover:text-foreground hover:underline'
+                      : 'text-meta leading-5 text-muted-foreground'
                   }
                 >
                   {crumb}
@@ -33,7 +33,7 @@ export default function PageHeader({ trail, title, description, actions }: PageH
       ) : null}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-[30px] font-bold leading-[1.2] tracking-[-0.015em] text-foreground lg:text-[32px]">
+          <h1 className="text-[27px] font-medium leading-[1.2] tracking-[-0.035em] text-foreground lg:text-[30px]">
             {title}
           </h1>
           {description ? (

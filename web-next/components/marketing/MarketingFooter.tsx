@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import BrandMark from '@/components/BrandMark'
 import { Globe } from 'lucide-react'
 import NewsletterForm from '@/components/marketing/NewsletterForm'
 
@@ -49,11 +50,9 @@ export default function MarketingFooter() {
         <div className="grid gap-10 md:grid-cols-[1.5fr_repeat(4,minmax(0,1fr))]">
           <div>
             <Link href="/" className={`inline-flex items-center gap-2 rounded-[6px] ${focusRing}`}>
-              <span className="grid size-6 place-items-center rounded-[6px] bg-primary text-label font-bold text-primary-foreground">
-                C
-              </span>
-              <span className="text-body leading-5 font-semibold text-foreground-strong">
-                CoachXYZ
+              <BrandMark className="size-7 shrink-0" />
+              <span className="text-lead font-medium tracking-tight">
+                Coach<span className="font-pixel-circle">XYZ</span>
               </span>
             </Link>
             <blockquote className="mt-5 max-w-[280px] border-l-2 border-input pl-4 text-body italic leading-[1.6] text-muted-foreground">

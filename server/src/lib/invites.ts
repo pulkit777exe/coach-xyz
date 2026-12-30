@@ -1,8 +1,10 @@
+import { retainRows } from './retention'
 import { createHash, randomBytes } from 'node:crypto'
 import type { SQL } from 'bun'
 
 import { withHistoryStoreOrThrow } from './historyStore'
 import { inviteOrgMember, type OrgMemberInviteRole } from './orgMembers'
+import { envInt } from './env'
 
 // ── Organization invitations (§7) ───────────────────────────────────────────
 // Staff invites are token-based: cryptographically random, stored hashed,
@@ -88,8 +90,8 @@ export type AcceptInviteResult =
   { ok: true; orgAuth0Id: string; role: OrgMemberInviteRole } | { ok: false; error: string }
 
 class InviteLinkError extends Error {
-  constructor() {
-    super('invite_link_failed')
+  constructor(message = 'Invitation could not be accepted') {
+    super(message)
     this.name = 'InviteLinkError'
   }
 }
@@ -119,7 +121,20 @@ export const acceptInvite = async (
     `
         const invite = rows?.[0]
         if (!invite) return { ok: false as const, error: 'Invalid or expired invitation' }
-        // Link the caller's account (matches by users.email like direct invites).
+        const [account] = await tx<
+          { auth0_id: string; email: string | null; email_verified: boolean }[]
+        >`
+          select auth0_id, email, email_verified from coach_users
+          where auth0_id = ${callerAuth0Id} or ${callerAuth0Id} = any(linked_auth0_ids)
+          order by (auth0_id = ${callerAuth0Id}) desc limit 1
+        `
+        if (
+          !account?.email_verified ||
+          account.email?.trim().toLowerCase() !== invite.email.trim().toLowerCase()
+        ) {
+          throw new InviteLinkError('Sign in with the verified email address on your invitation.')
+        }
+        // Link the verified account that owns the invited email.
         const linked = await inviteOrgMember(
           invite.org_auth0_id,
           invite.created_by ?? callerAuth0Id,
@@ -129,9 +144,25 @@ export const acceptInvite = async (
           },
           tx as unknown as SQL,
         )
-        if (!linked) {
+        if (!linked || linked.member_auth0_id !== account.auth0_id) {
           // Force rollback so the invite token is not consumed.
           throw new InviteLinkError()
+        }
+        if (invite.role === 'player') {
+          // A player may explicitly join different academies. Only link a
+          // unique roster record in the invited academy, never another academy.
+          const candidates = await tx<{ id: string }[]>`
+            select id from students where auth0_id = ${invite.org_auth0_id}
+              and lower(trim(email)) = lower(trim(${invite.email}))
+              and (account_auth0_id is null or account_auth0_id = ${account.auth0_id})
+            limit 2 for update
+          `
+          if (candidates.length === 1 && candidates[0]) {
+            await tx`update students set account_auth0_id = ${account.auth0_id}, updated_at = now()
+              where id = ${candidates[0].id}`
+            await tx`update coach_users set role = 'player', updated_at = now()
+              where auth0_id = ${account.auth0_id}`
+          }
         }
         return {
           ok: true as const,
@@ -142,8 +173,16 @@ export const acceptInvite = async (
     )
   } catch (error) {
     if (error instanceof InviteLinkError) {
-      return { ok: false, error: 'Invitation could not be accepted' }
+      return { ok: false, error: error.message }
     }
     return { ok: false, error: 'Invitation service unavailable' }
   }
 }
+
+export const orgInviteRetentionDays = (): number => envInt('ORG_INVITE_RETENTION_DAYS', 30, 1, 3650)
+
+/**
+ * Delete old terminal/expired invites. Never deletes a pending unexpired invite.
+ */
+export const pruneOrgInvites = async (days = orgInviteRetentionDays()): Promise<number> =>
+  retainRows('org_invites', Math.max(1, Math.floor(days)))

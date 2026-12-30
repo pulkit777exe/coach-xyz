@@ -30,6 +30,7 @@ class Unavailable(EngineError):
 _lock = threading.Lock()
 _last_call = 0.0
 _blocked: dict[str, float] = {}
+_credentials_rejected_until = 0.0
 
 
 def _wait_turn() -> None:
@@ -50,11 +51,15 @@ def _retry_delay(exc) -> float | None:
 
 
 def reset() -> None:
+    global _credentials_rejected_until
     _blocked.clear()
+    _credentials_rejected_until = 0.0
 
 
 class Gemini:
     def __init__(self) -> None:
+        if time.monotonic() < _credentials_rejected_until:
+            raise Unavailable("Gemini credentials were rejected", retry_after=3600)
         s = config.settings
         if not s.gemini_key:
             raise Unavailable("GEMINI_API_KEY is not configured", retry_after=3600)
@@ -93,6 +98,9 @@ class Gemini:
 
     def _call(self, fn):
         """Run fn(model) over the model chain. Returns (model, result)."""
+        global _credentials_rejected_until
+        if time.monotonic() < _credentials_rejected_until:
+            raise Unavailable("Gemini credentials were rejected", retry_after=3600)
         models = self._models()
         if not models:
             wait = max(0.0, min(_blocked.values(), default=0) - time.monotonic())
@@ -111,6 +119,14 @@ class Gemini:
                     code = getattr(exc, "code", None)
                     text = str(exc)
                     last = f"{model}: {code or type(exc).__name__}"
+                    if code == 401:
+                        _credentials_rejected_until = time.monotonic() + 3600
+                        log.warning(
+                            "Gemini credentials rejected; model review disabled temporarily"
+                        )
+                        raise Unavailable(
+                            "Gemini credentials were rejected", retry_after=3600
+                        ) from None
                     if code in (429, 503):
                         delay = _retry_delay(exc)
                         daily = "PerDay" in text or "limit: 0" in text
@@ -122,9 +138,13 @@ class Gemini:
                         )
                     elif code in (400, 403, 404):
                         _blocked[model] = time.monotonic() + 1800
-                        log.warning("model %s rejected: %s", model, text[:200])
+                        log.warning("model %s rejected with code %s", model, code)
                     else:
-                        log.warning("gemini call failed on %s: %s", model, text[:200])
+                        log.warning(
+                            "Gemini call failed on %s with code %s",
+                            model,
+                            code or type(exc).__name__,
+                        )
                     break
         raise Unavailable(f"Gemini request failed ({last})")
 
@@ -140,23 +160,30 @@ class Gemini:
         uploaded = self.client.files.upload(
             file=path, config={"mime_type": "video/mp4"}
         )
-        deadline = time.monotonic() + 120
-        while uploaded.state == t.FileState.PROCESSING and time.monotonic() < deadline:
-            time.sleep(2)
-            uploaded = self.client.files.get(name=uploaded.name)
-        if uploaded.state != t.FileState.ACTIVE:
-            raise Unavailable("Gemini could not process the video upload")
-        return t.Part(
-            file_data=t.FileData(file_uri=uploaded.uri, mime_type="video/mp4"),
-            video_metadata=meta,
-        ), uploaded.name
+        name = uploaded.name
+        try:
+            deadline = time.monotonic() + 120
+            while (
+                uploaded.state == t.FileState.PROCESSING and time.monotonic() < deadline
+            ):
+                time.sleep(2)
+                uploaded = self.client.files.get(name=name)
+            if uploaded.state != t.FileState.ACTIVE:
+                raise Unavailable("Gemini could not process the video upload")
+            return t.Part(
+                file_data=t.FileData(file_uri=uploaded.uri, mime_type="video/mp4"),
+                video_metadata=meta,
+            ), name
+        except BaseException:
+            self.drop_file(name)
+            raise
 
     def drop_file(self, name: str | None) -> None:
         if name:
             try:
                 self.client.files.delete(name=name)
-            except Exception:  # noqa: S110, BLE001
-                pass
+            except Exception:  # noqa: BLE001
+                log.warning("could not remove provider upload", exc_info=False)
 
     def structured(
         self, contents, schema, system: str | None = None, video: bool = False

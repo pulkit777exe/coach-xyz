@@ -1,6 +1,7 @@
 import json
 import shutil
 import subprocess
+import threading
 
 import pytest
 
@@ -50,6 +51,41 @@ def test_scan_orders_players_left_to_right_and_keeps_a_signature(video):
     assert [p["player_index"] for p in found] == [1, 2]
     assert found[0]["bbox"]["x_min"] < found[1]["bbox"]["x_min"]
     assert all(p["signature"] and p["crop_base64"] for p in found)
+
+
+def test_scan_discovers_players_who_enter_later(tmp_path):
+    import numpy as np
+
+    from core.video import FFmpegWriter
+
+    path = str(tmp_path / "entrants.mp4")
+    with FFmpegWriter(path, fakes.W, fakes.H, fakes.FPS) as writer:
+        for i in range(fakes.FPS * 4):
+            t = i / fakes.FPS
+            frame = np.full((fakes.H, fakes.W, 3), 60, np.uint8)
+            if t < 2:
+                fakes.draw_player(frame, 120, fakes.RED, [], t)
+            else:
+                fakes.draw_player(frame, 520, fakes.BLUE, [], t)
+            writer.write(frame)
+    players = people.scan(path, fakes.FakePose())
+    assert len(players) == 2
+    assert any(player["first_seen"] >= 1.5 for player in players)
+
+
+def test_role_specific_pack_changes_events_and_does_not_invent_scores():
+    defender = sports.load_for_role("football", "defender")
+    bowler = sports.load_for_role("cricket", "fast_bowler")
+    assert defender.primary_role == "Defender"
+    assert "closeout" in defender.event_types and "shot" not in defender.event_types
+    assert "delivery" in bowler.event_types and "drive" not in bowler.event_types
+    assert all(
+        criterion.ideal is None and criterion.weight == 0
+        for criterion in bowler.criteria
+    )
+    assert defender.checksum != sports.load("football").checksum
+    with pytest.raises(ValueError):
+        sports.load_for_role("football", "wicketkeeper")
 
 
 def test_proxy_keeps_source_timing_after_a_skipped_video_span(video, tmp_path):
@@ -171,6 +207,10 @@ def test_outputs_are_published_as_artifacts_and_the_video_plays(video, wait, tmp
         "analysis.mp4",
         "thumbs/event_1.jpg",
     } <= names
+    started = [
+        e["data"] for e in events.read("j2") if e["type"] == "stage.started"
+    ]
+    assert started and all(item.get("version") for item in started)
     path = storage.backend().path(storage.result_key("j2", "analysis.mp4"))
     probe = subprocess.run(
         [
@@ -210,6 +250,33 @@ def test_outputs_are_published_as_artifacts_and_the_video_plays(video, wait, tmp
         storage.backend().path(storage.result_key("j2", "manifest.json")).read_text()
     )
     assert manifest["sport_pack"]["sha256"] and manifest["prompt"]["hash"]
+    assert manifest["stages"]["track"] == "2"
+    assert len(manifest["pipeline_contract"]) == 64
+    assert manifest["checkpoints"] == {
+        "track": "miss",
+        "judge": "miss",
+        "matchup": "miss",
+    }
+
+
+def test_second_run_hits_stage_checkpoints(video, wait):
+    p = params(video)
+    jobs.create("j-cache-1", p)
+    assert wait("j-cache-1")["state"] == "completed"
+    jobs.create("j-cache-2", p)
+    assert wait("j-cache-2")["state"] == "completed"
+    manifest = json.loads(
+        storage.backend()
+        .path(storage.result_key("j-cache-2", "manifest.json"))
+        .read_text()
+    )
+    # The second run reuses track, judge and matchup intermediates keyed by
+    # content + stage version.
+    assert manifest["checkpoints"] == {
+        "track": "hit",
+        "judge": "hit",
+        "matchup": "hit",
+    }
 
 
 def test_research_mode_is_fail_closed_and_stamped_on_the_manifest(video, wait):
@@ -366,12 +433,18 @@ def test_unreadable_video_fails_with_a_retryable_flag(tmp_path, wait):
     assert types("j5")[-1] == "job.failed"
 
 
-def test_cancel_a_queued_job_and_retry_it(video, wait, monkeypatch):
-    jobs.pool().submit(lambda: __import__("time").sleep(1.0))  # occupy the only worker
-    jobs.create("j6", params(video, render=False))
-    assert jobs.cancel("j6")["state"] == "cancelled"
-    assert types("j6")[-1] == "job.cancelled"
-    jobs.retry("j6")
+def test_cancel_a_queued_job_and_retry_it(video, wait):
+    # Hold the only worker until cancellation and retry have been recorded.
+    # A fixed sleep races video scanning on slower or busy test machines.
+    release = threading.Event()
+    jobs.pool().submit(release.wait)
+    try:
+        jobs.create("j6", params(video, render=False))
+        assert jobs.cancel("j6")["state"] == "cancelled"
+        assert types("j6")[-1] == "job.cancelled"
+        jobs.retry("j6")
+    finally:
+        release.set()
     assert wait("j6")["state"] == "completed"
 
 

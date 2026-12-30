@@ -98,7 +98,7 @@ const click = async (needle: string) => {
 }
 
 const STUDENTS = [
-  { id: 's-1', full_name: 'Ada Lovelace', sport: 'soccer', status: 'active' },
+  { id: 's-1', full_name: 'Ada Lovelace', sport: 'football', status: 'active' },
   { id: 's-2', full_name: 'Grace Hopper', sport: 'basketball', status: 'active' },
 ]
 

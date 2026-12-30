@@ -35,6 +35,7 @@ import type { ChartConfig } from '@/components/9ui/ui/chart'
 import { Spinner } from './Spinner'
 import StudentFormDialog from './StudentFormDialog'
 import ObjectivesSection from './ObjectivesSection'
+import RecordsImportDialog from './RecordsImportDialog'
 import PlansSection from './PlansSection'
 import WellnessSection from './WellnessSection'
 import StudentProfileHeader from './StudentProfileHeader'
@@ -47,6 +48,7 @@ import type {
 } from '@/lib/org/types'
 import type { DashboardAnalysis } from '@/lib/library'
 import type { CoachAIError } from '@/lib/data/errors'
+import { orgAddPerformanceMetric } from '@/lib/org/student'
 import { orgDeleteStudent } from '@/lib/org/students'
 import { useStudentProfileData } from '@/lib/useStudentProfileData'
 import { formatDateLong, formatDateMed, formatDateShort } from '@/lib/date'
@@ -453,6 +455,34 @@ export default function StudentProfile({
           <WellnessSection auth0Id={auth0Id} studentId={student_.id} canWrite={canWrite} />
         </div>
 
+        {canWrite ? (
+          <div className="mb-3">
+            <RecordsImportDialog
+              label="metrics"
+              headers={['metric_key', 'metric_value', 'unit', 'measured_at']}
+              required={['metric_key', 'metric_value', 'measured_at']}
+              example={['sprint_time', '5.2', 's', '2026-01-01T12:00:00Z']}
+              validate={(row) =>
+                row.metric_key &&
+                row.metric_value &&
+                Number.isFinite(Number(row.metric_value)) &&
+                /^\d{4}-\d{2}-\d{2}/.test(row.measured_at ?? '') &&
+                Number.isFinite(Date.parse(row.measured_at ?? ''))
+                  ? null
+                  : 'Metric key, finite numeric value and ISO measurement timestamp are required.'
+              }
+              save={(row) =>
+                orgAddPerformanceMetric(auth0Id, student_.id, {
+                  metric_key: row.metric_key ?? '',
+                  metric_value: Number(row.metric_value),
+                  unit: row.unit || null,
+                  measured_at: row.measured_at,
+                })
+              }
+              onSaved={refresh}
+            />
+          </div>
+        ) : null}
         {/* Log metric — form only for player.manage; the logged list stays readable */}
         {(canWrite || manualPoints.length > 0) && (
           <div className="border-border bg-card mt-4 rounded-[6px] border p-4">

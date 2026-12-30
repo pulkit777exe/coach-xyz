@@ -73,6 +73,23 @@ describe('parseEventStream', () => {
     expect(res.body!.locked).toBe(false)
   })
 
+  it('cancels the source when a consumer stops after a terminal event', async () => {
+    let cancelled = false
+    const res = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"done":true}\n'))
+        },
+        cancel() {
+          cancelled = true
+        },
+      }),
+    )
+    for await (const _event of parseEventStream(res)) break
+    expect(cancelled).toBe(true)
+    expect(res.body?.locked).toBe(false)
+  })
+
   it('throws TimeoutError when idleMs elapses without a chunk', async () => {
     const stream = new ReadableStream<Uint8Array>({
       start() {

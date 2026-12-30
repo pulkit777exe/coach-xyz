@@ -4,7 +4,7 @@
 // infra. The persistence seam stays in ./findings (history rows); it
 // imports these, and re-exports them so existing importers keep working.
 
-import type { FindingRecord, StoredFinding } from './findings'
+import type { FindingRecord, StoredFinding } from './findingsTypes'
 import { UUID_PARAM_RE } from '../types'
 
 export const REVIEW_STATES = ['auto', 'approved', 'flagged'] as const

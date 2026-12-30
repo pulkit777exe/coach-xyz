@@ -8,6 +8,7 @@ import {
   resolveJobRoute,
   type CapabilitySet,
 } from '../src/lib/capability'
+import { mintAttributionToken } from '../src/lib/attribution'
 import { buildError } from '../src/lib/errors'
 import type { ServerJob } from '../src/lib/jobs'
 
@@ -58,7 +59,15 @@ describe('gateRateLimit', () => {
 })
 
 describe('resolveJobRoute', () => {
-  const job = { server_job_id: 'srv-1', engine_job_id: 'eng-1', owner_ids: [] } as ServerJob
+  const job: ServerJob = {
+    server_job_id: 'srv-1',
+    engine_job_id: 'eng-1',
+    owner_ids: [],
+    session_token: null,
+    player_index: null,
+    model: 'fixture',
+    created_at: 0,
+  }
 
   test('missing jobs map to 404 JOB_NOT_FOUND', async () => {
     const box: { status?: number | string } = {}
@@ -71,6 +80,129 @@ describe('resolveJobRoute', () => {
       expect(resolved.body).toMatchObject({ code: 'JOB_NOT_FOUND' })
     } else {
       throw new Error('expected the resolve to fail')
+    }
+  })
+
+  test('coach-uploaded media is accessible only to the roster-linked athlete', async () => {
+    const previous = process.env.SERVICE_TOKEN
+    process.env.SERVICE_TOKEN = 'capability-test-secret'
+    try {
+      const token = mintAttributionToken('player')!.token
+      const req = new Request(`http://localhost/api/download/job?attribution=${token}`)
+      const owned = { ...job, owner_ids: ['coach'] }
+      const deps = {
+        getJob: async () => owned,
+        getAnalysisOwner: async () => ({
+          auth0_id: 'coach',
+          requested_by: 'coach',
+          student_id: 'student-1',
+        }),
+        resolvePlayerScope: async () => ({
+          accountAuth0Id: 'player',
+          student: { id: 'student-1' },
+          coachAuth0Id: 'coach',
+        }),
+      }
+      expect(await resolveJobRoute('srv-1', req, {}, deps, { allowQuery: true })).toMatchObject({
+        ok: true,
+        callerSub: 'player',
+      })
+      expect(
+        await resolveJobRoute(
+          'srv-1',
+          req,
+          {},
+          {
+            ...deps,
+            resolvePlayerScope: async () => ({
+              accountAuth0Id: 'player',
+              student: { id: 'student-2' },
+              coachAuth0Id: 'coach',
+            }),
+          },
+          { allowQuery: true },
+        ),
+      ).toMatchObject({ ok: false, status: 403 })
+      expect(
+        await resolveJobRoute(
+          'srv-1',
+          req,
+          {},
+          {
+            ...deps,
+            resolvePlayerScope: async () => ({
+              accountAuth0Id: 'player',
+              student: { id: 'student-1' },
+              coachAuth0Id: 'other-org',
+            }),
+          },
+          { allowQuery: true },
+        ),
+      ).toMatchObject({ ok: false, status: 403 })
+    } finally {
+      if (previous === undefined) delete process.env.SERVICE_TOKEN
+      else process.env.SERVICE_TOKEN = previous
+    }
+  })
+
+  test('former requesters lose media access, while current staff can read team clips', async () => {
+    const previous = process.env.SERVICE_TOKEN
+    process.env.SERVICE_TOKEN = 'capability-test-secret'
+    try {
+      const token = mintAttributionToken('staff')!.token
+      const req = new Request('http://localhost/api/chat', { headers: { 'x-attribution': token } })
+      const owned = { ...job, owner_ids: ['org', 'staff'] }
+      const deps = {
+        getJob: async () => owned,
+        getAnalysisOwner: async () => ({
+          auth0_id: 'org',
+          requested_by: 'staff',
+          student_id: 'student-1',
+        }),
+        resolvePlayerScope: async () => ({
+          accountAuth0Id: 'staff',
+          student: { id: 'student-2' },
+          coachAuth0Id: 'other-org',
+        }),
+        getStudent: async () => ({ team_id: 'team-1' }) as never,
+        resolveCaller: async () =>
+          ({ role: null, can: () => false, canSeeTeam: () => false }) as never,
+      }
+      expect(await resolveJobRoute('srv-1', req, {}, deps)).toMatchObject({
+        ok: false,
+        status: 403,
+      })
+      expect(
+        await resolveJobRoute(
+          'srv-1',
+          req,
+          {},
+          {
+            ...deps,
+            resolveCaller: async () =>
+              ({
+                role: 'head_coach',
+                can: () => true,
+                canSeeTeam: (id: string) => id === 'team-1',
+              }) as never,
+          },
+        ),
+      ).toMatchObject({ ok: true, callerSub: 'staff' })
+      expect(
+        await resolveJobRoute(
+          'srv-1',
+          req,
+          {},
+          {
+            ...deps,
+            resolveCaller: async () =>
+              ({ role: 'player', can: () => true, canSeeTeam: () => true }) as never,
+          },
+        ),
+      ).toMatchObject({ ok: false, status: 403 })
+    } finally {
+      if (previous === undefined) delete process.env.SERVICE_TOKEN
+      else process.env.SERVICE_TOKEN = previous
     }
   })
 

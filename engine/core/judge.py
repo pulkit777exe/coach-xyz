@@ -10,13 +10,24 @@ import math
 import os
 import tempfile
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from . import config, failures, llm, measure, prompts, provenance, sports, video
+from . import (
+    config,
+    failures,
+    llm,
+    measure,
+    prompts,
+    provenance,
+    providers,
+    sports,
+    video,
+)
 from .errors import Cancelled
 from .motion import Candidate
 from .sports import KNOWN, Pack
@@ -235,7 +246,7 @@ def review(
     path: str,
     *,
     sport_known: bool,
-    make_llm=llm.default,
+    make_llm: Callable[[], providers.LLMProvider] = llm.default,
     workdir: str | None = None,
     cancelled=lambda: None,
 ) -> Judgement:

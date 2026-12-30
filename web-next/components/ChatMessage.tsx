@@ -112,7 +112,7 @@ function renderContent(
     }
     if (onSeekTo && timestampRefs) {
       const tsMatch = part.match(/^(\d+\.?\d*)s$/)
-      if (tsMatch) {
+      if (tsMatch?.[1]) {
         const ts = parseFloat(tsMatch[1])
         return (
           <button

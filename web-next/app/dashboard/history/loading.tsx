@@ -1,4 +1,4 @@
-import { Slide } from 'loading-dev'
+import BrandMark from '@/components/BrandMark'
 
 export default function HistoryLoading() {
   return (
@@ -7,7 +7,7 @@ export default function HistoryLoading() {
       role="status"
       aria-label="Loading"
     >
-      <Slide size={48} />
+      <BrandMark className="size-12" loading />
     </div>
   )
 }

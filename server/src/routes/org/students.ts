@@ -14,10 +14,9 @@ import {
 } from '../../lib/orgReports'
 import {
   MAX_IMPORT_ROWS,
-  isDate,
+  isCalendarDate,
   isIsoDate,
   validateStudentRow,
-  type ImportRow,
 } from '../../lib/orgValidate'
 import { linkAnalysisToStudent as defaultLinkAnalysisToStudent } from '../../lib/analyses'
 import { auditOrg, authorizeOrg as defaultAuthorizeOrg } from '../../lib/orgRoute'
@@ -135,22 +134,30 @@ export const studentsRoute = (deps: StudentsRouteDeps = {}) => {
       .post('/api/org/:auth0Id/students', async ({ params, body, request, set }) => {
         const { auth0Id } = params
         const audit = auditOrg(request, auth0Id)
+        if (!body || typeof body !== 'object' || Array.isArray(body))
+          return badRequest(set, 'Invalid student request body.')
         const input = parseStudentInput(body as Record<string, unknown>)
 
-        if (!input.full_name || typeof input.full_name !== 'string') {
+        if (typeof input.full_name !== 'string' || !input.full_name.trim()) {
           return badRequest(set, 'Missing required field: full_name')
         }
         if (input.status !== undefined && !STUDENT_STATUS_SET.has(input.status as string)) {
           return badRequest(set, `status must be one of ${[...STUDENT_STATUS_SET].join(', ')}`)
         }
-        if (input.jersey_number !== undefined && typeof input.jersey_number !== 'number') {
+        if (
+          input.jersey_number !== undefined &&
+          (typeof input.jersey_number !== 'number' ||
+            !Number.isInteger(input.jersey_number) ||
+            input.jersey_number < 0 ||
+            input.jersey_number > 2147483647)
+        ) {
           return badRequest(set, 'jersey_number must be a number')
         }
-        if (input.date_of_birth !== undefined && !isDate(input.date_of_birth)) {
+        if (input.date_of_birth !== undefined && !isCalendarDate(input.date_of_birth)) {
           set.status = 400
           return buildError('INVALID_REQUEST', 'date_of_birth must be YYYY-MM-DD', false)
         }
-        if (input.joined_on !== undefined && !isDate(input.joined_on)) {
+        if (input.joined_on !== undefined && !isCalendarDate(input.joined_on)) {
           set.status = 400
           return buildError('INVALID_REQUEST', 'joined_on must be YYYY-MM-DD', false)
         }
@@ -166,7 +173,7 @@ export const studentsRoute = (deps: StudentsRouteDeps = {}) => {
           // players under that team unless another is chosen.
           const pre = await authorizeOrg(request, auth0Id, 'player.read')
           if (pre.ok && pre.caller.role !== 'owner' && pre.caller.teamIds.length === 1) {
-            effectiveTeamId = pre.caller.teamIds[0]
+            effectiveTeamId = pre.caller.teamIds[0] ?? null
           }
         }
 
@@ -221,8 +228,13 @@ export const studentsRoute = (deps: StudentsRouteDeps = {}) => {
           return auth.body
         }
 
+        if (!body || typeof body !== 'object' || Array.isArray(body))
+          return badRequest(set, 'Invalid student request body.')
         const input = parseStudentInput(body as Record<string, unknown>)
-        if (input.full_name !== undefined && typeof input.full_name !== 'string') {
+        if (
+          input.full_name !== undefined &&
+          (typeof input.full_name !== 'string' || !input.full_name.trim())
+        ) {
           set.status = 400
           return buildError('INVALID_REQUEST', 'full_name must be a string', false)
         }
@@ -237,7 +249,10 @@ export const studentsRoute = (deps: StudentsRouteDeps = {}) => {
         if (
           input.jersey_number !== undefined &&
           input.jersey_number !== null &&
-          typeof input.jersey_number !== 'number'
+          (typeof input.jersey_number !== 'number' ||
+            !Number.isInteger(input.jersey_number) ||
+            input.jersey_number < 0 ||
+            input.jersey_number > 2147483647)
         ) {
           set.status = 400
           return buildError('INVALID_REQUEST', 'jersey_number must be a number', false)
@@ -245,12 +260,16 @@ export const studentsRoute = (deps: StudentsRouteDeps = {}) => {
         if (
           input.date_of_birth !== undefined &&
           input.date_of_birth !== null &&
-          !isDate(input.date_of_birth)
+          !isCalendarDate(input.date_of_birth)
         ) {
           set.status = 400
           return buildError('INVALID_REQUEST', 'date_of_birth must be YYYY-MM-DD', false)
         }
-        if (input.joined_on !== undefined && input.joined_on !== null && !isDate(input.joined_on)) {
+        if (
+          input.joined_on !== undefined &&
+          input.joined_on !== null &&
+          !isCalendarDate(input.joined_on)
+        ) {
           set.status = 400
           return buildError('INVALID_REQUEST', 'joined_on must be YYYY-MM-DD', false)
         }
@@ -319,18 +338,31 @@ export const studentsRoute = (deps: StudentsRouteDeps = {}) => {
           set.status = 403
           return buildError('FORBIDDEN', 'Not allowed', false)
         }
-        // Team-scoped coaches: fail-closed without a clear team target.
-        if (caller.role !== 'owner' && caller.teamIds.length !== 1) {
-          set.status = 403
-          return buildError(
-            'FORBIDDEN',
-            caller.teamIds.length === 0
-              ? 'Team scope required for this action'
-              : 'Bulk import requires a single-team scope; import into one team at a time',
-            false,
-          )
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return badRequest(set, 'Import body must be an object')
         }
-        const importTeamId = caller.role === 'owner' ? null : (caller.teamIds[0] ?? null)
+        const {
+          rows,
+          team_id,
+          preview = false,
+        } = body as {
+          rows?: unknown[]
+          team_id?: unknown
+          preview?: unknown
+        }
+        if (typeof preview !== 'boolean') return badRequest(set, 'preview must be a boolean')
+        const team = await resolveTeamId(auth0Id, team_id)
+        if (!team.ok) return badRequest(set, team.error)
+        const importTeamId =
+          team.teamId ??
+          (caller.role !== 'owner' && caller.teamIds.length === 1 ? caller.teamIds[0] : null)
+        if (
+          (importTeamId && !caller.canAccessTeam(importTeamId)) ||
+          (!importTeamId && caller.role !== 'owner')
+        ) {
+          set.status = 403
+          return buildError('FORBIDDEN', 'Choose a team you manage', false)
+        }
         const importLimit = await checkLimit({
           key: `rl:import:${auth0Id}`,
           limit: 10,
@@ -340,7 +372,6 @@ export const studentsRoute = (deps: StudentsRouteDeps = {}) => {
           set.status = 429
           return buildError('RATE_LIMITED', 'Import rate limit reached. Try again later.', true)
         }
-        const { rows } = body as { rows?: unknown[] }
         if (!Array.isArray(rows) || rows.length === 0) {
           set.status = 400
           return buildError('INVALID_REQUEST', 'rows must be a non-empty array', false)
@@ -350,34 +381,36 @@ export const studentsRoute = (deps: StudentsRouteDeps = {}) => {
           return buildError('INVALID_REQUEST', `Maximum ${MAX_IMPORT_ROWS} rows per import`, false)
         }
 
-        const validated: Array<{ cleaned: Record<string, unknown> }> = []
+        const validated: Array<{ cleaned: Record<string, unknown>; row_index: number }> = []
         const failed: Array<{ row_index: number; reason: string }> = []
 
         for (let i = 0; i < rows.length; i++) {
-          const row = rows[i] as ImportRow
+          const row = rows[i]
           const result = validateStudentRow(row)
           if (result.ok) {
             const cleaned = { ...result.cleaned }
             if (importTeamId) cleaned.team_id = importTeamId
-            validated.push({ cleaned })
+            validated.push({ cleaned, row_index: i })
           } else {
             failed.push({ row_index: i, reason: result.reason })
           }
         }
 
-        if (validated.length === 0) {
-          set.status = 400
-          return { imported: 0, failed, duplicates_skipped: 0 }
+        const importResult = await importStudents(auth0Id, validated, preview)
+        if (!preview && importResult.imported > 0) {
+          auditOrg(request, auth0Id)('player.created', 'student_import', null, {
+            count: importResult.imported,
+            team_id: importTeamId,
+          })
         }
-
-        const importResult = await importStudents(auth0Id, validated)
-        // Merge pre-validation failures with data-layer failures
-        importResult.failed = [...failed, ...importResult.failed]
-
+        const failures = [...failed, ...importResult.failed].sort(
+          (a, b) => a.row_index - b.row_index,
+        )
         set.status = 200
         return {
-          imported: importResult.imported,
-          failed: importResult.failed,
+          imported: preview ? 0 : importResult.imported,
+          ...(preview ? { would_import: importResult.imported } : {}),
+          failed: failures,
           duplicates_skipped: importResult.duplicates_skipped,
         }
       })
@@ -412,8 +445,10 @@ export const studentsRoute = (deps: StudentsRouteDeps = {}) => {
         '/api/org/:auth0Id/students/:id/performance',
         async ({ params, body, request, set }) => {
           const { auth0Id, id } = params
+          if (!body || typeof body !== 'object' || Array.isArray(body))
+            return badRequest(set, 'Invalid performance metric body.')
           const { metric_key, metric_value, unit, measured_at } = body as Record<string, unknown>
-          if (!metric_key || typeof metric_key !== 'string') {
+          if (typeof metric_key !== 'string' || !metric_key.trim()) {
             set.status = 400
             return buildError('INVALID_REQUEST', 'Missing required field: metric_key', false)
           }

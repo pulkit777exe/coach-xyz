@@ -70,7 +70,7 @@ function localDateTimeKey(iso: string) {
   return toISODate(d)
 }
 
-const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const WEEKDAY_LABELS: [string, ...string[]] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 /** Rotate weekday labels + calendar offset so weeks can start on Monday. */
 export function orderedWeekdays(mondayFirst: boolean): string[] {
@@ -92,7 +92,7 @@ export default function ScheduleClient({
   initialEvents: ScheduleEvent[]
   /** True when the server-side initial fetch failed; shows an honest error state. */
   initialLoadFailed?: boolean
-  /** attendance.write — false renders the calendar read-only (analyst/medical). */
+  /** schedule.manage — false renders the calendar read-only. */
   canWrite?: boolean
 }) {
   const today = new Date()

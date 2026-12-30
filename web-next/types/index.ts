@@ -1,16 +1,22 @@
 // ── Shared API Types ──────────────────────────────────────────────────────────
 // These types mirror the server/src/types/index.ts (source of truth).
 // Frontend adds "idle" and "error" states for UI state management.
-
-export const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
+// Runtime values (upload caps) live in lib/uploadLimits.ts so this stays type-only.
 
 export type Player = {
   player_index: number
   confidence: number
   crop_base64: string
+  frame_timestamp?: number
+  first_seen?: number
+  last_seen?: number
 }
 
 export type ScanResult = {
+  sport?: string
+  analysis_role?: string
+  selected_player_indices?: number[]
+  analysis_group_id?: string
   session_token: string
   video_key: string
   /** Camera perspective this upload was scanned as (engine-normalized). */
@@ -86,6 +92,7 @@ export type CameraAngleGuidance = {
 
 export type Finding = {
   id: string
+  coach_correction?: string | null
   category?: string
   start_ms?: number
   end_ms?: number
@@ -318,6 +325,7 @@ export type AnalysisSummary = {
   schema_version?: number
   sport: string
   action_id?: string | null
+  analysis_role?: string | null
   sport_pack_version?: string | number | null
   player_name?: string
   session_date?: string | null

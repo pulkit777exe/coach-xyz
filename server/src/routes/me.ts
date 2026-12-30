@@ -4,32 +4,24 @@ import { badRequest, buildError } from '../lib/errors'
 import { SESSION_TOKEN_RE } from '../types'
 import { getUserByAuth0Id, updateUserProfile, resolveAuth0Id } from '../lib/users'
 import { admitAnalysis } from '../lib/admission'
-import {
-  decidePlayerAnalysis,
-  resolvePlayerScope,
-  withPlayerScope,
-  withVerified,
-} from '../lib/playerScope'
+import { decidePlayerAnalysis, resolvePlayerScope, withVerified } from '../lib/playerScope'
 import { readJsonBody } from '../lib/capability'
-import { attendanceSummary, listAttendance, listSchedule } from '../lib/orgAttendance'
-import {
-  getReport,
-  getStudentAnalyses,
-  getStudentPerformanceSeries,
-  listReports,
-} from '../lib/orgReports'
-import { listObjectives } from '../lib/orgObjectives'
 import { serviceGuard } from '../lib/serviceGuard'
-import { redactWellness } from '../lib/permissions'
 import { listMembershipsForUser } from '../lib/orgMembers'
 import { mintAttributionToken } from '../lib/attribution'
 import { checkLimit } from '../lib/ratelimit'
 import { acceptInvite } from '../lib/invites'
 import { auditRoute } from '../lib/audit'
+import { mePrivacyRoute } from './me/privacy'
+import { mePlayerRoute } from './me/player'
 import { logEvent } from '../lib/log'
+import { envInt } from '../lib/env'
+import { evaluateFeatureFlags } from '../lib/featureFlags'
 
 export default new Elysia()
   .use(serviceGuard)
+  .use(mePrivacyRoute())
+  .use(mePlayerRoute())
 
   // Org context: which orgs does the verified caller belong to (as owner or
   // member)? The web app uses the primary one to scope every /api/org|email and
@@ -49,7 +41,11 @@ export default new Elysia()
   // Own profile: user record + linked student (if any)
   .get('/api/me/profile', async ({ request, set }) => {
     return withVerified(request, set, async (verified) => {
-      const { accountAuth0Id, student, coachAuth0Id } = await resolvePlayerScope(verified)
+      const { accountAuth0Id, student, coachAuth0Id } = await resolvePlayerScope(
+        verified,
+        undefined,
+        request.headers.get('x-player-org'),
+      )
       const user = await getUserByAuth0Id(accountAuth0Id)
 
       set.status = 200
@@ -60,6 +56,8 @@ export default new Elysia()
   // Update own profile (name, nickname, picture)
   .put('/api/me/profile', async ({ body, request, set }) => {
     return withVerified(request, set, async (verified) => {
+      if (!body || typeof body !== 'object' || Array.isArray(body))
+        return badRequest(set, 'Invalid profile request body.')
       const { name, nickname, picture } = body as Record<string, unknown>
       if (
         (name !== undefined && name !== null && typeof name !== 'string') ||
@@ -88,137 +86,6 @@ export default new Elysia()
       set.status = 200
       return { user }
     })
-  })
-
-  // Own attendance history + summary (joined with the linked player scope)
-  .get('/api/me/attendance', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { records: [], summary: null, linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const url = new URL(request.url)
-        const from = url.searchParams.get('from') ?? undefined
-        const to = url.searchParams.get('to') ?? undefined
-
-        const [records, summary] = await Promise.all([
-          listAttendance(coachAuth0Id, { from, to, studentId: student.id }),
-          attendanceSummary(coachAuth0Id, { from, to, studentId: student.id }),
-        ])
-
-        set.status = 200
-        return { records, summary, linked: true }
-      },
-    )
-  })
-
-  // Team schedule (all events for the owning coach's org)
-  .get('/api/me/schedule', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { events: [], linked: false },
-      async ({ coachAuth0Id }) => {
-        const url = new URL(request.url)
-        const from = url.searchParams.get('from') ?? undefined
-        const to = url.searchParams.get('to') ?? undefined
-
-        const events = await listSchedule(coachAuth0Id, { from, to })
-        set.status = 200
-        return { events, linked: true }
-      },
-    )
-  })
-
-  // Own performance trends (analysis form scores + any manual metrics)
-  .get('/api/me/performance', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { points: [], linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const url = new URL(request.url)
-        const from = url.searchParams.get('from') ?? undefined
-        const to = url.searchParams.get('to') ?? undefined
-
-        const points = await getStudentPerformanceSeries(coachAuth0Id, student.id, {
-          from,
-          to,
-        })
-        set.status = 200
-        return { points, linked: true }
-      },
-    )
-  })
-
-  // Own training objectives (read-only player view of the coaching loop)
-  .get('/api/me/objectives', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { objectives: [], linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const objectives = await listObjectives(coachAuth0Id, { studentId: student.id })
-        set.status = 200
-        return { objectives, linked: true }
-      },
-    )
-  })
-
-  // Own analyses (analysis_history rows linked to the player's student row)
-  .get('/api/me/analyses', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { analyses: [], linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const url = new URL(request.url)
-        const limit = Math.min(Number(url.searchParams.get('limit') || 50), 100)
-
-        const analyses = await getStudentAnalyses(coachAuth0Id, student.id, limit)
-        // Player scope never carries wellness signals (§5) — strip injury_risk.
-        set.status = 200
-        return {
-          analyses: analyses.map((a) => ({
-            ...a,
-            summary_json: redactWellness(a.summary_json),
-          })),
-          linked: true,
-        }
-      },
-    )
-  })
-
-  // Reports that mention me (student-scoped)
-  .get('/api/me/reports', async ({ request, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { reports: [], linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const reports = await listReports(coachAuth0Id, { studentId: student.id })
-        set.status = 200
-        return { reports, linked: true }
-      },
-    )
-  })
-
-  .get('/api/me/reports/:id', async ({ request, params, set }) => {
-    return withPlayerScope(
-      request,
-      set,
-      { report: null, linked: false },
-      async ({ student, coachAuth0Id }) => {
-        const report = await getReport(coachAuth0Id, params.id)
-        if (!report || report.student_id !== student.id) {
-          set.status = 404
-          return buildError('NOT_FOUND', 'Report not found', false)
-        }
-
-        set.status = 200
-        return { report, linked: true }
-      },
-    )
   })
 
   // Self-scoped analysis kickoff: the player uploads/scans a video through the
@@ -265,7 +132,11 @@ export default new Elysia()
       const videoKey = typeof videoKeyRaw === 'string' ? videoKeyRaw : null
       const angle = typeof angleRaw === 'string' ? angleRaw : null
 
-      const scope = await resolvePlayerScope(verified)
+      const scope = await resolvePlayerScope(
+        verified,
+        undefined,
+        request.headers.get('x-player-org'),
+      )
       const decision = decidePlayerAnalysis({
         verifiedAuth0Id: verified,
         playerScope: scope,
@@ -286,6 +157,8 @@ export default new Elysia()
             player_index: playerIndex,
             video_key: videoKey,
             angle,
+            sport: body.sport as string | null,
+            analysis_role: body.analysis_role as string | null,
           },
           roster: {
             coachAuth0Id: decision.coachAuth0Id,
@@ -351,6 +224,16 @@ export default new Elysia()
     })
   })
 
+  // Server-evaluated feature flags for staged rollouts and kill switches.
+  // Flags are bucketed by the verified account id; configuration never comes
+  // from the browser.
+  .get('/api/me/features', async ({ request, set }) => {
+    return withVerified(request, set, async (verified) => {
+      set.status = 200
+      return { flags: evaluateFeatureFlags(verified) }
+    })
+  })
+
   // Mint a short-lived attribution token binding the verified session sub.
   // Browser-direct capability routes (scan/analyze) receive it as `x-attribution`
   // and the server resolves the caller from the signed sub — never from a raw
@@ -363,7 +246,7 @@ export default new Elysia()
       // The web caches until expiry, so legitimate use mints rarely.
       const { allowed } = await checkLimit({
         key: `rl:attribution-mint:${verified}`,
-        limit: parseInt(process.env.ATTRIBUTION_MINT_RATE_LIMIT ?? '60', 10),
+        limit: envInt('ATTRIBUTION_MINT_RATE_LIMIT', 60, 1, 100000),
         windowSec: 3600,
       })
       if (!allowed) {

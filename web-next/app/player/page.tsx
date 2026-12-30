@@ -15,13 +15,8 @@ export default async function PlayerPage() {
   const session = await getSession()
   if (!session) redirect('/auth/login')
 
-  let role: 'coach' | 'player' | null = null
-  try {
-    const { user } = await getUserProfile(session.user.sub)
-    role = user?.role ?? null
-  } catch (error) {
-    console.error('Failed to resolve player role:', error)
-  }
+  const { user } = await getUserProfile(session.user.sub)
+  const role = user.role
 
   // The OTHER half of the face decision, and it deliberately stays on the
   // ACCOUNT field. It only fires for account-`coach` viewers, while the

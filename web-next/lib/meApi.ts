@@ -20,6 +20,7 @@ export type MyOrg = {
   org_auth0_id: string
   role: OrgMemberRole
   display_name: string | null
+  has_workspace_data?: boolean
 }
 
 export type MyOrgs = {
@@ -59,6 +60,7 @@ export type DashboardPlayerAnalysis = {
   model: string
   complete: boolean
   video_ready: boolean
+  error_code?: string | null
   summary_json: unknown
   display_name: string | null
   requested_at: string
@@ -69,6 +71,24 @@ export type MyReports = {
   reports: Array<ReportRecord & { full_name: string | null }>
   linked: boolean
 }
+
+export type PrivacyRequestKind = 'access' | 'correction' | 'deletion' | 'processing_preferences'
+export type PrivacyRequest = {
+  id: string
+  kind: PrivacyRequestKind
+  status: 'pending' | 'in_review' | 'completed' | 'declined'
+  created_at: string
+  updated_at: string
+}
+
+export const getPrivacyRequests = async () =>
+  queryJson<{ requests: PrivacyRequest[] }>(meUrl('/privacy/requests'))
+export const submitPrivacyRequest = async (kind: PrivacyRequestKind) =>
+  mutateJson<{ request: PrivacyRequest }>(meUrl('/privacy/requests'), 'POST', { kind })
+export const getPersonalExport = () => queryJson<Record<string, unknown>>(meUrl('/privacy/export'))
+
+export type MyFeatures = { flags: Record<string, boolean> }
+export const getMyFeatures = () => queryJson<MyFeatures>(meUrl('/features'))
 
 const me = (path: string) => meUrl(path)
 
@@ -104,6 +124,16 @@ export async function getMyAnalyses(): Promise<MyAnalyses> {
   return queryJson<MyAnalyses>(me('/analyses'))
 }
 
+export type MyAnalysisDetail = Omit<DashboardPlayerAnalysis, 'engine_job_id' | 'model'> & {
+  error_code: string | null
+}
+
+export async function getMyAnalysis(
+  id: string,
+): Promise<{ analysis: MyAnalysisDetail | null; linked: boolean }> {
+  return queryJson(me(`/analyses/${encodeURIComponent(id)}`))
+}
+
 export async function getMyReports(): Promise<MyReports> {
   return queryJson<MyReports>(me('/reports'))
 }
@@ -116,6 +146,8 @@ export type MyObjectives = {
     status: string
     due_on: string | null
     finding_id: string | null
+    analysis_job_id?: string | null
+    followup_analysis_job_id?: string | null
     created_at: string
   }>
   linked: boolean
@@ -123,6 +155,13 @@ export type MyObjectives = {
 
 export async function getMyObjectives(): Promise<MyObjectives> {
   return queryJson<MyObjectives>(me('/objectives'))
+}
+
+export async function submitMyObjectiveFollowup(
+  id: string,
+  jobId: string,
+): Promise<{ objective: MyObjectives['objectives'][number] | null }> {
+  return mutateJson(me(`/objectives/${encodeURIComponent(id)}/followup`), 'POST', { job_id: jobId })
 }
 
 export async function acceptInvite(token: string): Promise<{ org_auth0_id: string; role: string }> {
@@ -157,6 +196,9 @@ export type MeAnalyzeInput = {
   player_index?: number | null
   video_key?: string | null
   angle?: string | null
+  sport?: string
+  analysis_role?: string
+  idempotencyKey?: string
 }
 
 export async function startMyAnalysis(params: MeAnalyzeInput): Promise<{ job_id: string }> {
@@ -167,11 +209,20 @@ export async function startMyAnalysis(params: MeAnalyzeInput): Promise<{ job_id:
       player_index: params.player_index ?? null,
       video_key: params.video_key ?? null,
       angle: params.angle ?? null,
+      ...(params.sport ? { sport: params.sport } : {}),
+      ...(params.analysis_role ? { analysis_role: params.analysis_role } : {}),
     },
-    { timeoutMs: 30_000 },
+    { timeoutMs: 30_000, idempotencyKey: params.idempotencyKey },
   )
 }
 
 export async function getNotificationPrefs(): Promise<{ inApp: boolean }> {
   return { inApp: true }
+}
+
+export function cancelMyAnalysis(jobId: string): Promise<{ cancelled: boolean }> {
+  return mutateJson<{ cancelled: boolean }>(
+    meUrl(`/analyses/${encodeURIComponent(jobId)}/cancel`),
+    'POST',
+  )
 }

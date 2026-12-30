@@ -24,9 +24,10 @@ describe('removeAnalysisDerivedRows', () => {
     const { tx, calls } = fakeTx()
     await removeAnalysisDerivedRows(tx, ['job-1', 'job-2', ''])
 
-    expect(calls.length).toBe(ANALYSIS_DERIVED_TABLES.length + 1) // + training_objectives refs
+    expect(calls.length).toBe(ANALYSIS_DERIVED_TABLES.length + 2) // + training_objectives refs
     const joined = calls.map((c) => c.sql.toLowerCase()).join('\n')
     for (const table of ANALYSIS_DERIVED_TABLES) expect(joined).toContain(`delete from ${table}`)
+    expect(joined).toContain('followup_analysis_job_id = null')
     expect(joined).not.toContain('delete from analysis_history')
     for (const call of calls) expect(call.values[0]).toEqual(['job-1', 'job-2'])
   })

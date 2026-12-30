@@ -6,10 +6,17 @@ import { DEFAULT_MODEL } from '../types'
 import type { CoachAIError } from '../types'
 import { isCoachAIError, isQueueRetryable, wrapEngineError } from './errors'
 import { logEvent } from './log'
+import { envInt } from './env'
 import { getEngineJobStatus, markEngineJobFailed, analyzeVideo } from './engine'
 import { getJob } from './jobs'
-import { persistAnalysisStatus } from './analyses'
+import {
+  persistAnalysisStatus,
+  pruneAnalysisRequestMeta,
+  pruneVideoConversations,
+} from './analyses'
 import { pruneRetention } from './analysisPolicy'
+import { pruneVideos } from './registry'
+import { pruneAiReportJobs } from './aiReportData'
 import { generateAiReport, persistAiReportRecord, updateAiReportJob } from './aiReportData'
 
 /**
@@ -32,7 +39,7 @@ export class UnrecoverableError extends Error {
 // Job priority (higher number = sooner)
 export const JOB_PRIORITY = 0
 
-/** Stuck recovery: jobs active >13min (1 min buffer over the 12 min engine timeout). */
+/** Stuck recovery: reclaim a worker claim after 13 minutes without renewal. */
 export const STUCK_TIMEOUT_MS = 13 * 60 * 1000
 export const STUCK_SWEEP_INTERVAL_MS = 10 * 60 * 1000
 export const STUCK_SWEEP_INITIAL_DELAY_MS = 30_000
@@ -42,10 +49,9 @@ export const RETENTION_SWEEP_INITIAL_DELAY_MS = 60_000
 
 export const SHUTDOWN_TIMEOUT_MS = 10_000
 
-export const getAnalysisWorkerConcurrency = (): number =>
-  Number(process.env.WORKER_CONCURRENCY) || 1
+export const getAnalysisWorkerConcurrency = (): number => envInt('WORKER_CONCURRENCY', 1, 1, 16)
 export const getReportWorkerConcurrency = (): number =>
-  Number(process.env.REPORT_WORKER_CONCURRENCY) || 1
+  envInt('REPORT_WORKER_CONCURRENCY', 1, 1, 16)
 
 // ── Caller-shaped payloads (preserved verbatim) ──────────────────────────────
 
@@ -57,6 +63,8 @@ export interface AnalysisPayload {
   player_index: number | null
   video_key: string | null
   angle?: string | null
+  sport?: string | null
+  analysis_role?: string | null
   owner_ids?: string[]
   /** Queue priority (higher = sooner). Signed-in flows outrank anonymous. */
   priority?: number
@@ -73,6 +81,8 @@ export interface AiReportPayload {
   sport?: string | null
   student_name?: string | null
   report_context: Record<string, unknown>
+  /** Present when the reports.ai_v2 flag selected the v2 prompt. */
+  prompt_version?: 'v2'
 }
 
 // ── Retry mapping ────────────────────────────────────────────────────────────
@@ -114,7 +124,7 @@ export function classifyProcessorError(
 export function extractUnrecoverableCode(failedReason: string | null | undefined): string | null {
   if (!failedReason) return null
   const match = failedReason.match(/^(?:UnrecoverableError:\s*)?([A-Z][A-Z_0-9]+):/)
-  return match ? match[1] : null
+  return match?.[1] ?? null
 }
 
 /** Mark the engine job failed when retries are exhausted OR the error is unrecoverable. */
@@ -135,6 +145,7 @@ export interface AnalysisProcessorDeps {
   getEngineJobStatus: typeof getEngineJobStatus
   getJob: typeof getJob
   persistAnalysisStatus: typeof persistAnalysisStatus
+  wait?: (ms: number) => Promise<void>
 }
 
 /** Analysis job-kind adapter: idempotency → engine call → completion persist. */
@@ -148,11 +159,29 @@ export async function runAnalysisProcessor(
     return { ok: true, skipped: 'already_terminal' }
   }
 
-  const { engine_job_id, source_job_id, session_token, player_index, video_key, angle } = data
+  const {
+    engine_job_id,
+    source_job_id,
+    session_token,
+    player_index,
+    video_key,
+    angle,
+    sport,
+    analysis_role,
+  } = data
 
   try {
     await deps.analyzeVideo(
-      { engine_job_id, source_job_id, session_token, player_index, video_key, angle },
+      {
+        engine_job_id,
+        source_job_id,
+        session_token,
+        player_index,
+        video_key,
+        angle,
+        ...(sport ? { sport } : {}),
+        ...(analysis_role ? { analysis_role } : {}),
+      },
       data.server_job_id,
     )
   } catch (error) {
@@ -163,14 +192,44 @@ export async function runAnalysisProcessor(
     throw mapped.error
   }
 
-  // A successful engine call only completes the queue job once history is saved.
-  const statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
-  if (statusResult.status !== 'found' || !statusResult.data.complete) {
-    throw new Error('Engine result is not available yet.')
+  // The create request returns immediately. The engine owns computation,
+  // while this worker keeps its durable claim alive and monitors completion.
+  const wait =
+    deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  let statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
+  let transientFailures = 0
+  let lastProgress = -1
+  let lastAdvance = Date.now()
+  while (
+    statusResult.status === 'transient_error' ||
+    (statusResult.status === 'found' && !statusResult.data.complete)
+  ) {
+    if (isTerminalJobState(await getState())) return { ok: true, skipped: 'already_terminal' }
+    transientFailures = statusResult.status === 'transient_error' ? transientFailures + 1 : 0
+    if (statusResult.status === 'found' && (statusResult.data.progress ?? 0) !== lastProgress) {
+      lastProgress = statusResult.data.progress ?? 0
+      lastAdvance = Date.now()
+    }
+    if (Date.now() - lastAdvance > envInt('ANALYSIS_IDLE_TIMEOUT_MS', 900_000, 60_000, 7_200_000)) {
+      throw new Error('Engine analysis has stopped advancing.')
+    }
+    if (transientFailures >= 5) throw new Error('Engine status is temporarily unavailable.')
+    await wait(transientFailures ? Math.min(30_000, 2_000 * 2 ** transientFailures) : 3_000)
+    statusResult = await deps.getEngineJobStatus(engine_job_id, data.server_job_id)
   }
+  if (statusResult.status !== 'found') throw new Error('Engine result is not available yet.')
   const engineStatus = statusResult.data
   if (engineStatus.error || engineStatus.state === 'failed') {
-    throw new UnrecoverableError(engineStatus.error ?? 'Engine analysis failed.')
+    const code = engineStatus.error_code ?? 'ANALYSIS_FAILED'
+    const message = engineStatus.error ?? 'Engine analysis failed.'
+    if (engineStatus.retryable && code !== 'CANCELLED' && code !== 'ANALYSIS_CANCELLED') {
+      throw Object.assign(new Error(message), {
+        code,
+        layer: 'engine',
+        retryable: true,
+      } satisfies Omit<CoachAIError, 'message'>)
+    }
+    throw new UnrecoverableError(`${code}: ${message}`, code)
   }
 
   const serverJob = await deps.getJob(data.server_job_id)
@@ -202,7 +261,10 @@ export async function runAnalysisProcessor(
 export interface AiReportProcessorDeps {
   updateAiReportJob: typeof updateAiReportJob
   generateAiReport: typeof generateAiReport
-  persistAiReportRecord: typeof persistAiReportRecord
+  publishReport: (
+    reportJobId: string,
+    input: Parameters<typeof persistAiReportRecord>[0],
+  ) => Promise<{ id: string }>
 }
 
 /** AI-report job-kind adapter: idempotency → engine /report → persist row. */
@@ -226,15 +288,22 @@ export async function runAiReportProcessor(
     sport,
     student_name,
     report_context,
+    prompt_version,
   } = data
 
   try {
     await deps.updateAiReportJob(report_job_id, { status: 'running', progress: 10 })
     const { report, raw } = await deps.generateAiReport(
-      { report_context, report_type, sport, student_name },
+      {
+        report_context,
+        report_type,
+        sport,
+        student_name,
+        ...(prompt_version ? { prompt_version } : {}),
+      },
       report_job_id,
     )
-    const persisted = await deps.persistAiReportRecord({
+    await deps.publishReport(report_job_id, {
       auth0_id,
       report_type: report_type as Parameters<typeof persistAiReportRecord>[0]['report_type'],
       title: title ?? 'AI Report',
@@ -243,11 +312,6 @@ export async function runAiReportProcessor(
       student_id: student_id ?? null,
       report,
       raw,
-    })
-    await deps.updateAiReportJob(report_job_id, {
-      status: 'done',
-      progress: 100,
-      report_id: persisted.id,
     })
     return { ok: true }
   } catch (error) {
@@ -419,6 +483,68 @@ export async function pruneOldAnalyses(
     return pruned
   } catch (err) {
     logEvent('error', 'retention_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: prune old scan/upload metadata rows. */
+export async function pruneOldVideoConversations(
+  prune: () => Promise<number> = pruneVideoConversations,
+): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'video_conversations_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'video_conversations_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: scrub old request metadata from analysis rows. */
+export async function pruneOldAnalysisRequestMeta(
+  prune: () => Promise<number> = pruneAnalysisRequestMeta,
+): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'analysis_request_meta_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'analysis_request_meta_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: prune old upload-registry rows. */
+export async function pruneOldVideos(prune: () => Promise<number> = pruneVideos): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'videos_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'videos_prune_error', { error: String(err) })
+    return 0
+  }
+}
+
+/** Retention sweep: prune terminal AI report job rows. */
+export async function pruneOldAiReportJobs(
+  prune: () => Promise<number> = pruneAiReportJobs,
+): Promise<number> {
+  try {
+    const pruned = await prune()
+    if (pruned > 0) {
+      logEvent('info', 'ai_report_jobs_pruned', { rows: pruned })
+    }
+    return pruned
+  } catch (err) {
+    logEvent('error', 'ai_report_jobs_prune_error', { error: String(err) })
     return 0
   }
 }

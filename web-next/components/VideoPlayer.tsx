@@ -10,8 +10,8 @@ import {
   useMemo,
   useId,
 } from 'react'
-import { Slide } from 'loading-dev'
-import { getAuthorizedDownloadUrl, getDownloadUrl } from '@/lib/scan'
+import BrandMark from '@/components/BrandMark'
+import { getDownloadUrl } from '@/lib/scan'
 import type { AnalysisSummary, ShotEvent } from '@/types'
 
 interface VideoPlayerProps {
@@ -52,7 +52,7 @@ export const themeColor = (token: string, fallback: string): string => {
 /** `#rrggbb` + alpha -> `rgba(...)`, so a token can carry transparency. */
 export const withAlpha = (hex: string, alpha: number): string => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
-  if (!m) return hex
+  if (!m?.[1]) return hex
   const n = parseInt(m[1], 16)
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
 }
@@ -111,40 +111,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [hoverX, setHoverX] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
-  // Owned jobs require the signed attribution token, which a <video> tag
-  // cannot send as a header — resolve the query-token URL per job.
-  const [videoSrc, setVideoSrc] = useState(() => getDownloadUrl(jobId))
+  const videoSrc = getDownloadUrl(jobId)
   const [videoSrcJob, setVideoSrcJob] = useState(jobId)
   if (videoSrcJob !== jobId) {
     setVideoSrcJob(jobId)
-    setVideoSrc(getDownloadUrl(jobId))
-    // Resetting the error HERE rather than in an effect, because this is the same render
-    // pass that already swaps the source. An effect keyed on `[jobId]` was the one place
-    // in the app that called `setState` synchronously as an effect's first statement —
-    // the antipattern AGENTS.md names — and it was also redundant: `<video onLoadStart>`
-    // below already sets `isLoading` when the new source begins loading, so the effect
-    // ran one commit later than the event it duplicated.
-    //
-    // Deriving during render for a component's OWN state is sanctioned by React, and this
-    // is the documented alternative the rule points at. `setHasError(false)` belongs to
-    // the same transition: the previous job's error must not survive into the new one.
     setHasError(false)
     setCurrentTime(0)
     setDuration(0)
   }
-  useEffect(() => {
-    let cancelled = false
-    void getAuthorizedDownloadUrl(jobId)
-      .then((url) => {
-        if (!cancelled) setVideoSrc(url)
-      })
-      .catch(() => {
-        // Keep the base URL available for jobs that can be played without attribution.
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [jobId])
   const activeCallouts = useRef<Array<{ event: ShotEvent; startMs: number; opacity: number }>>([])
   const lastCalloutIndex = useRef<number>(-1)
   const animFrameRef = useRef<number>(0)
@@ -360,7 +334,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       if (shotEvents.length === 0) return
       for (let i = 0; i < shotEvents.length; i++) {
         const evt = shotEvents[i]
-        if (evt.timestamp > t - 0.3 && evt.timestamp <= t && i !== lastCalloutIndex.current) {
+        if (
+          evt &&
+          evt.timestamp > t - 0.3 &&
+          evt.timestamp <= t &&
+          i !== lastCalloutIndex.current
+        ) {
           lastCalloutIndex.current = i
           activeCallouts.current.push({ event: evt, startMs: performance.now(), opacity: 0 })
           break
@@ -502,7 +481,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         )}
         {isLoading && !hasError && (
           <div className="absolute inset-0 flex items-center justify-center z-10">
-            <Slide size={24} className="text-white/85" />
+            <BrandMark className="size-6 text-white/85" loading />
           </div>
         )}
         <video

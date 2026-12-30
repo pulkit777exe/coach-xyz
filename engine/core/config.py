@@ -10,8 +10,8 @@ except ImportError:
     load_dotenv = None
 
 ENGINE_VERSION = "1.2.0"
-PIPELINE_VERSION = "4"
-PROMPT_VERSION = "3"
+PIPELINE_VERSION = "5"
+PROMPT_VERSION = "4"
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -34,12 +34,16 @@ def _list(name: str, default: str) -> tuple[str, ...]:
 class Settings:
     env: str
     service_token: str
+    service_token_previous: str
     log_level: str
     sentry_dsn: str
     cors_origins: tuple[str, ...]
 
     data_dir: Path
     storage_backend: str
+    state_database_url: str
+    state_pool_size: int
+    lease_seconds: int
     s3_bucket: str
     s3_region: str
     s3_endpoint: str
@@ -83,11 +87,15 @@ def load() -> Settings:
     return Settings(
         env=_env("ENVIRONMENT", "development").lower(),
         service_token=_env("SERVICE_TOKEN"),
+        service_token_previous=_env("SERVICE_TOKEN_PREVIOUS"),
         log_level=_env("LOG_LEVEL", "INFO").upper(),
         sentry_dsn=_env("SENTRY_DSN"),
         cors_origins=_list("SERVER_URL", "http://localhost:8000"),
         data_dir=data_dir.resolve(),
         storage_backend=_env("STORAGE_BACKEND", "local").lower(),
+        state_database_url=_env("ENGINE_STATE_DATABASE_URL"),
+        state_pool_size=max(4, int(_num("ENGINE_STATE_POOL_SIZE", 8))),
+        lease_seconds=max(10, int(_num("ENGINE_LEASE_SECONDS", 120))),
         s3_bucket=_env("S3_BUCKET"),
         s3_region=_env("S3_REGION"),
         s3_endpoint=_env("S3_ENDPOINT_URL"),
@@ -104,7 +112,8 @@ def load() -> Settings:
         proxy_max_s=_num("PROXY_MAX_SECONDS", 150),
         proxy_fps=_num("PROXY_FPS", 5),
         session_ttl_s=_num("SESSION_TTL_S", 6 * 3600),
-        result_ttl_s=_num("RESULT_TTL_S", 7 * 86400),
+        # Keep rendered results long enough for downloads; still bounded for local disk.
+        result_ttl_s=_num("RESULT_TTL_S", 30 * 86400),
         cache_ttl_s=max(0, _num("CACHE_TTL_S", 7 * 86400)),
         cache_max_bytes=max(0, int(_num("CACHE_MAX_MB", 1024))) * 1024 * 1024,
     )

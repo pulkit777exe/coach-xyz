@@ -37,6 +37,9 @@ export default defineConfig({
   oxc: { jsx: { runtime: 'automatic' } },
   test: {
     environment: 'node',
+    // Source guards create and remove temporary files inside app/ and lib/.
+    // Match CI's serial execution so other guards never scan them mid-write.
+    fileParallelism: false,
     include: ['lib/**/*.test.{ts,tsx}', 'components/**/*.test.{ts,tsx}', 'app/**/*.test.{ts,tsx}'],
     env: {
       NEXT_PUBLIC_API_URL: 'http://localhost:3000',

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import {
   ORG_MEMBER_INVITE_ROLES,
+  type OrgMemberRole,
   ORG_MEMBER_ROLES,
   ORG_MEMBER_ROLE_LABELS,
   ensureOrgOwner,
@@ -37,7 +38,7 @@ const CANONICAL = {
 
 describe('org-member role vocabulary contract', () => {
   test('server values and order match the canonical list', () => {
-    expect([...ORG_MEMBER_ROLES]).toEqual(CANONICAL.orgMemberRoles)
+    expect([...ORG_MEMBER_ROLES]).toEqual([...CANONICAL.orgMemberRoles])
   })
 
   test('server exports exactly the canonical roles', () => {
@@ -49,8 +50,8 @@ describe('org-member role vocabulary contract', () => {
   })
 
   test('invite roles are the canonical subset and never include the owner', () => {
-    expect([...ORG_MEMBER_INVITE_ROLES]).toEqual(CANONICAL.inviteRoles)
-    expect(ORG_MEMBER_INVITE_ROLES.includes('owner')).toBe(false)
+    expect([...ORG_MEMBER_INVITE_ROLES]).toEqual([...CANONICAL.inviteRoles])
+    expect(new Set<string>(ORG_MEMBER_INVITE_ROLES).has('owner')).toBe(false)
   })
 })
 
@@ -60,7 +61,7 @@ describe('verifyOrgRole decision table', () => {
   const COACH = 'auth0|coach'
   const OK = { ok: true } as const
 
-  const member = (memberAuth0Id: string, role: string) => ({
+  const member = (memberAuth0Id: string, role: OrgMemberRole) => ({
     member_auth0_id: memberAuth0Id,
     role,
   })
@@ -191,7 +192,7 @@ describe('verifyOrgRole decision table', () => {
       verifiedAuth0Id: 'auth0|future-staff',
       orgAuth0Id: OWNER,
       requiredRoles: ['owner'],
-      members: [{ member_auth0_id: null, role: 'admin' }],
+      members: [{ member_auth0_id: null, role: 'admin' as unknown as OrgMemberRole }],
     })
     expect(outcome.ok).toBe(false)
     if (outcome.ok) throw new Error('unreachable')
@@ -225,7 +226,7 @@ describe('verifyOrgRole decision table', () => {
         name: 'Member Test',
         nickname: null,
         picture: null,
-        email_verified: false,
+        email_verified: true,
       })
       const invited = await inviteOrgMember(ORG, ORG, {
         email: EMAIL,
@@ -247,7 +248,7 @@ describe('verifyOrgRole decision table', () => {
         name: 'Member Test',
         nickname: null,
         picture: null,
-        email_verified: false,
+        email_verified: true,
       })
       const invited = await inviteOrgMember(ORG, ORG, {
         email: EMAIL,
@@ -276,7 +277,7 @@ describe('verifyOrgRole decision table', () => {
         name: 'Owner A',
         nickname: null,
         picture: null,
-        email_verified: false,
+        email_verified: true,
       })
       await ensureOrgOwner(ORG_A)
       const orgs = await listMembershipsForUser(ORG_A)
@@ -304,7 +305,7 @@ describe('verifyOrgRole decision table', () => {
         name: 'Member Test',
         nickname: null,
         picture: null,
-        email_verified: false,
+        email_verified: true,
       })
       await inviteOrgMember(ORG_B, ORG_B, {
         email: MEMBER_EMAIL,

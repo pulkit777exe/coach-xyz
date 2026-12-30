@@ -152,7 +152,11 @@ describe('POST /api/org/:auth0Id/reports/ai', () => {
       }),
     )
     expect(res.status).toBe(201)
-    const body = await res.json()
+    const body = (await res.json()) as {
+      report_job_id: string
+      status: string
+      report: { id: string } | null
+    }
     expect(body.report_job_id).toBe('job-1')
     expect(body.status).toBe('queued')
 
@@ -166,6 +170,62 @@ describe('POST /api/org/:auth0Id/reports/ai', () => {
     expect(payload.sport).toBe('tennis')
     expect(payload.student_name).toBe('Avery Chen')
     expect(payload.report_context).toBe(defaultContext)
+  })
+
+  test('omits prompt_version when reports.ai_v2 is off and includes it when enabled', async () => {
+    const previous = process.env.FEATURE_FLAGS
+    try {
+      delete process.env.FEATURE_FLAGS
+      let legacyPayload: Record<string, unknown> | null = null
+      const legacyApp = makeApp({
+        enqueue: async (payload) => {
+          legacyPayload = payload as Record<string, unknown>
+          return 'job-legacy'
+        },
+        buildContext: async () => defaultContext,
+      })
+      const legacyRes = await legacyApp.handle(
+        new Request('http://localhost/api/org/auth-coach-1/reports/ai', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...headersFor('auth-coach-1'),
+          },
+          body: JSON.stringify({ report_type: 'progress' }),
+        }),
+      )
+      expect(legacyRes.status).toBe(201)
+      expect(legacyPayload).not.toBeNull()
+      expect(legacyPayload!).not.toHaveProperty('prompt_version')
+
+      process.env.FEATURE_FLAGS = JSON.stringify({
+        'reports.ai_v2': { allow: ['auth-coach-1'] },
+      })
+      let v2Payload: Record<string, unknown> | null = null
+      const v2App = makeApp({
+        enqueue: async (payload) => {
+          v2Payload = payload as Record<string, unknown>
+          return 'job-v2'
+        },
+        buildContext: async () => defaultContext,
+      })
+      const v2Res = await v2App.handle(
+        new Request('http://localhost/api/org/auth-coach-1/reports/ai', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...headersFor('auth-coach-1'),
+          },
+          body: JSON.stringify({ report_type: 'progress' }),
+        }),
+      )
+      expect(v2Res.status).toBe(201)
+      expect(v2Payload).not.toBeNull()
+      expect(v2Payload!.prompt_version).toBe('v2')
+    } finally {
+      if (previous === undefined) delete process.env.FEATURE_FLAGS
+      else process.env.FEATURE_FLAGS = previous
+    }
   })
 
   test('passes student/period into the context builder', async () => {
@@ -222,7 +282,7 @@ describe('POST /api/org/:auth0Id/reports/ai', () => {
       }),
     )
     expect(res.status).toBe(400)
-    expect((await res.json()).code).toBe('INVALID_REQUEST')
+    expect(((await res.json()) as { code: string }).code).toBe('INVALID_REQUEST')
   })
 
   test('returns 503 QUEUE_UNAVAILABLE when no worker is configured', async () => {
@@ -241,7 +301,7 @@ describe('POST /api/org/:auth0Id/reports/ai', () => {
       }),
     )
     expect(res.status).toBe(503)
-    expect((await res.json()).code).toBe('QUEUE_UNAVAILABLE')
+    expect(((await res.json()) as { code: string }).code).toBe('QUEUE_UNAVAILABLE')
   })
 
   test('rejects requests without valid service identity', async () => {
@@ -279,9 +339,13 @@ describe('GET /api/org/:auth0Id/reports/ai/:reportJobId', () => {
       }),
     )
     expect(res.status).toBe(200)
-    const body = await res.json()
+    const body = (await res.json()) as {
+      report_job_id: string
+      status: string
+      report: { id: string } | null
+    }
     expect(body.status).toBe('done')
-    expect(body.report.id).toBe('report-1')
+    expect(body.report?.id).toBe('report-1')
   })
 
   test('returns no report while running', async () => {
@@ -294,7 +358,11 @@ describe('GET /api/org/:auth0Id/reports/ai/:reportJobId', () => {
       }),
     )
     expect(res.status).toBe(200)
-    const body = await res.json()
+    const body = (await res.json()) as {
+      report_job_id: string
+      status: string
+      report: { id: string } | null
+    }
     expect(body.status).toBe('running')
     expect(body.report).toBeNull()
   })
@@ -313,7 +381,11 @@ describe('GET /api/org/:auth0Id/reports/ai/:reportJobId', () => {
       }),
     )
     expect(res.status).toBe(200)
-    const body = await res.json()
+    const body = (await res.json()) as {
+      report_job_id: string
+      status: string
+      report: { id: string } | null
+    }
     expect(body.status).toBe('failed')
     expect(body.report).toBeNull()
   })

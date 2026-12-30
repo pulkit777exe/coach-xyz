@@ -1,63 +1,19 @@
-# Contributing
-
-## Development Workflow
-
-1. Create a branch: `git checkout -b feature/your-feature`
-2. Make your changes
-3. Run tests: `bun test` (server) or `pytest tests -q` (engine)
-4. Type-check: `bun run type-check` (server) or `python -m py_compile engine/core/*.py`
-5. Commit with a descriptive message
-6. Push and create a PR using the pull request template
-
-## Code Style
-
-- Follow the existing code style in the repository
-- Run `bun run lint` (server) or `flake8` (engine) before committing
-- Ensure all new functions have docstrings
-- Ensure all new public functions are typed
-
-## Pull Request Process
-
-1. Fill out the pull request template
-2. Ensure all checks pass (`bun test`, `bun run lint`, `python -m py_compile`)
-2. Address any feedback from the maintainers
-3. Squash merge or rebase squash merge is preferred
-
-## Reporting Issues
-
-Use the issue template to report bugs or request features.
-
-## Recognizing Contributors
-
-Contributors are recognized in the README and release notes.
-```</think>
-<tool_call>
-<function=write>
-<parameter=content>
 # Changelog
 
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/).
-
-## Unreleased
+## Unreleased — release candidate 0661c8c (29 December 2026)
 
 ### Added
-- Angle-validity rules per criterion (engine)
-- `badRequest` helper across route files (server)
-- Cache version bump (ENGINE/PIPELINE/PROMPT v2)
 
-### Changed
-- Consolidated `logEvent` shared helper (server)
-- Angle-validity classifier (geometry)
-- Pre-commit configuration
+- Managed Better Auth replacement through Neon with verified-email linkage to existing account ownership, new authentication screens and isolated provider checks.
 
-### Fixed
-- Hard-coded secrets remediation
-- Duplicate code reduction
+- PostgreSQL-backed durable API jobs, fenced engine execution leases, checkpoints, transactional delivery and versioned migrations (server schema 6).
+- Optional shared PostgreSQL and S3-compatible engine runtime, alongside single-engine SQLite and local media storage.
+- Organization and player workflows, scoped evidence findings, drill feedback, reanalysis, privacy requests and audit logs.
+- Shared contracts, browser persona qualification, backup and restore rehearsals, capacity and observability checks.
+- Publisher image display for separately licensed news feeds and clearer player feedback and recording-quality guidance.
 
-## 2024-10-29 - Initial Open-Source Release
-- MIT License added
-- Code of Conduct added
-- Security policy added
-- Documentation added
+### Verification
+
+All six hosted CI jobs passed for the staging candidate. The release also passed local full-stack tests and managed Neon snapshot recovery. Actual hosted application staging, Gemini inference, Auth0 staging sign-in and independently annotated sports accuracy remain release gates. See [verification evidence](docs/runbooks/hardening-verification.md).
+
+Earlier development and changes are recorded in the Git history and [architecture decision records](docs/adr/README.md).

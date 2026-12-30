@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import time
@@ -12,9 +13,22 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
-from core import analysis_cache, config, db, events, jobs, pose, sessions
+from core import (
+    analysis_cache,
+    artifacts,
+    config,
+    context,
+    db,
+    events,
+    instance_lock,
+    jobs,
+    pose,
+    postgres_state,
+    sessions,
+    telemetry,
+)
 from core.errors import EngineError
 from routes import chat, legacy, scan
 from routes import jobs as job_routes
@@ -30,6 +44,7 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
+            **context.log_fields(),
         }
         if record.exc_info:
             entry["exception"] = self.formatException(record.exc_info)
@@ -43,14 +58,53 @@ def setup_logging() -> None:
     root.handlers[:] = [handler]
     root.setLevel(config.settings.log_level)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # Uvicorn access logs include raw URLs, including scan-session capabilities.
+    # Request metrics and slow-request logs use matched route templates.
+    logging.getLogger("uvicorn.access").disabled = True
+
+
+async def _maintenance_call(sweep, **kwargs):
+    # Cancellation of to_thread does not stop the underlying database/storage work.
+    # Keep the data-directory lock until the current sweep actually exits.
+    task = asyncio.create_task(asyncio.to_thread(sweep, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await task
+        raise
 
 
 async def maintenance() -> None:
+    artifact_cursor = 0
     while True:
         await asyncio.sleep(600)
-        for sweep in (sessions.expire, jobs.purge, sessions.purge_uploads, analysis_cache.prune):
+        mode = os.getenv("ENGINE_RETENTION_MODE", "apply")
+        if mode == "disabled":
+            continue
+        preview = mode != "apply"
+        for sweep in (
+            sessions.expire,
+            jobs.purge,
+            sessions.purge_uploads,
+            sessions.purge_upload_intents,
+            analysis_cache.prune,
+            artifacts.reconcile,
+            artifacts.purge_attempts,
+        ):
             try:
-                await asyncio.to_thread(sweep)
+                if sweep is artifacts.reconcile:
+                    outcome = await _maintenance_call(sweep, preview=preview, after_id=artifact_cursor)
+                    artifact_cursor = outcome["next_after_id"]
+                else:
+                    outcome = await _maintenance_call(sweep, preview=preview)
+                count = outcome.get("checked", 0) if isinstance(outcome, dict) else outcome
+                log.info(
+                    "maintenance %s.%s mode=%s count=%s",
+                    sweep.__module__,
+                    sweep.__name__,
+                    "preview" if preview else "apply",
+                    count,
+                )
             except Exception:
                 log.exception("maintenance failed: %s", sweep.__module__)
 
@@ -60,7 +114,7 @@ async def lifespan(app: FastAPI):
     try:
         import static_ffmpeg
 
-        static_ffmpeg.add_paths()
+        static_ffmpeg.add_paths(weak=True)
     except Exception:  # noqa: S110, BLE001
         pass
     s = config.settings
@@ -73,30 +127,47 @@ async def lifespan(app: FastAPI):
         raise RuntimeError(
             "ENVIRONMENT=production forbids wildcard CORS origins; set SERVER_URL explicitly."
         )
-    if s.sentry_dsn:
-        import sentry_sdk
+    try:
+        instance_lock.acquire(s.data_dir)
+    except instance_lock.InstanceLockError as exc:
+        raise RuntimeError(str(exc)) from exc
+    dispatcher = None
+    sweeper = None
+    try:
+        if s.sentry_dsn:
+            import sentry_sdk
 
-        sentry_sdk.init(
-            dsn=s.sentry_dsn,
-            environment=s.env,
-            release=f"engine@{config.ENGINE_VERSION}",
+            sentry_sdk.init(
+                dsn=s.sentry_dsn,
+                environment=s.env,
+                release=f"engine@{config.ENGINE_VERSION}",
+            )
+        db.initialize()
+        dispatcher = events.Dispatcher()
+        dispatcher.start()
+        resumed = jobs.recover()
+        jobs.start_scheduler()
+        sweeper = asyncio.create_task(maintenance())
+        log.info(
+            "engine %s ready (storage=%s, workers=%s, resumed=%s)",
+            config.ENGINE_VERSION,
+            s.storage_backend,
+            s.workers,
+            resumed,
         )
-    db.conn()
-    dispatcher = events.Dispatcher()
-    dispatcher.start()
-    resumed = jobs.recover()
-    sweeper = asyncio.create_task(maintenance())
-    log.info(
-        "engine %s ready (storage=%s, workers=%s, resumed=%s)",
-        config.ENGINE_VERSION,
-        s.storage_backend,
-        s.workers,
-        resumed,
-    )
-    yield
-    sweeper.cancel()
-    dispatcher.stop()
-    jobs.shutdown()
+        yield
+    finally:
+        if sweeper is not None:
+            sweeper.cancel()
+            try:
+                await sweeper
+            except asyncio.CancelledError:
+                pass
+        await asyncio.to_thread(jobs.shutdown)
+        if dispatcher is not None:
+            await asyncio.to_thread(dispatcher.stop)
+        postgres_state.close()
+        instance_lock.release()
 
 
 app = FastAPI(
@@ -126,38 +197,71 @@ app.add_middleware(
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    token = config.settings.service_token
-    if (
-        token
-        and request.url.path != "/health"
-        and not hmac.compare_digest(request.headers.get("x-service-token", ""), token)
-    ):
-        return JSONResponse(
-            {
-                "code": "FORBIDDEN",
-                "message": "Invalid service credentials",
-                "layer": "engine",
-                "retryable": False,
-            },
-            status_code=403,
-        )
-    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    proposed = request.headers.get("x-request-id", "").strip()
+    request_id = proposed if re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", proposed) else uuid.uuid4().hex
+    token = context.set_request_id(request_id)
     began = time.perf_counter()
-    response = await call_next(request)
-    response.headers["X-Request-Id"] = request_id
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Cache-Control"] = response.headers.get(
-        "Cache-Control", "no-store"
-    )
-    took = (time.perf_counter() - began) * 1000
-    response.headers["X-Response-Time"] = f"{took:.0f}ms"
-    if took > 2000 and "text/event-stream" not in response.headers.get(
-        "content-type", ""
-    ):
-        log.warning("slow request %s %s %.0fms", request.method, request.url.path, took)
-    return response
+    route_label = "/:unmatched"
+    status_code = 500
+    try:
+        token_value = config.settings.service_token
+        accepted_tokens = [
+            secret
+            for secret in dict.fromkeys(
+                (token_value, config.settings.service_token_previous)
+            )
+            if secret
+        ]
+        if (
+            token_value
+            and request.url.path != "/health"
+            and not any(
+                hmac.compare_digest(
+                    request.headers.get("x-service-token", ""), accepted
+                )
+                for accepted in accepted_tokens
+            )
+        ):
+            status_code = 403
+            response = JSONResponse(
+                {
+                    "code": "FORBIDDEN",
+                    "message": "Invalid service credentials",
+                    "layer": "engine",
+                    "retryable": False,
+                },
+                status_code=403,
+            )
+            response.headers["X-Request-Id"] = request_id
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        response = await call_next(request)
+        status_code = response.status_code
+        route_spec = request.scope.get("route")
+        route_label = getattr(route_spec, "path", None) or route_label
+        response.headers["X-Request-Id"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = response.headers.get(
+            "Cache-Control", "no-store"
+        )
+        took = (time.perf_counter() - began) * 1000
+        response.headers["X-Response-Time"] = f"{took:.0f}ms"
+        if took > 2000 and "text/event-stream" not in response.headers.get(
+            "content-type", ""
+        ):
+            log.warning(
+                "slow request %s %s %.0fms", request.method, route_label, took
+            )
+        return response
+    finally:
+        took = (time.perf_counter() - began) * 1000
+        telemetry.record_http_request(request.method, route_label, status_code, took)
+        context.reset_request_id(token)
 
 
 @app.exception_handler(EngineError)
@@ -205,20 +309,29 @@ def health():
 def health_deep():
     from core import llm
 
-    pending = db.one(
-        "SELECT COUNT(*) AS n FROM jobs WHERE state IN ('queued','running')"
-    )["n"]
+    state_ready = True
+    pending = None
+    try:
+        pending = db.one(
+            "SELECT COUNT(*) AS n FROM jobs WHERE state IN ('queued','running')"
+        )["n"]
+    except Exception:
+        state_ready = False
+        log.exception("engine execution state readiness check failed")
     model_ready = pose.model_path().is_file()
     workspace_ready = (
         os.access(config.settings.data_dir, os.W_OK)
-        and shutil.disk_usage(config.settings.data_dir).free >= config.settings.max_upload_bytes
+        and shutil.disk_usage(config.settings.data_dir).free
+        >= config.settings.max_upload_bytes
     )
-    ready = model_ready and workspace_ready
+    ready = model_ready and workspace_ready and state_ready
     return JSONResponse(
         {
             "status": "ok" if ready else "unhealthy",
             "pose_model": model_ready,
             "workspace_ready": workspace_ready,
+            "state_ready": state_ready,
+            "state_backend": "postgres" if postgres_state.enabled() else "sqlite",
             "gemini_key": bool(config.settings.gemini_key),
             "gemini_models_blocked": sorted(
                 m for m, until in llm._blocked.items() if until > time.monotonic()
@@ -228,6 +341,32 @@ def health_deep():
             "storage": config.settings.storage_backend,
         },
         status_code=200 if ready else 503,
+    )
+
+
+@app.get("/metrics")
+def metrics_endpoint():
+    state_ready = True
+    try:
+        counts = {
+            row["state"]: row["n"]
+            for row in db.rows("SELECT state, count(*) AS n FROM jobs GROUP BY state")
+        }
+        expired = (
+            db.one("SELECT count(*) AS n FROM jobs WHERE state='running' AND (lease_until IS NULL OR lease_until <= extract(epoch from clock_timestamp()))")["n"]
+            if postgres_state.enabled()
+            else 0
+        )
+        for state in ("queued", "running", "completed", "failed", "cancelled"):
+            telemetry.set_gauge("coachxyz_engine_jobs", float(counts.get(state, 0)), {"state": state}, "Engine jobs by state")
+        telemetry.set_gauge("coachxyz_engine_expired_leases", float(expired), help_text="Expired running execution leases")
+    except Exception:
+        state_ready = False
+        log.exception("engine execution state metrics unavailable")
+    telemetry.set_gauge("coachxyz_engine_state_ready", float(state_ready), help_text="Execution state readable during scrape")
+    return PlainTextResponse(
+        telemetry.render(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
     )
 
 
