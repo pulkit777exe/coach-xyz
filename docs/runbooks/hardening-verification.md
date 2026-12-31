@@ -2,7 +2,7 @@
 
 ## Current release status (31 December 2026)
 
-**Hosted baseline:** The merged main revision `1a307c3ee0850336c78f42bbf4e93daa79ec3343` passed all six jobs in [GitHub Actions run 52699079229](https://github.com/pulkit777exe/coach-xyz/actions/runs/52699079229). The follow-up local candidate includes additional streaming, availability, queue efficiency, email and interaction fixes. Subsequent hosted CI checks run on the staging-only branch. Earlier measurements below are retained as dated checkpoints.
+**Hosted baseline:** The merged main revision `1a307c3ee0850336c78f42bbf4e93daa79ec3343` passed all six jobs in [GitHub Actions run 52699079229](https://github.com/pulkit777exe/coach-xyz/actions/runs/52699079229). The follow-up code candidate `6f034d50c7750543883e998b6ced4ae6799a9c03` passed all six jobs in [staging CI run 52938695695](https://github.com/pulkit777exe/coach-xyz/actions/runs/52938695695), including the web build, container images, PostgreSQL workflows and six-persona Chromium S3 qualification. It includes additional streaming, availability, queue efficiency, email and interaction fixes. Earlier measurements below are retained as dated checkpoints.
 
 **Local requalification:**
 
@@ -18,7 +18,7 @@
 
 **Hosted provider checks:** The new Neon production branch returned PostgreSQL 17.12 with zero application users, analyses and auth users. Its separate six-role qualification branch has six verified auth users and zero active sessions. Render reports both production API and engine suspended for billing, with Git auto-deployment disabled. The user elected to wait for the free quota reset.
 
-**Remaining release gates:** Successful hosted CI for the current staging revision, free-tier staging hosting, a live Gemini inference, actual branded email delivery to an approved test inbox, hosted recovery and independently annotated analysis-quality validation. Source images in news require approved publisher feeds and origins. Managed SMTP remains active until the signed OTP delivery endpoint passes isolated hosted staging. Production was not deployed.
+**Remaining release gates:** Free-tier staging hosting, a live Gemini inference, actual branded email delivery to an approved test inbox, hosted recovery and independently annotated analysis-quality validation. Source images in news require approved publisher feeds and origins. Managed SMTP remains active until the signed OTP delivery endpoint passes isolated hosted staging. Production was not deployed.
 
 ## Local results
 
