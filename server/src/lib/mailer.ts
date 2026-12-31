@@ -33,6 +33,8 @@ type SendEmailArgs = {
   subject: string
   html: string
   text: string
+  idempotencyKey?: string
+  timeoutMs?: number
 }
 
 export type MailResult = {
@@ -54,9 +56,12 @@ export async function sendEmail(args: SendEmailArgs): Promise<MailResult> {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
+      ...(args.idempotencyKey ? { 'Idempotency-Key': args.idempotencyKey } : {}),
     },
     // A hung provider must not pin the request (or the worker) forever.
-    signal: AbortSignal.timeout(envInt('RESEND_TIMEOUT_MS', 10_000, 1_000, 60_000)),
+    signal: AbortSignal.timeout(
+      args.timeoutMs ?? envInt('RESEND_TIMEOUT_MS', 10_000, 1_000, 60_000),
+    ),
     body: JSON.stringify({
       from: `${resolveFromName()} <${resolveFromAddress()}>`,
       to: [args.to],
@@ -67,8 +72,8 @@ export async function sendEmail(args: SendEmailArgs): Promise<MailResult> {
   })
 
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string }
-    throw Object.assign(new Error(body.message ?? `Resend request failed (${res.status})`), {
+    await res.body?.cancel().catch(() => {})
+    throw Object.assign(new Error(`Resend request failed (${res.status})`), {
       code: 'EMAIL_SEND_FAILED',
       status: res.status,
     })
@@ -78,44 +83,68 @@ export async function sendEmail(args: SendEmailArgs): Promise<MailResult> {
   return { id: data.id ?? null, to: args.to, subject: args.subject }
 }
 
-// ── Template helpers ────────────────────────────────────────────────────────
+// ── Transactional templates ────────────────────────────────────────────────
 
-const wrap = (title: string, inner: string) => `
+const wrap = (title: string, preheader: string, inner: string) => `
 <!doctype html>
-<html>
-  <body style="margin:0;padding:0;background:#faf8f4;font-family:Inter,Arial,sans-serif;color:#433B34;">
-    <div style="max-width:560px;margin:0 auto;padding:32px 24px;">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:24px;">
-        <span style="display:inline-grid;place-items:center;width:28px;height:28px;border-radius:6px;background:#BCF56C;color:#433B34;font-weight:700;font-size:13px;">C</span>
-        <span style="font-weight:700;font-size:15px;">CoachXYZ</span>
-      </div>
-      <div style="background:#ffffff;border:1px solid #e8e0d5;border-radius:14px;padding:28px;">
-        <h1 style="font-size:20px;margin:0 0 12px;">${title}</h1>
-        ${inner}
-      </div>
-      <p style="font-size:12px;color:#7a6e62;margin-top:20px;text-align:center;">
-        You're receiving this email because of your CoachXYZ account.
-      </p>
-    </div>
-  </body>
-</html>
-`
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title></head>
+<body style="margin:0;padding:0;background:#f8f8f8;color:#202020;font-family:Inter,Arial,sans-serif;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${escapeHtml(preheader)}</div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8f8f8;">
+<tr><td align="center" style="padding:36px 16px;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;">
+<tr><td style="padding:0 0 20px;font-size:20px;font-weight:700;letter-spacing:-0.7px;">
+Coach<span style="color:#1967c2;">XYZ</span></td></tr>
+<tr><td style="padding:28px 24px;background:#ffffff;border:1px solid #dedede;border-radius:16px;">
+<h1 style="font-size:26px;line-height:1.25;letter-spacing:-0.6px;margin:0 0 20px;">${escapeHtml(title)}</h1>
+${inner}
+</td></tr>
+<tr><td style="padding:22px 4px;color:#65676b;font-size:12px;line-height:1.6;">
+CoachXYZ &middot; Your coaching workspace<br>
+This is an automated message. If you weren't expecting it, you can ignore it.
+</td></tr>
+</table></td></tr></table>
+</body></html>`
 
-export const inviteEmail = (coachName: string, teamName: string, inviteUrl: string) => {
+const paragraph = (content: string) =>
+  `<p style="font-size:15px;line-height:1.65;margin:0 0 16px;">${content}</p>`
+
+const action = (label: string, url: string) => {
+  const parsed = new URL(url)
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Email action requires an HTTP(S) URL.')
+  }
+  const safeUrl = escapeHtml(url)
+  return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0;">
+<tr><td bgcolor="#1967c2" style="border-radius:8px;">
+<a href="${safeUrl}" style="display:inline-block;padding:13px 22px;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;">${escapeHtml(label)}</a>
+</td></tr></table>
+<p style="font-size:12px;line-height:1.6;color:#65676b;overflow-wrap:anywhere;word-break:break-all;">Link: <a style="color:#1967c2;" href="${safeUrl}">${safeUrl}</a></p>`
+}
+
+export const inviteEmail = (
+  coachName: string,
+  teamName: string,
+  inviteUrl: string,
+  audience: 'player' | 'member' = 'player',
+) => {
   const subject = `${coachName} invited you to ${teamName} on CoachXYZ`
-  const inner = `
-    <p>You've been invited to join <strong>${teamName}</strong> on CoachXYZ.</p>
-    <p>Create your account to view your profile, video analyses, attendance and reports.</p>
-    <a href="${inviteUrl}"
-       style="display:inline-block;margin-top:12px;background:#BCF56C;color:#433B34;font-weight:600;font-size:14px;padding:10px 18px;border-radius:999px;text-decoration:none;">
-      Accept invite
-    </a>
-    <p style="color:#7a6e62;font-size:13px;margin-top:20px;">Or paste this link: ${inviteUrl}</p>
-  `
+  const inner =
+    paragraph(
+      `<strong>${escapeHtml(coachName)}</strong> invited you to join <strong>${escapeHtml(teamName)}</strong>.`,
+    ) +
+    paragraph(
+      audience === 'member'
+        ? 'Sign in or create an account to access your team and coaching workspace.'
+        : 'Create your account to view your profile, video analyses, attendance and reports.',
+    ) +
+    action('Join your team', inviteUrl)
   return {
     subject,
-    html: wrap(subject, inner),
-    text: `${coachName} invited you to ${teamName} on CoachXYZ. Create your account here: ${inviteUrl}`,
+    html: wrap('You’re invited', subject, inner),
+    text: `${subject}.\n\nJoin your team: ${inviteUrl}`,
   }
 }
 
@@ -126,49 +155,87 @@ export const reportEmail = (
   reportUrl: string,
 ) => {
   const subject = `Your report: ${reportTitle}`
-  const inner = `
-    <p><strong>${studentName}</strong>, a new report is ready for you.</p>
-    ${summary ? `<div style="background:#f2ede6;border-radius:10px;padding:14px 16px;margin:14px 0;font-size:14px;line-height:1.6;">${summary}</div>` : ''}
-    <a href="${reportUrl}"
-       style="display:inline-block;background:#BCF56C;color:#433B34;font-weight:600;font-size:14px;padding:10px 18px;border-radius:999px;text-decoration:none;">
-      View report
-    </a>
-  `
+  const inner =
+    paragraph(`Hi ${escapeHtml(studentName)}, your coaching report is ready.`) +
+    `<div style="background:#f8f8f8;border:1px solid #e4e4e4;border-radius:10px;padding:16px;margin:16px 0;">
+<strong style="font-size:15px;">${escapeHtml(reportTitle)}</strong>
+${summary ? `<p style="font-size:14px;line-height:1.65;margin:10px 0 0;white-space:pre-wrap;">${escapeHtml(summary)}</p>` : ''}
+</div>` +
+    action('View report', reportUrl)
   return {
     subject,
-    html: wrap(subject, inner),
-    text: `Your report "${reportTitle}" is ready. ${reportUrl}`,
+    html: wrap('Your report is ready', subject, inner),
+    text: `Hi ${studentName},\n\n${subject}\n\n${summary}\n\nView report: ${reportUrl}`,
   }
 }
+
+export type AuthOtpType = 'email-verification' | 'forget-password' | 'sign-in'
+
+export const authOtpEmail = (type: AuthOtpType, code: string, expiresAt: string) => {
+  const titles: Record<AuthOtpType, string> = {
+    'email-verification': 'Verify your email',
+    'forget-password': 'Reset your password',
+    'sign-in': 'Sign in to CoachXYZ',
+  }
+  const title = titles[type]
+  const expiry = new Date(expiresAt).toUTCString()
+  const instructions = 'Enter this code in CoachXYZ to continue.'
+  const security = 'Keep this code private. If you did not request it, ignore this message.'
+  const inner =
+    paragraph(instructions) +
+    `<div style="background:#f8f8f8;border:1px solid #e4e4e4;border-radius:10px;padding:22px;text-align:center;margin:22px 0;">
+<span style="font-size:32px;font-family:Geist Mono,Consolas,monospace;letter-spacing:8px;font-weight:600;color:#1967c2;">${escapeHtml(code)}</span>
+<p style="font-size:12px;color:#65676b;margin:12px 0 0;">Expires ${escapeHtml(expiry)}</p></div>` +
+    paragraph(security)
+  return {
+    subject: title,
+    html: wrap(title, instructions, inner),
+    text: `${title}\n\n${instructions}\n\n${code}\nExpires ${expiry}\n\n${security}`,
+  }
+}
+
+type AttendanceEmailRow = { name: string; status: string; date: unknown }
+
+const attendanceDate = (date: unknown) =>
+  date instanceof Date && Number.isFinite(date.getTime())
+    ? date.toISOString().slice(0, 10)
+    : String(date ?? '').replace(/^(\d{4}-\d{2}-\d{2})T.*$/, '$1')
+
+const statusColor = (status: string) =>
+  ({ present: '#166534', late: '#854d0e', absent: '#b91c1c' })[
+    status as 'present' | 'late' | 'absent'
+  ] ?? '#65676b'
 
 export const attendanceEmail = (
   teamName: string,
   periodLabel: string,
-  rowsHtml: string,
+  rows: AttendanceEmailRow[],
   present: number,
   total: number,
 ) => {
   const subject = `Attendance sheet — ${teamName} (${periodLabel})`
-  const inner = `
-    <p>Attendance for <strong>${teamName}</strong> — ${periodLabel}.</p>
-    <p><strong>${present}</strong> of <strong>${total}</strong> recorded sessions attended.</p>
-    <table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:13px;">
-      <thead>
-        <tr style="background:#f2ede6;text-align:left;">
-          <th style="padding:8px 10px;border-bottom:1px solid #e8e0d5;">Student</th>
-          <th style="padding:8px 10px;border-bottom:1px solid #e8e0d5;">Status</th>
-          <th style="padding:8px 10px;border-bottom:1px solid #e8e0d5;">Date</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${rowsHtml}
-      </tbody>
-    </table>
-  `
+  const cell = 'padding:10px 8px;border-bottom:1px solid #e4e4e4;text-align:left;'
+  const rowsHtml = rows
+    .map(
+      (row) => `<tr>
+<td style="${cell}">${escapeHtml(row.name)}</td>
+<td style="${cell}color:${statusColor(row.status)};font-weight:600;text-transform:capitalize;">${escapeHtml(row.status)}</td>
+<td style="${cell}">${escapeHtml(attendanceDate(row.date))}</td></tr>`,
+    )
+    .join('')
+  const inner =
+    paragraph(`<strong>${escapeHtml(teamName)}</strong> &middot; ${escapeHtml(periodLabel)}`) +
+    `<div style="background:#f8f8f8;padding:16px;border:1px solid #e4e4e4;border-radius:10px;margin-bottom:20px;">
+<strong style="font-size:28px;color:#1967c2;">${present} / ${total}</strong><br>
+<span style="font-size:13px;color:#65676b;">Recorded sessions attended</span></div>
+<table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:13px;line-height:1.5;">
+<thead><tr style="background:#f8f8f8;">
+<th scope="col" style="${cell}">Student</th><th scope="col" style="${cell}">Status</th><th scope="col" style="${cell}">Date</th>
+</tr></thead><tbody>${rowsHtml}</tbody></table>`
   return {
     subject,
-    html: wrap(subject, inner),
-    text: `Attendance for ${teamName}: ${present}/${total} sessions attended.`,
+    html: wrap('Attendance summary', subject, inner),
+    text: `${subject}\n${present}/${total} sessions attended.\n\n${rows.map((row) => `${row.name} | ${row.status} | ${attendanceDate(row.date)}`).join('\n')}`,
   }
 }
 

@@ -7,6 +7,7 @@ import meRoute from '../src/routes/me'
 import statusRoute from '../src/routes/status'
 import orgRoute from '../src/routes/org'
 import membersRoute from '../src/routes/members'
+import emailRoute from '../src/routes/email'
 import teamsRoute from '../src/routes/teams'
 
 import {
@@ -662,6 +663,120 @@ describe.skipIf(process.env.RUN_ACADEMY_DB_TESTS !== '1')('academy workflows on 
       video_ready: false,
     })
   })
+  test('delivers direct and token invitations and counts each unique email once', async () => {
+    const orgId = `fixture|email-${randomUUID()}`
+    const orgPath = `/api/org/${encodeURIComponent(orgId)}`
+    const keys = ['SERVICE_TOKEN', 'RESEND_API_KEY', 'EMAIL_RATE_LIMIT'] as const
+    const previous = keys.map((key) => process.env[key])
+    const originalFetch = globalThis.fetch
+    const messages: Array<{ to: string[]; html: string }> = []
+    process.env.SERVICE_TOKEN = 'invite-fixture-token'
+    process.env.RESEND_API_KEY = 'synthetic-resend-key'
+    process.env.EMAIL_RATE_LIMIT = '3'
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      expect(url).toBe('https://api.resend.com/emails')
+      messages.push(JSON.parse(String(init.body)))
+      return Response.json({ id: `fixture-${messages.length}` })
+    }) as unknown as typeof fetch
+    const app = new Elysia().use(authRoute).use(membersRoute).use(emailRoute)
+    const post = (path: string, body: unknown) =>
+      app.handle(
+        new Request(`http://fixture.test${path}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-service-token': 'invite-fixture-token',
+            'x-verified-auth0-id': orgId,
+          },
+          body: JSON.stringify(body),
+        }),
+      )
+    try {
+      expect(
+        (
+          await post('/api/auth/sync', {
+            sub: orgId,
+            name: 'Fixture Coach',
+            email: `owner-${randomUUID()}@example.invalid`,
+            email_verified: true,
+          })
+        ).status,
+      ).toBe(200)
+      const direct = await post(`${orgPath}/members`, {
+        email: 'staff@example.invalid',
+        role: 'head_coach',
+        send_email: true,
+      })
+      expect(direct.status).toBe(201)
+      expect(await direct.json()).toMatchObject({ email_delivery: 'sent' })
+      const tokenResponse = await post(`${orgPath}/invites`, {
+        email: 'player@example.invalid',
+        role: 'player',
+        send_email: true,
+      })
+      expect(tokenResponse.status).toBe(201)
+      const invitation = (await tokenResponse.json()) as { token: string; email_delivery: string }
+      expect(invitation.email_delivery).toBe('sent')
+      expect(messages[1].html).toContain(`/invite?token=${invitation.token}`)
+      const batchPath = `/api/email/${encodeURIComponent(orgId)}/invite`
+      const batch = await post(batchPath, {
+        emails: ['PLAYER2@example.invalid', 'player2@example.invalid'],
+      })
+      expect(batch.status).toBe(200)
+      expect(await batch.json()).toMatchObject({ total: 1, failed: 0 })
+      expect(batch.headers.get('x-ratelimit-remaining')).toBe('0')
+      expect((await post(batchPath, { emails: ['another@example.invalid'] })).status).toBe(429)
+      expect(messages.map((message) => message.to[0])).toEqual([
+        'staff@example.invalid',
+        'player@example.invalid',
+        'player2@example.invalid',
+      ])
+    } finally {
+      globalThis.fetch = originalFetch
+      keys.forEach((key, index) => {
+        if (previous[index] === undefined) delete process.env[key]
+        else process.env[key] = previous[index]
+      })
+    }
+  })
+
+  test('identical browser status polls avoid rewriting the analysis row', async () => {
+    const id = randomUUID()
+    const status = {
+      stage: 2,
+      stage_name: 'Tracking',
+      progress: 30,
+      complete: false,
+      video_ready: false,
+      summary: null,
+      error: null,
+      error_code: null,
+      retryable: true,
+    }
+    const record = {
+      serverJobId: id,
+      engineJobId: randomUUID(),
+      sessionToken: null,
+      playerIndex: null,
+      model: 'fixture',
+      status,
+    }
+    const read = () =>
+      withHistoryStoreOrThrow(async (db) => {
+        const [row] = await db<{ version: string; progress: number }[]>`
+        select xmin::text as version, progress from analysis_history where server_job_id = ${id}
+      `
+        return row
+      })
+    await persistAnalysisStatus(record, true)
+    const first = await read()
+    await persistAnalysisStatus(record, true)
+    expect(await read()).toEqual(first)
+    await persistAnalysisStatus({ ...record, status: { ...status, progress: 40 } }, true)
+    expect(await read()).toMatchObject({ progress: 40 })
+    expect((await read()).version).not.toBe(first.version)
+  })
+
   test('rejects stale worker updates after the queue reclaims a job', async () => {
     const key = randomUUID()
     await enqueueDurableJob('ai_report', key, { fixture: 'report' })

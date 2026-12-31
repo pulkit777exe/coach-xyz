@@ -47,6 +47,8 @@ services:
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       NODE_ENV: development
       FRONTEND_URL: http://localhost:3000
+      ANALYSIS_QUEUE_POLL_MS: ${ANALYSIS_QUEUE_POLL_MS:-1000}
+      ANALYSIS_QUEUE_IDLE_POLL_MS: ${ANALYSIS_QUEUE_IDLE_POLL_MS:-5000}
     depends_on:
       database:
         condition: service_healthy

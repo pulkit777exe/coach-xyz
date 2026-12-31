@@ -216,10 +216,6 @@ export async function startMyAnalysis(params: MeAnalyzeInput): Promise<{ job_id:
   )
 }
 
-export async function getNotificationPrefs(): Promise<{ inApp: boolean }> {
-  return { inApp: true }
-}
-
 export function cancelMyAnalysis(jobId: string): Promise<{ cancelled: boolean }> {
   return mutateJson<{ cancelled: boolean }>(
     meUrl(`/analyses/${encodeURIComponent(jobId)}/cancel`),

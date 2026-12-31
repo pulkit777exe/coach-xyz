@@ -29,6 +29,7 @@
     "INVALID_SESSION_TOKEN",
     "INVALID_PLAYER_INDEX",
     "QUEUE_UNAVAILABLE",
+    "DATABASE_UNAVAILABLE",
     "ANALYSIS_FAILED"
   ],
   "engine_failure_codes": [

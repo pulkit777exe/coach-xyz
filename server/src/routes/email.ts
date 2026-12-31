@@ -9,10 +9,9 @@ import {
   inviteEmail,
   reportEmail,
   attendanceEmail,
-  escapeHtml,
 } from '../lib/mailer'
 import { getUserByAuth0Id } from '../lib/users'
-import { getStudent, listStudents } from '../lib/orgRoster'
+import { getStudent } from '../lib/orgRoster'
 import { getReport } from '../lib/orgReports'
 import { listAttendance } from '../lib/orgAttendance'
 import { listOrgMembers } from '../lib/orgMembers'
@@ -38,29 +37,18 @@ export const validateInviteBatch = (emails: unknown): InviteBatch => {
   if (emails.length > MAX_INVITE_BATCH) {
     return { ok: false, message: `Invite up to ${MAX_INVITE_BATCH} addresses per request.` }
   }
-  const addresses = emails
-    .filter((e): e is string => typeof e === 'string')
-    .map((e) => e.trim().toLowerCase())
-    .filter((e) => isEmail(e))
+  const addresses = [
+    ...new Set(
+      emails
+        .filter((e): e is string => typeof e === 'string')
+        .map((e) => e.trim().toLowerCase())
+        .filter((e) => isEmail(e)),
+    ),
+  ]
   if (addresses.length === 0) {
     return { ok: false, message: 'Provide at least one valid email address.' }
   }
   return { ok: true, addresses }
-}
-
-// Resend onboarding domain is forced for unverified accounts; the app domain
-// is used once a domain is verified in the dashboard (see src/lib/mailer.ts).
-const statusColor = (status: string): string => {
-  switch (status) {
-    case 'present':
-      return '#046C0C'
-    case 'late':
-      return '#c49a2b'
-    case 'absent':
-      return '#CC5728'
-    default:
-      return '#7a6e62'
-  }
 }
 
 const normalizeEmail = (value: unknown): string | null => {
@@ -113,8 +101,7 @@ export default new Elysia()
   .use(serviceGuard)
   // ── Invite players by email ────────────────────────────────────────────
   // body: { emails: string[], student_ids?: string[] }
-  // Creates missing student rows (arm-band email only, no account link),
-  // then emails each address an invitation with a signup link.
+  // Emails a signup link; verified email links existing roster records on signup.
   .post('/api/email/:auth0Id/invite', async ({ params, body, request, set }) => {
     const auth0Id = params.auth0Id as string
     const authz = await authorizeOrg(request, auth0Id, 'org.invite')
@@ -122,32 +109,13 @@ export default new Elysia()
       set.status = authz.status
       return authz.body
     }
-    const { allowed: emailOk, remaining } = await checkEmailLimit(auth0Id)
-    set.headers['X-RateLimit-Remaining'] = String(remaining)
-    if (!emailOk) {
-      set.status = 429
-      return buildError(
-        'RATE_LIMITED',
-        'Daily email limit reached for this organization. Try again tomorrow.',
-        true,
-      )
-    }
-    const { emails, student_ids } = body as {
-      emails?: unknown
-      student_ids?: unknown
-    }
+    const { emails } = (body ?? {}) as { emails?: unknown }
 
     const batch = validateInviteBatch(emails)
     if (!batch.ok) {
       return badRequest(set, batch.message)
     }
     const addresses = batch.addresses
-
-    const owner = await getUserByAuth0Id(auth0Id)
-    const coachName = escapeHtml(owner?.name ?? 'Your coach')
-    const teamName = escapeHtml(
-      `${owner?.nickname || owner?.name || 'Your'} Team`.replace(/\.\s*$/, '') + "'s Team",
-    )
 
     if (!emailConfigured()) {
       set.status = 501
@@ -158,34 +126,32 @@ export default new Elysia()
       )
     }
 
-    // Optional student linking: map emails → students so invites can be tracked.
-    const linkMap = new Map<string, string>()
-    if (Array.isArray(student_ids)) {
-      const students = await listStudents(auth0Id, {})
-      for (const sid of student_ids) {
-        if (typeof sid !== 'string') continue
-        const student = students.find((s) => s.id === sid)
-        if (student?.email) linkMap.set(student.email.toLowerCase(), student.id)
-      }
-    }
+    const owner = await getUserByAuth0Id(auth0Id)
+    const coachName = owner?.name ?? 'Your coach'
+    const teamName =
+      owner?.nickname || owner?.name ? `${owner.nickname || owner.name}’s team` : 'Your team'
 
-    const inviteUrl = `${FRONTEND_URL}/signup`
+    const inviteUrl = `${FRONTEND_URL}/auth/signup`
 
+    const template = inviteEmail(coachName, teamName, inviteUrl)
     const sent: { to: string; ok: boolean }[] = []
     let budgetExhausted = false
     for (const email of addresses) {
-      // Consume one budget unit per recipient: the upfront check only gates
-      // an already-exhausted budget, so a batch must stop when the daily
-      // budget runs out mid-loop instead of overshooting it.
-      const { allowed: recipientOk } = await checkEmailLimit(auth0Id)
+      if (budgetExhausted) {
+        sent.push({ to: email, ok: false })
+        continue
+      }
+      // Exactly one budget unit per attempted recipient. Do not increment the
+      // shared counter once the batch has exhausted its allowance.
+      const { allowed: recipientOk, remaining } = await checkEmailLimit(auth0Id)
+      set.headers['X-RateLimit-Remaining'] = String(remaining)
       if (!recipientOk) {
         budgetExhausted = true
         sent.push({ to: email, ok: false })
         continue
       }
       try {
-        const { subject, html, text } = inviteEmail(coachName, teamName, inviteUrl)
-        await sendEmail({ to: email, subject, html, text })
+        await sendEmail({ to: email, ...template })
         sent.push({ to: email, ok: true })
       } catch (err) {
         sent.push({ to: email, ok: false })
@@ -275,7 +241,7 @@ export default new Elysia()
     let studentName = 'Athlete'
     const targetStudentEmail = normalizeEmail(targetStudent?.email)
     if (targetStudent) {
-      studentName = escapeHtml(targetStudent.full_name)
+      studentName = targetStudent.full_name
       if (!recipient && targetStudentEmail) recipient = targetStudentEmail
     }
     if (!recipient || !isEmail(recipient)) {
@@ -291,17 +257,12 @@ export default new Elysia()
 
     const content = (report.content_json ?? {}) as { summary?: string | null }
     const summary = content.summary
-      ? escapeHtml(content.summary).slice(0, 600)
+      ? content.summary.slice(0, 600)
       : 'Open the report to view the full breakdown.'
 
-    const reportUrl = `${FRONTEND_URL}/dashboard/reports/${report_id}`
+    const reportUrl = `${FRONTEND_URL}/dashboard/reports/${encodeURIComponent(report_id)}`
     try {
-      const { subject, html, text } = reportEmail(
-        studentName,
-        escapeHtml(report.title),
-        summary,
-        reportUrl,
-      )
+      const { subject, html, text } = reportEmail(studentName, report.title, summary, reportUrl)
       const sent = await sendEmail({ to: recipient, subject, html, text })
       auditRoute(request, auth0Id, 'report.exported', 'report', report_id, { to: recipient })
       set.status = 200
@@ -385,23 +346,15 @@ export default new Elysia()
     }
 
     const owner = await getUserByAuth0Id(auth0Id)
-    const teamName = escapeHtml(
-      `${owner?.nickname || owner?.name || 'Your'} Team`.replace(/\.\s*$/, '') + "'s Team",
-    )
-    const periodLabel = escapeHtml(
-      [from ? `from ${from}` : '', to ? `to ${to}` : ''].filter(Boolean).join(' ') || 'all time',
-    )
-
-    const rowsHtml = records
-      .map(
-        (r) => `
-        <tr>
-          <td style="padding:7px 10px;border-bottom:1px solid #e8e0d5;">${escapeHtml(r.full_name ?? 'Unknown')}</td>
-          <td style="padding:7px 10px;border-bottom:1px solid #e8e0d5;color:${statusColor(r.status)};font-weight:600;text-transform:capitalize;">${escapeHtml(r.status)}</td>
-          <td style="padding:7px 10px;border-bottom:1px solid #e8e0d5;">${escapeHtml(r.session_date)}</td>
-        </tr>`,
-      )
-      .join('')
+    const teamName =
+      owner?.nickname || owner?.name ? `${owner.nickname || owner.name}’s team` : 'Your team'
+    const periodLabel =
+      [from ? `from ${from}` : '', to ? `to ${to}` : ''].filter(Boolean).join(' ') || 'all time'
+    const rows = records.map((record) => ({
+      name: record.full_name ?? 'Unknown',
+      status: record.status,
+      date: record.session_date,
+    }))
 
     const present = records.filter((r) => r.status === 'present').length
 
@@ -423,7 +376,7 @@ export default new Elysia()
       const { subject, html, text } = attendanceEmail(
         teamName,
         periodLabel,
-        rowsHtml,
+        rows,
         present,
         records.length,
       )

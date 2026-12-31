@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 
-import { escapeHtml, resolveFromAddress, resolveFromName, sendEmail } from '../src/lib/mailer'
+import {
+  attendanceEmail,
+  inviteEmail,
+  reportEmail,
+  escapeHtml,
+  resolveFromAddress,
+  resolveFromName,
+  sendEmail,
+} from '../src/lib/mailer'
 
 describe('Resend sender resolution', () => {
   test('empty or whitespace sender falls back to the sandbox address', () => {
@@ -67,5 +75,39 @@ describe('escapeHtml', () => {
     expect(() => escapeHtml(new Date('2026-09-15T00:00:00Z'))).not.toThrow()
     expect(escapeHtml(new Date('2026-09-15T00:00:00Z'))).toContain('2026')
     expect(escapeHtml(7)).toBe('7')
+  })
+})
+
+describe('transactional email templates', () => {
+  test('escapes personalized HTML while preserving plain-text names and action URLs', () => {
+    const url = 'https://example.com/auth/signup?next=a&team=b'
+    const invite = inviteEmail('Coach <A>', 'Team & Co', url)
+    expect(invite.subject).toContain('Team & Co')
+    expect(invite.html).toContain('Coach &lt;A&gt;')
+    expect(invite.html).toContain('Team &amp; Co')
+    expect(invite.html).toContain('next=a&amp;team=b')
+    expect(invite.text).toContain(url)
+    expect(() => inviteEmail('Coach', 'Team', 'javascript:alert(1)')).toThrow()
+  })
+
+  test('includes report summary and attendance rows in both email formats', () => {
+    const report = reportEmail(
+      'Athlete',
+      'Weekly & report',
+      '<Practice>',
+      'https://example.com/report',
+    )
+    expect(report.html).toContain('&lt;Practice&gt;')
+    expect(report.text).toContain('<Practice>')
+    const attendance = attendanceEmail(
+      'Team',
+      'This week',
+      [{ name: 'Athlete <A>', status: 'present', date: new Date('2026-12-01T00:00:00Z') }],
+      1,
+      1,
+    )
+    expect(attendance.html).toContain('Athlete &lt;A&gt;')
+    expect(attendance.html).toContain('2026-12-01')
+    expect(attendance.text).toContain('Athlete <A> | present | 2026-12-01')
   })
 })

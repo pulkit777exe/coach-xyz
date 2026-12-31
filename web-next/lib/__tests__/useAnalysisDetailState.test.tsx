@@ -188,6 +188,29 @@ describe('useAnalysisDetailState', () => {
     expect(h.current.expiredMessage).toBe('Analysis not found or expired.')
   })
 
+  test('retryable DATABASE_UNAVAILABLE on first read offers retry instead of expiry', async () => {
+    const h = await load({ initialData: null })
+    const previous = h.pollConfig
+    await act(async () => {
+      previous.onError?.({
+        hadSucceeded: false,
+        error: {
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'Analysis status is temporarily unavailable. Please retry shortly.',
+          layer: 'server',
+          retryable: true,
+        },
+      })
+    })
+    expect(h.current.expiredMessage).toBeNull()
+    expect(h.current.pollError).toContain('may still be running')
+    await act(async () => {
+      h.current.refreshStatus()
+    })
+    expect(h.stop).toHaveBeenCalled()
+    expect(h.pollConfig).not.toBe(previous)
+  })
+
   test('onError after success sets pollError', async () => {
     const h = await load()
     await act(async () => {

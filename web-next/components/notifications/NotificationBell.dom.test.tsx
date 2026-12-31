@@ -4,21 +4,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { ReactElement } from 'react'
 
-// ── NotificationBell: the branch no static render could reach ─────────────────
-//
-// `if (inAppEnabled !== true) return null` means this component emits NOTHING in
-// every server render and in the render sweep — `inAppEnabled` starts null and is
-// only set by an effect awaiting the preference fetch. So the sweep counted it
-// covered while observing nothing at all, and `vitest --coverage` would agree.
-//
-// The behaviours worth pinning are the ones that only exist after that gate:
-// the fail-open on a prefs outage, the `9+` cap, the local-vs-snapshot merge that
-// stops a late snapshot resurrecting a row the user just read, and the live
-// SSE row arriving after a snapshot began.
-//
-// `lib/notifications` is mocked whole because the component imports five separate
-// names from it; a partial stub yields `undefined` at exactly the moment the
-// effect runs. See the same trap recorded for the logger stub on the server side.
+// Test the device preference gate, live subscription lifecycle, optimistic reads
+// and reconciliation after a late snapshot or reconnect.
 
 let container: HTMLDivElement
 let root: Root
@@ -148,7 +135,8 @@ let onReconnect: (() => void) | null = null
 const unsubscribed: number[] = []
 
 const load = async (opts: {
-  prefs: () => Promise<{ inApp: boolean }>
+  enabled?: boolean
+  hydrated?: boolean
   snapshot: () => Promise<{ notifications: Note[]; unread_count: number }>
   /** Defaults to a succeeding write; pass one to make the optimistic flip face a refusal. */
   markRead?: (id: string) => Promise<void>
@@ -159,6 +147,8 @@ const load = async (opts: {
   unsubscribed.length = 0
   const pushed: string[] = []
   const toastError = vi.fn()
+  let enabled = opts.enabled ?? true
+  let hydrated = opts.hydrated ?? true
 
   vi.doMock('sonner', () => ({
     toast: { success: vi.fn(), error: toastError, info: vi.fn(), warning: vi.fn() },
@@ -206,63 +196,70 @@ const load = async (opts: {
       return () => unsubscribed.push(Date.now())
     },
   }))
-  vi.doMock('@/lib/meApi', () => ({ getNotificationPrefs: async () => opts.prefs() }))
+  vi.doMock('@/lib/preferences', () => ({
+    usePreferences: () => ({ prefs: { inAppNotifications: enabled }, isHydrated: hydrated }),
+  }))
   vi.doMock('lucide-react', () => ({ BellIcon: () => null, CheckCheckIcon: () => null }))
 
   const mod = await import('@/components/notifications/NotificationBell')
-  return { Bell: mod.default, pushed, toastError }
+  return {
+    Bell: mod.default,
+    pushed,
+    toastError,
+    setPreferences(nextEnabled: boolean, nextHydrated = true) {
+      enabled = nextEnabled
+      hydrated = nextHydrated
+    },
+  }
 }
 
-describe('NotificationBell — the gate no static render passes', () => {
-  test('renders nothing while the preference is unknown, then appears', async () => {
-    let release: (v: { inApp: boolean }) => void = () => undefined
-    const { Bell } = await load({
-      prefs: () => new Promise((resolve) => (release = resolve)),
+describe('NotificationBell — device preferences and delivery', () => {
+  test('waits for device preferences to hydrate before opening a stream', async () => {
+    const { Bell, setPreferences } = await load({
+      hydrated: false,
       snapshot: async () => ({ notifications: [], unread_count: 0 }),
     })
-
     await render(<Bell />)
-    // The claim the sweep could not make: `inAppEnabled` is null, so there is no
-    // markup at all — not a bell with no badge.
     expect(container.innerHTML).toBe('')
-
-    release({ inApp: true })
+    expect(emit).toBeNull()
+    setPreferences(true)
+    await render(<Bell />)
     await settle()
     expect(container.querySelector('[aria-label="Notifications"]')).not.toBeNull()
+    expect(emit).not.toBeNull()
   })
 
-  test('renders nothing at all when in-app notifications are switched off', async () => {
-    const { Bell } = await load({
-      prefs: async () => ({ inApp: false }),
-      snapshot: async () => ({ notifications: [note('n1')], unread_count: 1 }),
-    })
+  test('disabled notifications never fetch a snapshot or open a stream', async () => {
+    const snapshot = vi.fn(async () => ({ notifications: [], unread_count: 0 }))
+    const { Bell } = await load({ enabled: false, snapshot })
     await render(<Bell />)
     await settle()
-    // The snapshot must not even be fetched for a bell that will never render —
-    // and the whole point is that nothing appears.
     expect(container.innerHTML).toBe('')
+    expect(emit).toBeNull()
+    expect(snapshot).not.toHaveBeenCalled()
     expect(noise).toEqual([])
   })
 
-  test('a preference outage FAILS OPEN — a database blip must not hide the bell', async () => {
-    const { Bell } = await load({
-      prefs: async () => {
-        throw new Error('prefs unavailable')
-      },
-      snapshot: async () => ({ notifications: [], unread_count: 0 }),
-    })
+  test('switching notifications off disconnects the stream, and switching back on reloads', async () => {
+    const snapshot = vi.fn(async () => ({ notifications: [], unread_count: 0 }))
+    const { Bell, setPreferences } = await load({ snapshot })
     await render(<Bell />)
     await settle()
-    // The inverse of the case above, and the reason the catch is `.catch(() => true)`:
-    // the two together are the whole policy — an explicit `false` is honoured, an
-    // unreachable preference is not treated as `false`.
+    expect(snapshot).toHaveBeenCalledTimes(1)
+    setPreferences(false)
+    await render(<Bell />)
+    expect(container.innerHTML).toBe('')
+    expect(unsubscribed).toHaveLength(1)
+    setPreferences(true)
+    await render(<Bell />)
+    await settle()
     expect(container.querySelector('[aria-label="Notifications"]')).not.toBeNull()
+    expect(snapshot).toHaveBeenCalledTimes(2)
   })
 
   test('the unread badge counts, and caps at 9+', async () => {
     const many = Array.from({ length: 12 }, (_, i) => note(`n${i}`))
     const { Bell } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: async () => ({ notifications: many, unread_count: 12 }),
     })
     await render(<Bell />)
@@ -274,7 +271,6 @@ describe('NotificationBell — the gate no static render passes', () => {
 
   test('the menu opens at all — a Label outside a Group throws on open', async () => {
     const { Bell } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: async () => ({ notifications: [note('n1')], unread_count: 1 }),
     })
     await render(<Bell />)
@@ -296,7 +292,6 @@ describe('NotificationBell — the gate no static render passes', () => {
     // is the mechanism, and it is invisible to any single-render assertion.
     let resolveSnapshot: (v: { notifications: Note[]; unread_count: number }) => void = () => {}
     const { Bell } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: () => new Promise((resolve) => (resolveSnapshot = resolve)),
     })
     await render(<Bell />)
@@ -322,7 +317,6 @@ describe('NotificationBell — the gate no static render passes', () => {
 
   test('the subscription is torn down on unmount', async () => {
     const { Bell } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: async () => ({ notifications: [], unread_count: 0 }),
     })
     await render(<Bell />)
@@ -334,10 +328,9 @@ describe('NotificationBell — the gate no static render passes', () => {
     expect(unsubscribed.length).toBe(1)
   })
 
-  test('the snapshot is fetched once, not again on every prefs resolution', async () => {
+  test('the snapshot is fetched once while enabled', async () => {
     let calls = 0
     const { Bell } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: async () => {
         calls += 1
         return { notifications: [], unread_count: 0 }
@@ -345,8 +338,6 @@ describe('NotificationBell — the gate no static render passes', () => {
     })
     await render(<Bell />)
     await settle()
-    // `notificationsLoadedRef` is what makes this hold across a Strict Mode effect
-    // replay; without it a double-invoked effect fetches twice.
     expect(calls).toBe(1)
   })
 
@@ -356,7 +347,6 @@ describe('NotificationBell — the gate no static render passes', () => {
     // it a reconnect would leave the bell silently incomplete.
     let calls = 0
     const { Bell } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: async () => {
         calls += 1
         return { notifications: [note(`n${calls}`)], unread_count: calls }
@@ -378,7 +368,6 @@ describe('NotificationBell — the gate no static render passes', () => {
 
   test('a failing snapshot still leaves a usable bell', async () => {
     const { Bell } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: async () => {
         throw new Error('notifications unavailable')
       },
@@ -394,7 +383,6 @@ describe('NotificationBell — an optimistic read the server refuses', () => {
     // rollback that never restored anything would pass every case below by doing
     // nothing at all.
     const { Bell, toastError } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: async () => ({ notifications: [note('n1')], unread_count: 1 }),
       markRead: async () => undefined,
     })
@@ -418,7 +406,6 @@ describe('NotificationBell — an optimistic read the server refuses', () => {
   test('a failed mark-read puts the row and the badge back, and says why', async () => {
     let rejectMark: (reason: unknown) => void = () => undefined
     const { Bell, toastError } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: async () => ({ notifications: [note('n1')], unread_count: 1 }),
       markRead: () =>
         new Promise<void>((_resolve, reject) => {
@@ -451,7 +438,6 @@ describe('NotificationBell — an optimistic read the server refuses', () => {
   test('a failed mark-all restores every row it flipped and the count', async () => {
     let rejectAll: (reason: unknown) => void = () => undefined
     const { Bell, toastError } = await load({
-      prefs: async () => ({ inApp: true }),
       snapshot: async () => ({
         notifications: [note('n1'), note('n2'), note('n3')],
         unread_count: 3,

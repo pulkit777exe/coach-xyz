@@ -34,12 +34,15 @@ export default function AuthForm({
   const [name, setName] = useState('')
   const [otp, setOtp] = useState('')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [isLoading, setIsLoading] = useState(false)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (isLoading) return
     setIsLoading(true)
     setError('')
+    setNotice('')
     try {
       if (mode === 'logout') {
         const result = await authClient.signOut()
@@ -93,6 +96,7 @@ export default function AuthForm({
   async function social(provider: 'google' | 'github') {
     setIsLoading(true)
     setError('')
+    setNotice('')
     try {
       const result = await authClient.signIn.social({
         provider,
@@ -107,14 +111,17 @@ export default function AuthForm({
   }
 
   async function resend() {
+    if (isLoading) return
     setIsLoading(true)
     setError('')
+    setNotice('')
     try {
       const result = await authClient.emailOtp.sendVerificationOtp({
         email,
         type: 'email-verification',
       })
       if (result.error) throw new Error('Could not resend the code. Please try again.')
+      setNotice('A new verification code has been sent. Check your inbox.')
     } catch {
       setError('Could not resend the code. Please try again.')
     } finally {
@@ -222,7 +229,13 @@ export default function AuthForm({
               {error}
             </p>
           ) : null}
-          <Button type="submit" className="w-full" disabled={isLoading}>
+          {notice ? (
+            <p role="status" className="rounded-md border border-border bg-muted p-3 text-meta">
+              {notice}
+            </p>
+          ) : null}
+          <Button type="submit" className="w-full" disabled={isLoading} aria-busy={isLoading}>
+            {isLoading ? <BrandMark className="size-4" loading /> : null}
             {isLoading ? 'Please wait…' : submitText}
           </Button>
         </form>

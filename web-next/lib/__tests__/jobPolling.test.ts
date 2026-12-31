@@ -23,6 +23,13 @@ const NETWORK_ERROR = {
   retryable: true,
 } as const
 
+const DATABASE_UNAVAILABLE = {
+  code: 'DATABASE_UNAVAILABLE',
+  message: 'Analysis status is temporarily unavailable. Please retry shortly.',
+  layer: 'server',
+  retryable: true,
+} as const
+
 const FATAL_ERROR = {
   code: 'VIDEO_EXPIRED',
   message: 'Expired.',
@@ -172,6 +179,31 @@ describe('startJobPolling', () => {
     expect(onComplete).toHaveBeenCalledTimes(1)
     expect(onError).not.toHaveBeenCalled()
 
+    c.stop()
+  })
+
+  it('retries a retryable DATABASE_UNAVAILABLE status outage and recovers', async () => {
+    fetchStatus.mockRejectedValueOnce(DATABASE_UNAVAILABLE).mockResolvedValueOnce(mkStatus(true))
+    const onTransient = vi.fn()
+    const onError = vi.fn()
+    const onComplete = vi.fn()
+
+    const c = startJobPolling({
+      jobId: 'j1',
+      fetchStatus,
+      isComplete: (s) => s.complete,
+      intervalMs: 2000,
+      onTransient,
+      onError,
+      onComplete,
+    })
+    await flush()
+    expect(onTransient).toHaveBeenCalledTimes(1)
+    expect(onError).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect(onError).not.toHaveBeenCalled()
     c.stop()
   })
 

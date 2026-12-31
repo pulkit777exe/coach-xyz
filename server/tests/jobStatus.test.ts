@@ -169,6 +169,120 @@ describe('resolveJobStatus', () => {
     expect(record.status.error_code).toBe('JOB_NOT_FOUND')
   })
 
+  test('registry read outage maps to retryable 503, never 404 or failed status', async () => {
+    const seams = baseSeams()
+    const getPersisted = mock(async () => null)
+    const pollEngine = mock(async () => ({ status: 'not_found' as const }))
+    const outcome = await resolveJobStatus('srv-1', request(), {
+      ...seams,
+      getJob: async () => {
+        throw new Error('connect ECONNREFUSED 127.0.0.1:5432')
+      },
+      getPersisted,
+      pollEngine: pollEngine as never,
+    })
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.status).toBe(503)
+      expect(outcome.body).toMatchObject({
+        code: 'DATABASE_UNAVAILABLE',
+        layer: 'server',
+        retryable: true,
+      })
+    }
+    expect(getPersisted).not.toHaveBeenCalled()
+    expect(pollEngine).not.toHaveBeenCalled()
+    expect(seams.persist).not.toHaveBeenCalled()
+  })
+
+  test('persisted fallback outage after a registry miss maps to retryable 503', async () => {
+    const outcome = await resolveJobStatus('srv-1', request(), {
+      ...baseSeams(),
+      getJob: async () => null,
+      getPersisted: async () => {
+        throw new Error('database unavailable')
+      },
+    })
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.status).toBe(503)
+      expect(outcome.body).toMatchObject({ code: 'DATABASE_UNAVAILABLE', retryable: true })
+    }
+  })
+
+  test('expired-engine persisted fallback outage maps to 503 without persisting failure', async () => {
+    const seams = baseSeams()
+    const outcome = await resolveJobStatus('srv-1', request(), {
+      ...seams,
+      getPersisted: async () => {
+        throw new Error('database unavailable')
+      },
+    })
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.status).toBe(503)
+      expect(outcome.body).toMatchObject({ code: 'DATABASE_UNAVAILABLE', retryable: true })
+    }
+    expect(seams.persist).not.toHaveBeenCalled()
+  })
+
+  test('a later poll recovers once the store is readable again', async () => {
+    let reads = 0
+    const seams = baseSeams()
+    const getJob = async () => {
+      reads += 1
+      if (reads === 1) throw new Error('connection closed')
+      return job
+    }
+    const first = await resolveJobStatus('srv-1', request(), { ...seams, getJob })
+    expect(first.ok).toBe(false)
+    if (!first.ok) expect(first.status).toBe(503)
+
+    const second = await resolveJobStatus('srv-1', request(), {
+      ...seams,
+      getJob,
+      pollEngine: (async () => ({
+        status: 'found',
+        data: {
+          state: 'completed',
+          stage: 6,
+          stage_name: 'Complete',
+          progress: 100,
+          complete: true,
+          summary: { form_score: 8 },
+          video_ready: true,
+          error: null,
+          error_code: null,
+          retryable: false,
+        },
+      })) as never,
+    })
+    expect(second.ok).toBe(true)
+    if (second.ok) {
+      expect(second.status).toBe(200)
+      expect(second.body).toMatchObject({ state: 'completed', complete: true })
+    }
+  })
+
+  test('unauthorized jobs are rejected before polling the engine', async () => {
+    const pollEngine = mock(async () => ({ status: 'not_found' as const }))
+    const outcome = await resolveJobStatus('srv-1', request(), {
+      ...baseSeams(),
+      checkAccess: (() => ({
+        ok: false as const,
+        status: 403,
+        body: buildError('FORBIDDEN', 'This analysis belongs to another account.', false),
+      })) as StatusSeams['checkAccess'],
+      pollEngine: pollEngine as never,
+    })
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.status).toBe(403)
+      expect(outcome.body).toMatchObject({ code: 'FORBIDDEN', retryable: false })
+    }
+    expect(pollEngine).not.toHaveBeenCalled()
+  })
+
   test('engine success persists and redacts without medical access', async () => {
     const seams = baseSeams()
     const engineStatus = {

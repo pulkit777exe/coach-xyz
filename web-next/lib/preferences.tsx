@@ -13,12 +13,14 @@ export type Preferences = {
   theme: ThemeChoice
   weekStartsMonday: boolean
   reduceMotion: boolean
+  inAppNotifications: boolean
 }
 
 const DEFAULTS: Preferences = {
   theme: 'system',
   weekStartsMonday: false,
   reduceMotion: false,
+  inAppNotifications: true,
 }
 
 const STORAGE_KEY = 'coachxyz:preferences'
@@ -33,6 +35,7 @@ function loadStored(): Preferences {
       theme: parsed.theme === 'light' || parsed.theme === 'dark' ? parsed.theme : 'system',
       weekStartsMonday: parsed.weekStartsMonday === true,
       reduceMotion: parsed.reduceMotion === true,
+      inAppNotifications: parsed.inAppNotifications !== false,
     }
   } catch {
     return DEFAULTS
@@ -41,6 +44,8 @@ function loadStored(): Preferences {
 
 type PreferencesContextValue = {
   prefs: Preferences
+  isHydrated: boolean
+  setInAppNotifications: (on: boolean) => void
   setTheme: (theme: ThemeChoice) => void
   setWeekStartsMonday: (on: boolean) => void
   setReduceMotion: (on: boolean) => void
@@ -93,9 +98,20 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     setPrefs((prev) => ({ ...prev, reduceMotion: on }))
   }, [])
 
+  const setInAppNotifications = useCallback((on: boolean) => {
+    setPrefs((prev) => ({ ...prev, inAppNotifications: on }))
+  }, [])
+
   const value = useMemo(
-    () => ({ prefs, setTheme, setWeekStartsMonday, setReduceMotion }),
-    [prefs, setTheme, setWeekStartsMonday, setReduceMotion],
+    () => ({
+      prefs,
+      isHydrated: hydrated,
+      setTheme,
+      setWeekStartsMonday,
+      setReduceMotion,
+      setInAppNotifications,
+    }),
+    [prefs, hydrated, setTheme, setWeekStartsMonday, setReduceMotion, setInAppNotifications],
   )
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>

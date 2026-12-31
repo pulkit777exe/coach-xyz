@@ -44,11 +44,17 @@ export const orgMembers = async (auth0Id: string): Promise<OrgMembersResponse> =
   return queryJson<OrgMembersResponse>(org(auth0Id, '/members'))
 }
 
+export type InviteDelivery = 'sent' | 'not_configured' | 'rate_limited' | 'failed'
+
 export const orgInviteMember = async (
   auth0Id: string,
-  input: { email: string; role: OrgMemberInviteRole },
-): Promise<{ member: OrgMember }> => {
-  return mutateJson<{ member: OrgMember }>(org(auth0Id, '/members'), 'POST', input)
+  input: { email: string; role: OrgMemberInviteRole; send_email?: boolean },
+): Promise<{ member: OrgMember; email_delivery?: InviteDelivery }> => {
+  return mutateJson<{ member: OrgMember; email_delivery?: InviteDelivery }>(
+    org(auth0Id, '/members'),
+    'POST',
+    input,
+  )
 }
 
 export const orgSetMemberRole = async (
@@ -91,9 +97,13 @@ export const orgInvites = async (auth0Id: string): Promise<{ invites: OrgInvite[
 
 export const orgMintInvite = async (
   auth0Id: string,
-  input: { email: string; role: OrgMemberInviteRole },
-): Promise<{ invite: OrgInvite; token: string }> => {
-  return mutateJson<{ invite: OrgInvite; token: string }>(org(auth0Id, '/invites'), 'POST', input)
+  input: { email: string; role: OrgMemberInviteRole; send_email?: boolean },
+): Promise<{ invite: OrgInvite; token: string; email_delivery?: InviteDelivery }> => {
+  return mutateJson<{ invite: OrgInvite; token: string; email_delivery?: InviteDelivery }>(
+    org(auth0Id, '/invites'),
+    'POST',
+    input,
+  )
 }
 
 export const orgRevokeInvite = async (

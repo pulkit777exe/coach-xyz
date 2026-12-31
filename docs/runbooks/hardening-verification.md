@@ -1,10 +1,22 @@
 # Production hardening verification and rollout
 
-## Current release status (29 December 2026)
+## Current release status (31 December 2026)
 
-**Candidate:** `0661c8c485f548944818cd4623b39b76a5e260bb` on `codex/staging`. All six [hosted CI jobs](https://github.com/pulkit777exe/coach-xyz/actions/runs/52492553816) passed. Local full checks, six browser personas plus guest, shared execution and S3-compatible media tests, schema 6 backup/restore and managed Neon snapshot recovery passed. Earlier measurements below are retained as dated checkpoints.
+**Hosted baseline:** The merged main revision `1a307c3ee0850336c78f42bbf4e93daa79ec3343` passed all six jobs in [GitHub Actions run 52699079229](https://github.com/pulkit777exe/coach-xyz/actions/runs/52699079229). The follow-up local candidate includes additional streaming, availability, queue efficiency, email and interaction fixes. Its changes are pending hosted CI. Earlier measurements below are retained as dated checkpoints.
 
-**Remaining release gates:** Render free-tier quota blocks isolated staging deployment. Auth0 staging client configuration is incomplete, Gemini returns HTTP 401, hosted application migration and full provider-backed browser/media flows remain pending, and independent annotated quality validation is still required. Production provider auto-deploy settings need alignment with repository release controls. Production was not deployed. See [deployment](deploy.md) and [release gates](release-gate-v2.md).
+**Local requalification:**
+
+- Fresh PostgreSQL 17.12 server suite: 741 passed, four separately gated skips, zero failures. The retention and SQLite-to-PostgreSQL import gates passed separately (26 and 11 assertions). The database-free suite passed 690 tests with 61 database-dependent skips.
+- Web: 1,047 tests passed across 117 files. Both TypeScript apps passed type checking, ESLint and formatting. All nine shared contracts and the architecture guard passed (610 modules, zero cycles). The Node 24 Webpack production build passed using cached Inter and Geist font files after the external font download stalled.
+- Engine: 276 tests passed in the standalone suite, and all seven PostgreSQL/shared-state and S3 integration tests passed with local MinIO (283 total). Dependency consistency passed.
+- Chromium: owner, head coach, junior coach A, junior coach B, player A and player B all authenticated through the loopback Managed Better Auth fixture, received their scoped data, and completed real synthetic-video S3 upload, analysis, decoded playback, seek and range-read workflows. Cross-team access denials, guest completion and cancellation, mobile interaction and coaching objective isolation passed.
+- Organization smoke passed 52/52 assertions. Additional Chromium checks confirmed a token invitation remains usable with unavailable email delivery and that disabling in-app notifications suppresses SSE across reloads, while re-enabling restores the stream.
+- Local load tests passed 400 health requests at 20 concurrent callers (p95 7.25 ms) and 150 authenticated roster reads at 10 concurrent callers (p95 5.05 ms), with zero failed requests. In a warmed 30-second idle comparison, the one-second worker polling configuration produced 102 committed PostgreSQL transactions and the five-second idle configuration produced 29. Active work retains the one-second tick and new local admissions wake that tick immediately after commit.
+- Branded invitations, reports, attendance, verification, sign-in and password reset templates were rendered using actual application HTML and synthetic content. Signed OTP validation, replay-window rejection, branch isolation, provider idempotency, and invitation delivery through a synthetic Resend transport passed. The public provider webhook returns HTTP 503 while unconfigured; unauthenticated protected routes return HTTP 403.
+
+**Hosted provider checks:** The new Neon production branch returned PostgreSQL 17.12 with zero application users, analyses and auth users. Its separate six-role qualification branch has six verified auth users and zero active sessions. Render reports both production API and engine suspended for billing, with Git auto-deployment disabled. The user elected to wait for the free quota reset.
+
+**Remaining release gates:** Hosted CI for the latest local changes, free-tier staging hosting, a live Gemini inference, actual branded email delivery to an approved test inbox, hosted recovery and independently annotated analysis-quality validation. Source images in news require approved publisher feeds and origins. Managed SMTP remains active until the signed OTP delivery endpoint passes isolated hosted staging. Production was not deployed.
 
 ## Local results
 
@@ -190,21 +202,21 @@ native processes on loopback. No application production credentials or data
 were used. The web source was copied into a temporary build directory and
 served on separate ports from the user's existing application.
 
-| Gate | Observed result |
-| --- | --- |
-| Fresh PostgreSQL server suite | 709 passed, 0 failed; 4 retention/import skips exercised separately |
-| PostgreSQL retention and engine SQLite import | Both isolated JUnit gates passed, 26 and 11 assertions |
-| Organization HTTP workflow | 52 passed, 0 failed |
-| Full Python engine suite, PG and MinIO enabled | 282 passed, **zero skips**, including two-process fencing and attempt-wide artifact deletion |
-| HTTP media workflow | Two shared engine processes, scan, analysis, authenticated byte ranges, reanalysis, original analysis deletion and revoked download passed |
-| Native PostgreSQL schema 6 backup and restore | `SCHEMA_MIGRATION_MODE=verify` and `verifyMigration.ts` passed |
-| Engine state and media restore | Independent restored database and S3 bucket, 14 copied objects, 1 completed analysis, all 13 registered artifact checksums verified |
-| Local production web build | Webpack, Node 24, synthetic Auth0 configuration, dedicated web/API origins; passed with existing Auth0 dynamic dependency warnings |
-| Root checks | 660 server unit tests (59 DB-dependent skips); 1,035 web tests; typecheck, lint, formatting, 9 contracts, 599-module architecture guard with zero cycles |
-| Real six-persona Chromium qualification | Owner, head coach, two team-scoped junior coaches, and both players all passed role floors, record/roster scope, coaching follow-up, mobile upload, real presigned S3 POST, durable analysis completion, private range reads and decoded playback/seek without mobile overflow |
-| Cross-scope media | Four out-of-team or out-of-athlete download attempts correctly denied |
-| Anonymous guest | Real S3 upload and completion on the public page; decoded playback, seek, byte ranges, actual persisted bearer cancellation and reset passed |
-| Final fixture reconciliation | 14 completed browser jobs, 2 anonymous cancellations, all 196 registered S3 artifacts checksum-verified, both queues fully drained |
+| Gate                                           | Observed result                                                                                                                                                                                                                                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fresh PostgreSQL server suite                  | 709 passed, 0 failed; 4 retention/import skips exercised separately                                                                                                                                                                                                            |
+| PostgreSQL retention and engine SQLite import  | Both isolated JUnit gates passed, 26 and 11 assertions                                                                                                                                                                                                                         |
+| Organization HTTP workflow                     | 52 passed, 0 failed                                                                                                                                                                                                                                                            |
+| Full Python engine suite, PG and MinIO enabled | 282 passed, **zero skips**, including two-process fencing and attempt-wide artifact deletion                                                                                                                                                                                   |
+| HTTP media workflow                            | Two shared engine processes, scan, analysis, authenticated byte ranges, reanalysis, original analysis deletion and revoked download passed                                                                                                                                     |
+| Native PostgreSQL schema 6 backup and restore  | `SCHEMA_MIGRATION_MODE=verify` and `verifyMigration.ts` passed                                                                                                                                                                                                                 |
+| Engine state and media restore                 | Independent restored database and S3 bucket, 14 copied objects, 1 completed analysis, all 13 registered artifact checksums verified                                                                                                                                            |
+| Local production web build                     | Webpack, Node 24, synthetic Auth0 configuration, dedicated web/API origins; passed with existing Auth0 dynamic dependency warnings                                                                                                                                             |
+| Root checks                                    | 660 server unit tests (59 DB-dependent skips); 1,035 web tests; typecheck, lint, formatting, 9 contracts, 599-module architecture guard with zero cycles                                                                                                                       |
+| Real six-persona Chromium qualification        | Owner, head coach, two team-scoped junior coaches, and both players all passed role floors, record/roster scope, coaching follow-up, mobile upload, real presigned S3 POST, durable analysis completion, private range reads and decoded playback/seek without mobile overflow |
+| Cross-scope media                              | Four out-of-team or out-of-athlete download attempts correctly denied                                                                                                                                                                                                          |
+| Anonymous guest                                | Real S3 upload and completion on the public page; decoded playback, seek, byte ranges, actual persisted bearer cancellation and reset passed                                                                                                                                   |
+| Final fixture reconciliation                   | 14 completed browser jobs, 2 anonymous cancellations, all 196 registered S3 artifacts checksum-verified, both queues fully drained                                                                                                                                             |
 
 The role run exposed and corrected two deployment-relevant issues: the
 production CSP had no exact allowlist for browser-direct object-storage POST

@@ -13,6 +13,13 @@ describe('validateInviteBatch', () => {
     if (result.ok) expect(result.addresses).toEqual(['coach@example.com', 'player@example.com'])
   })
 
+  test('deduplicates case-insensitive recipients before sending', () => {
+    expect(validateInviteBatch(['Coach@Example.com', ' coach@example.com '])).toEqual({
+      ok: true,
+      addresses: ['coach@example.com'],
+    })
+  })
+
   test('rejects an empty batch', () => {
     const result = validateInviteBatch([])
     expect(result.ok).toBe(false)

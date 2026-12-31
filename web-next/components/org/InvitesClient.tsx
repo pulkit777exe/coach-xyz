@@ -63,6 +63,8 @@ export default function InvitesClient({
   const [open, setOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<string>('junior_coach')
+  const [sendEmail, setSendEmail] = useState(true)
+  const [lastDelivery, setLastDelivery] = useState<string | null>(null)
   const [lastToken, setLastToken] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -89,6 +91,7 @@ export default function InvitesClient({
   )
 
   const handleMint = async () => {
+    if (busy) return
     if (!EMAIL_RE.test(email.trim())) {
       setError('Enter a valid email address.')
       return
@@ -99,14 +102,23 @@ export default function InvitesClient({
       const res = await orgMintInvite(auth0Id, {
         email: email.trim(),
         role: role as OrgInvite['role'],
+        send_email: sendEmail,
       })
       setLastToken(res.token)
+      setLastDelivery(
+        res.email_delivery === 'sent'
+          ? 'Invitation emailed successfully.'
+          : sendEmail
+            ? 'Invitation created. Email delivery was unavailable; copy the link to share it.'
+            : 'Invitation created. Copy the link to share it.',
+      )
+      setOpen(false)
       setEmail('')
       // The invitation WAS created. Whether the list can then be re-read is a separate
       // question, and reporting the mint as failed because a later read broke would be
       // its own false claim.
       if (!(await refresh())) {
-        setError('Invitation created, but the list could not be refreshed — reload the page.')
+        setListError('Invitation created, but the list could not be refreshed — reload the page.')
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create invitation.')
@@ -139,6 +151,7 @@ export default function InvitesClient({
             size="sm"
             onClick={() => {
               setLastToken(null)
+              setLastDelivery(null)
               setError(null)
               setOpen(true)
             }}
@@ -168,6 +181,11 @@ export default function InvitesClient({
             <p className="mb-1 text-meta font-medium text-foreground">
               Share this link (shown once)
             </p>
+            {lastDelivery ? (
+              <p role="status" className="text-body">
+                {lastDelivery}
+              </p>
+            ) : null}
             <p className="break-all text-meta text-muted-foreground">{inviteLink}</p>
             <Button size="sm" variant="outline" className="mt-2 h-7" onClick={copyLink}>
               {copied ? 'Copied' : 'Copy link'}
@@ -252,12 +270,17 @@ export default function InvitesClient({
         })}
       </div>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(value) => {
+          if (!busy) setOpen(value)
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>New invitation</DialogTitle>
             <DialogDescription>
-              A single-use link valid for 7 days. Shown once — send it to the invitee.
+              A single-use link valid for 7 days. Send it by email or copy it to share directly.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
@@ -294,14 +317,27 @@ export default function InvitesClient({
                 </SelectContent>
               </Select>
             </div>
-            {error && <p className="text-body leading-5 text-destructive">{error}</p>}
+            <label className="flex items-center gap-2 text-body">
+              <input
+                type="checkbox"
+                checked={sendEmail}
+                onChange={(event) => setSendEmail(event.target.checked)}
+                disabled={busy}
+              />
+              Email the invitation link
+            </label>
+            {error && (
+              <p role="alert" className="text-body leading-5 text-destructive">
+                {error}
+              </p>
+            )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
+            <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
               Close
             </Button>
             <Button disabled={busy} onClick={handleMint}>
-              {busy ? 'Creating…' : 'Create invitation'}
+              {busy ? 'Creating…' : sendEmail ? 'Create and email' : 'Create invitation'}
             </Button>
           </DialogFooter>
         </DialogContent>

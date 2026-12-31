@@ -42,6 +42,11 @@ const ERROR_DETAILS: Record<string, { title: string; description: string; action
     description: 'The job queue is not configured.',
     action: 'Try again later.',
   },
+  DATABASE_UNAVAILABLE: {
+    title: 'Service Unavailable',
+    description: 'Analysis data is temporarily unavailable.',
+    action: 'Try again shortly.',
+  },
   INVALID_REQUEST: {
     title: 'Invalid Request',
     description: 'The request format is invalid.',

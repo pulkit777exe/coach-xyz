@@ -74,10 +74,15 @@ services:
       # is ENGINE_WORKERS on the engine service above).
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
       REPORT_WORKER_CONCURRENCY: ${REPORT_WORKER_CONCURRENCY:-1}
+      ANALYSIS_QUEUE_POLL_MS: ${ANALYSIS_QUEUE_POLL_MS:-1000}
+      ANALYSIS_QUEUE_IDLE_POLL_MS: ${ANALYSIS_QUEUE_IDLE_POLL_MS:-5000}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_DOMAIN: ${RESEND_FROM_DOMAIN:-}
       RESEND_FROM_NAME: ${RESEND_FROM_NAME:-CoachXYZ}
+      # Optional provider-signed email webhook. Leave endpoint ID empty to disable.
+      NEON_AUTH_BASE_URL: ${NEON_AUTH_BASE_URL:-}
+      NEON_AUTH_ENDPOINT_ID: ${NEON_AUTH_ENDPOINT_ID:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
     depends_on:
       engine:

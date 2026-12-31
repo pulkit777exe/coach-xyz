@@ -162,6 +162,81 @@ describe('chatRoute capability ownership and turn', () => {
     ])
   })
 
+  test('streaming /api/chat/stream persists a split SSE done event exactly once', async () => {
+    const saved: Array<Record<string, unknown>> = []
+    let assistantSaved!: () => void
+    const assistantPersisted = new Promise<void>((resolve) => {
+      assistantSaved = resolve
+    })
+    const encoder = new TextEncoder()
+    const full = [
+      'data: {"type":"token","text":"At 2.0s "}\n\n',
+      'data: {"type":"token","text":"your Café release 🏀."}\n\n',
+      `data: ${JSON.stringify({
+        type: 'done',
+        text: 'At 2.0s your Café release 🏀.',
+        timestamp_refs: [2],
+        event_refs: [2],
+      })}\n\n`,
+    ].join('')
+    const bytes = encoder.encode(full)
+    const cut = bytes.length - 9
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, cut))
+        controller.enqueue(bytes.slice(cut))
+        controller.close()
+      },
+    })
+
+    const app = chatRoute({
+      resolveJobRoute: async (jobId) => ({
+        ok: true,
+        serverJob: { id: jobId, engine_job_id: 'eng-1' } as never,
+        callerSub: 'auth0|user-1',
+      }),
+      getChatMessages: async () => [],
+      checkChatLimit: (async () => ({
+        allowed: true,
+        remaining: 29,
+        reset: Date.now() + 60_000,
+      })) as never,
+      withTimeout: (async () => new Response(stream)) as never,
+      saveChatMessage: (async (msg: { role?: string } & Record<string, unknown>) => {
+        saved.push(msg as unknown as Record<string, unknown>)
+        if ((msg as { role?: string }).role === 'assistant') assistantSaved()
+        return null as never
+      }) as never,
+    })
+
+    const res = await app.handle(
+      new Request('http://localhost/api/chat/stream', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ job_id: 'job-abc', message: '  What about my release?  ' }),
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe(full)
+    await assistantPersisted
+    expect(saved).toEqual([
+      {
+        serverJobId: 'job-abc',
+        auth0Id: 'auth0|user-1',
+        role: 'user',
+        content: 'What about my release?',
+      },
+      {
+        serverJobId: 'job-abc',
+        auth0Id: 'auth0|user-1',
+        role: 'assistant',
+        content: 'At 2.0s your Café release 🏀.',
+        timestampRefs: [2],
+        eventRefs: [2],
+      },
+    ])
+  })
+
   test('non-streaming /api/chat propagates access denial', async () => {
     const app = chatRoute({
       resolveJobRoute: async (_jobId, _request, set) => {

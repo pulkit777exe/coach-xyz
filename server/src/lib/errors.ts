@@ -39,6 +39,7 @@ export const FALLBACK_MESSAGES: Record<string, string> = {
   INVALID_SESSION_TOKEN: 'session_token must be null or a non-empty string.',
   INVALID_PLAYER_INDEX: 'player_index must be null or a positive integer.',
   QUEUE_UNAVAILABLE: 'Job queue is not configured. Please try again later.',
+  DATABASE_UNAVAILABLE: 'Service data is temporarily unavailable. Please try again shortly.',
   ANALYSIS_FAILED: 'Analysis failed after retries. Please try again.',
 }
 

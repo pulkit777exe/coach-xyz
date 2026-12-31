@@ -285,6 +285,7 @@ export const persistAnalysisStatus = async (
   leaseToken?: string | null,
 ): Promise<void> => {
   const summaryJson = record.status.summary ? JSON.stringify(record.status.summary) : null
+  const statusJson = JSON.stringify(record.status)
   const errorCode = record.status.error_code ?? (record.status.error ? 'ANALYSIS_FAILED' : null)
   const completedAt = record.status.complete ? new Date().toISOString() : null
   const summary = record.status.summary as {
@@ -297,8 +298,17 @@ export const persistAnalysisStatus = async (
     db.begin(async (tx) => {
       // A cancelled analysis stays cancelled: late worker completions must not
       // resurrect it (cancellation is an explicit terminal state).
-      const existing = await tx<{ complete: boolean; error_code: string | null }[]>`
-      select complete, error_code from analysis_history
+      const existing = await tx<
+        { complete: boolean; error_code: string | null; unchanged: boolean }[]
+      >`
+      select complete, error_code,
+        (status_json = ${statusJson}::text::jsonb
+          and engine_job_id = ${record.engineJobId}
+          and (session_token is not null or ${record.sessionToken}::text is null)
+          and (player_index is not null or ${record.playerIndex}::integer is null)
+          and (model is not null or ${record.model}::text is null)
+          and (requested_by is not null or ${record.requestedBy || null}::text is null)) as unchanged
+      from analysis_history
       where server_job_id = ${record.serverJobId}
       limit 1 for update;
     `
@@ -310,10 +320,6 @@ export const persistAnalysisStatus = async (
         if (removed.length) return
       }
       if (existing?.[0]?.complete && existing[0].error_code === 'ANALYSIS_CANCELLED') {
-        await tx`
-        update analysis_history set last_polled_at = now()
-        where server_job_id = ${record.serverJobId};
-      `
         return
       }
 
@@ -330,6 +336,11 @@ export const persistAnalysisStatus = async (
       if (existing?.[0]?.complete && !existing[0].error_code && !record.status.complete) {
         return
       }
+
+      // Browser polls often observe the same stage for several seconds. Avoid
+      // rewriting status JSON, findings and stage history for identical snapshots.
+      // The worker still fences and persists its authoritative terminal result.
+      if (workerAttempt === undefined && existing?.[0]?.unchanged) return
 
       await tx`
       insert into analysis_history (
@@ -363,7 +374,7 @@ export const persistAnalysisStatus = async (
         ${record.status.complete},
         ${record.status.video_ready},
         ${summaryJson}::text::jsonb,
-        ${JSON.stringify(record.status)}::text::jsonb,
+        ${statusJson}::text::jsonb,
         ${errorCode},
         ${record.status.error},
         ${record.requestedBy || null},
@@ -424,13 +435,16 @@ export const persistAnalysisStatus = async (
         values (${record.serverJobId}, ${record.status.stage}, ${record.status.stage_name});
       `
       }
+      return true
     })
 
-  if (requirePersistence) await withHistoryStoreOrThrow(persist)
-  else await withHistoryStore(persist)
+  const persisted = requirePersistence
+    ? await withHistoryStoreOrThrow(persist)
+    : await withHistoryStore(persist)
 
   try {
     if (
+      persisted &&
       record.status.complete &&
       record.status.summary &&
       typeof record.status.summary === 'object'
@@ -685,19 +699,32 @@ export const getUserAnalysisById = async (
   })
 }
 
+const readAnalysisByServerJobId = async (
+  db: SQL,
+  serverJobId: string,
+): Promise<DashboardAnalysis | null> => {
+  const rows = await db<DashboardAnalysis[]>`
+    select ${db.unsafe(ANALYSES_SELECT_COLUMNS)}
+    from analysis_history a
+    left join video_conversations v on a.session_token = v.session_token
+    where a.server_job_id = ${serverJobId}
+    limit 1;
+  `
+  return rows?.[0] ?? null
+}
+
+/** Best-effort lookup: database failures collapse to null. */
 export const getAnalysisByServerJobId = async (
   serverJobId: string,
 ): Promise<DashboardAnalysis | null> => {
-  return withHistoryStore(async (db) => {
-    const rows = await db<DashboardAnalysis[]>`
-      select ${db.unsafe(ANALYSES_SELECT_COLUMNS)}
-      from analysis_history a
-      left join video_conversations v on a.session_token = v.session_token
-      where a.server_job_id = ${serverJobId}
-      limit 1;
-    `
-    return rows?.[0] ?? null
-  })
+  return withHistoryStore((db) => readAnalysisByServerJobId(db, serverJobId))
+}
+
+/** Strict lookup: throws when the database is unavailable. Reserve 404 for absence. */
+export const getAnalysisByServerJobIdStrict = async (
+  serverJobId: string,
+): Promise<DashboardAnalysis | null> => {
+  return withHistoryStoreOrThrow((db) => readAnalysisByServerJobId(db, serverJobId))
 }
 
 /** Owner + requested-by + student for a job, without the heavy summary payload.

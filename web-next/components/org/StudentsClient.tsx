@@ -448,7 +448,6 @@ export default function StudentsClient({
             ? selectedStudents.map((s) => s.email).filter((e): e is string => Boolean(e))
             : undefined
         }
-        selectedStudentIds={inviteForBulk ? selectedStudents.map((s) => s.id) : undefined}
       />
 
       {/* Import students */}

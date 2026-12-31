@@ -22,7 +22,7 @@ import {
   subscribeNotifications,
 } from '@/lib/notifications'
 import type { AppNotification, NotificationsState } from '@/lib/notifications'
-import { getNotificationPrefs } from '@/lib/meApi'
+import { usePreferences } from '@/lib/preferences'
 import { formatTimeShort } from '@/lib/date'
 import { errorMessageOf } from '@/lib/errors'
 import { cn } from '@/lib/utils'
@@ -42,6 +42,11 @@ const TRIGGER_CLASS =
 const DOT_BASE = 'mt-1.5 size-1.5 shrink-0 rounded-full'
 
 export default function NotificationBell() {
+  const { prefs, isHydrated } = usePreferences()
+  return isHydrated && prefs.inAppNotifications ? <LiveNotificationBell /> : null
+}
+
+function LiveNotificationBell() {
   const router = useRouter()
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -49,91 +54,70 @@ export default function NotificationBell() {
   // The snapshot read has its own failure flag: a caught error must not leave
   // `notifications` at `[]`, which would assert "No notifications yet".
   const [loadFailed, setLoadFailed] = useState(false)
-  const [inAppEnabled, setInAppEnabled] = useState<boolean | null>(null)
   const [open, setOpen] = useState(false)
-  const notificationsLoadedRef = useRef(false)
   const liveNotificationIdsRef = useRef<Set<string>>(new Set())
   const locallyReadIdsRef = useRef<Set<string>>(new Set())
   const localRevisionRef = useRef(0)
 
   useEffect(() => {
-    if (notificationsLoadedRef.current) return
-    notificationsLoadedRef.current = true
-
-    let cancelled = false
-    let unsubscribe: (() => void) | null = null
     const controller = new AbortController()
 
-    const run = async () => {
-      let enabled = true
-      try {
-        const prefs = await getNotificationPrefs()
-        enabled = prefs.inApp
-      } catch {
-        enabled = true
-      }
-      if (cancelled) return
-      setInAppEnabled(enabled)
-      if (!enabled) {
-        setIsLoading(false)
-        return
-      }
-
-      const mergeSnapshot = (state: NotificationsState, revisionAtStart: number) => {
-        const hasLocalChanges = localRevisionRef.current !== revisionAtStart
-        setNotifications((prev) => {
-          const byId = new Map(state.notifications.map((item) => [item.id, item]))
-          for (const item of prev) {
-            if (liveNotificationIdsRef.current.has(item.id)) byId.set(item.id, item)
-          }
-          return [...byId.values()]
-        })
-        setUnreadCount((prev) =>
-          hasLocalChanges ? Math.max(prev, state.unread_count) : state.unread_count,
-        )
-      }
-      const fetchSnapshot = () => {
-        const revisionAtStart = localRevisionRef.current
-        return fetchNotificationsWithRetry(controller.signal)
-          .then((state) => {
-            mergeSnapshot(state, revisionAtStart)
-            setLoadFailed(false)
-          })
-          .catch((err: unknown) => {
-            if (!controller.signal.aborted) setLoadFailed(true)
-            throw err
-          })
-      }
-
-      unsubscribe = subscribeNotifications(
-        (n) => {
-          const wasLocallyRead = locallyReadIdsRef.current.has(n.id)
-          liveNotificationIdsRef.current.add(n.id)
-          if (n.read) locallyReadIdsRef.current.add(n.id)
-          localRevisionRef.current += 1
-          setNotifications((prev) => {
-            if (prev.some((existing) => existing.id === n.id)) return prev
-            return [n, ...prev]
-          })
-          setUnreadCount((prev) => (n.read || wasLocallyRead ? prev : prev + 1))
-        },
-        controller.signal,
-        () => {
-          void fetchSnapshot().catch(() => {})
-        },
+    const mergeSnapshot = (state: NotificationsState, revisionAtStart: number) => {
+      if (controller.signal.aborted) return
+      const hasLocalChanges = localRevisionRef.current !== revisionAtStart
+      setNotifications((prev) => {
+        const byId = new Map(state.notifications.map((item) => [item.id, item]))
+        for (const item of prev) {
+          if (liveNotificationIdsRef.current.has(item.id)) byId.set(item.id, item)
+        }
+        return [...byId.values()]
+      })
+      setUnreadCount((prev) =>
+        hasLocalChanges ? Math.max(prev, state.unread_count) : state.unread_count,
       )
-
-      void fetchSnapshot()
-        .catch(() => {})
-        .finally(() => setIsLoading(false))
+    }
+    const fetchSnapshot = () => {
+      const revisionAtStart = localRevisionRef.current
+      return fetchNotificationsWithRetry(controller.signal)
+        .then((state) => {
+          if (controller.signal.aborted) return
+          mergeSnapshot(state, revisionAtStart)
+          setLoadFailed(false)
+        })
+        .catch((err: unknown) => {
+          if (!controller.signal.aborted) setLoadFailed(true)
+          throw err
+        })
     }
 
-    void run()
+    const unsubscribe = subscribeNotifications(
+      (n) => {
+        if (controller.signal.aborted) return
+        const wasLocallyRead = locallyReadIdsRef.current.has(n.id)
+        liveNotificationIdsRef.current.add(n.id)
+        if (n.read) locallyReadIdsRef.current.add(n.id)
+        localRevisionRef.current += 1
+        setNotifications((prev) => {
+          if (prev.some((existing) => existing.id === n.id)) return prev
+          return [n, ...prev]
+        })
+        setUnreadCount((prev) => (n.read || wasLocallyRead ? prev : prev + 1))
+      },
+      controller.signal,
+      () => {
+        void fetchSnapshot().catch(() => {})
+      },
+    )
+
+    void fetchSnapshot()
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false)
+      })
 
     return () => {
-      cancelled = true
-      unsubscribe?.()
       controller.abort()
+      unsubscribe()
     }
   }, [])
 
@@ -197,8 +181,6 @@ export default function NotificationBell() {
     })
     setOpen(false)
   }
-
-  if (inAppEnabled !== true) return null
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>

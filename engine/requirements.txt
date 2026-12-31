@@ -1,13 +1,21 @@
 fastapi==0.162.0
+# CVE-2026-126360 (header extraction) is fixed in 1.45.2; FastAPI requires >=1.44.0.
+opentelemetry-api>=1.45.2
 uvicorn[standard]==0.54.0
 pydantic>=2.12
 httpx==0.28.1
 python-multipart==0.0.32
 python-dotenv>=1.0
 google-genai==2.33.0
-# brings numpy and opencv-contrib-python with it
+# brings numpy and opencv-contrib-python with it; declare OpenCV explicitly
+# because engine modules import cv2 directly.
 mediapipe==1.1.1
+opencv-contrib-python==5.0.0.93
 numpy>=2.0
+# Helpers pulled by optional local tooling (static-ffmpeg/twine); floors cover
+# the reported advisories even when that tooling is installed separately.
+filelock>=4.3.0
+docutils>=0.23.1
 # 13.0 is the first line without the older parser/decoder CVEs. One advisory
 # (CVE-2026-137940, ImageMath) still has no fixed release; it is ignored
 # explicitly in the CI audit and is not reachable from our Image/ImageDraw use.

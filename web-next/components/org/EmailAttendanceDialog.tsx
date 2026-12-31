@@ -36,7 +36,7 @@ export default function EmailAttendanceDialog({
   const [busy, setBusy] = useState(false)
 
   const handleSend = async () => {
-    if (!recipient.trim()) return
+    if (busy || !recipient.trim()) return
     setBusy(true)
     try {
       const res = await orgEmailAttendance(auth0Id, {
@@ -67,6 +67,7 @@ export default function EmailAttendanceDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (busy) return
         if (!o) {
           setRecipient('')
           setBusy(false)
@@ -87,6 +88,7 @@ export default function EmailAttendanceDialog({
             <Input
               id="email_att_recipient"
               type="email"
+              disabled={busy}
               value={recipient}
               onChange={(e) => setRecipient(e.target.value)}
               placeholder="coach@example.com"
@@ -102,11 +104,17 @@ export default function EmailAttendanceDialog({
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={handleSend} disabled={busy || !recipient.trim()}>
-            {busy ? <Spinner /> : 'Send'}
+          <Button
+            className="min-w-28"
+            onClick={handleSend}
+            disabled={busy || !recipient.trim()}
+            aria-busy={busy}
+          >
+            {busy ? <Spinner /> : null}
+            {busy ? 'Sending…' : 'Send email'}
           </Button>
         </DialogFooter>
       </DialogContent>

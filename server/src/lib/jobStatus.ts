@@ -5,12 +5,13 @@
 // drive every branch with fakes; the route maps outcomes to HTTP.
 
 import { buildError } from './errors'
-import { getJob } from './jobs'
+import { getJobStrict } from './jobs'
 import { resolveCurrentJobAccess } from './capability'
 import { verifyJobAccess } from './jobAccess'
 import { getEngineJobStatus, requestIdFrom } from './engine'
 import { redactWellness, resolveMedicalAccess } from './permissions'
-import { persistAnalysisStatus, getAnalysisByServerJobId, getAnalysisOwner } from './analyses'
+import { persistAnalysisStatus, getAnalysisByServerJobIdStrict, getAnalysisOwner } from './analyses'
+import { logEvent } from './log'
 
 export type StatusResponse = {
   job_id: string
@@ -43,8 +44,8 @@ const statusResponse = (jobId: string, overrides: Partial<StatusResponse>): Stat
 
 /** Injectable seams for tests (fake store/engine/access/medical, no live infra). */
 export type StatusSeams = {
-  getJob?: typeof getJob
-  getPersisted?: typeof getAnalysisByServerJobId
+  getJob?: typeof getJobStrict
+  getPersisted?: typeof getAnalysisByServerJobIdStrict
   checkAccess?: typeof verifyJobAccess
   pollEngine?: typeof getEngineJobStatus
   persist?: typeof persistAnalysisStatus
@@ -57,13 +58,23 @@ export type StatusSeams = {
 export type StatusOutcome =
   { ok: true; status: 200; body: StatusResponse } | { ok: false; status: number; body: unknown }
 
+const databaseUnavailable = (): StatusOutcome => ({
+  ok: false,
+  status: 503,
+  body: buildError(
+    'DATABASE_UNAVAILABLE',
+    'Analysis status is temporarily unavailable. Please retry shortly.',
+    true,
+  ),
+})
+
 export const resolveJobStatus = async (
   serverJobId: string,
   request: Request,
   seams: StatusSeams = {},
 ): Promise<StatusOutcome> => {
-  const getJobFn = seams.getJob ?? getJob
-  const getPersisted = seams.getPersisted ?? getAnalysisByServerJobId
+  const getJobFn = seams.getJob ?? getJobStrict
+  const getPersisted = seams.getPersisted ?? getAnalysisByServerJobIdStrict
   const checkReader = async (
     job: Parameters<typeof verifyJobAccess>[1],
     persisted?: Parameters<typeof verifyJobAccess>[2],
@@ -80,11 +91,30 @@ export const resolveJobStatus = async (
   const redact = seams.redact ?? redactWellness
   const requestId = seams.requestId ?? requestIdFrom
 
-  const serverJob = await getJobFn(serverJobId)
+  const readStore = async <T>(
+    read: () => Promise<T>,
+  ): Promise<{ ok: true; value: T } | { ok: false; outcome: StatusOutcome }> => {
+    try {
+      return { ok: true, value: await read() }
+    } catch (error) {
+      logEvent('warn', 'job_status_store_unavailable', {
+        jobId: serverJobId,
+        error: error instanceof Error ? error.message : 'unknown',
+      })
+      return { ok: false, outcome: databaseUnavailable() }
+    }
+  }
+
+  const jobRead = await readStore(() => getJobFn(serverJobId))
+  if (!jobRead.ok) return jobRead.outcome
+  const serverJob = jobRead.value
 
   if (!serverJob) {
-    // Registry miss — check Supabase for persisted analysis
-    const persisted = await getPersisted(serverJobId)
+    // Registry miss — check Supabase for persisted analysis. A failed read is
+    // an outage (retryable 503), never proof that the analysis is absent.
+    const persistedRead = await readStore(() => getPersisted(serverJobId))
+    if (!persistedRead.ok) return persistedRead.outcome
+    const persisted = persistedRead.value
     if (persisted) {
       const access = await checkReader(null, persisted)
       if (!access.ok) return { ok: false, status: access.status, body: access.body }
@@ -157,7 +187,9 @@ export const resolveJobStatus = async (
   }
 
   if (result.status === 'not_found') {
-    const persisted = await getPersisted(serverJobId)
+    const persistedRead = await readStore(() => getPersisted(serverJobId))
+    if (!persistedRead.ok) return persistedRead.outcome
+    const persisted = persistedRead.value
     if (persisted?.complete) {
       // Engine artifacts can expire before Postgres history.
       const failed = Boolean(persisted.error_code || persisted.error_message)

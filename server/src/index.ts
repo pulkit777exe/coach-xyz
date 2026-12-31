@@ -16,6 +16,7 @@ import authRoute from './routes/auth'
 import orgRoute from './routes/org'
 import meRoute from './routes/me'
 import emailRoute from './routes/email'
+import authEmailWebhookRoute from './routes/authEmailWebhook'
 import membersRoute from './routes/members'
 import teamsRoute from './routes/teams'
 import notificationsRoute from './routes/notifications'
@@ -185,6 +186,9 @@ const app = new Elysia({
   .use(statusRoute)
   .use(downloadRoute)
   .use(chatRoute)
+  // This provider-signed endpoint has its own identity boundary. Mount it
+  // before the global service-token guard used by authenticated web routes.
+  .use(authEmailWebhookRoute)
   .use(authRoute)
   .use(orgRoute.use(orgRoleGuard(ORG_MEMBER_ROLES)))
   .use(meRoute)

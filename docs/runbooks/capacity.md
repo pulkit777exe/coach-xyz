@@ -7,26 +7,26 @@ measurements and provider cost figures remain operator follow-ups.
 
 ## 1. Tiers and hard bounds
 
-| Tier             | Bound                                 | Default                                                                               | Where                                          |
-| ---------------- | ------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Web (Vercel)     | Serverless/edge; request body cap     | `SERVICE_PROXY_MAX_BODY_BYTES`                                                        | `web-next/.env.example`                        |
-| Server HTTP      | Postgres pool                         | `max: 5` per server instance                                                          | `server/src/lib/historyStore.ts`               |
-| Server worker    | Analysis jobs in flight per instance  | `WORKER_CONCURRENCY=1` (1–16)                                                         | `server/src/lib/workerJobs.ts`                 |
-| Server worker    | AI report jobs in flight per instance | `REPORT_WORKER_CONCURRENCY=1` (1–16)                                                  | `server/src/lib/workerJobs.ts`                 |
-| Server worker    | Claims per drain tick                 | `ANALYSIS_DRAIN_BATCH=4`, `REPORT_DRAIN_BATCH=2`                                      | `server/src/lib/workerLifecycle.ts`            |
-| Server worker    | Poll / outbox drain interval          | `ANALYSIS_QUEUE_POLL_MS=1000`, outbox batch 20/tick                                   | `server/src/lib/workerLifecycle.ts`            |
-| Server worker    | Lease / stuck claim timeout           | 13 minutes, heartbeat 1/3 lease                                                       | `server/src/lib/workerJobs.ts`                 |
-| Server admission | Per-IP analysis limit                 | `ANALYSIS_RATE_LIMIT=5` / hour                                                        | `server/src/lib/ratelimit.ts`                  |
-| Server admission | Org daily analyses                    | `ORG_DAILY_ANALYSIS_LIMIT=50` / UTC day                                               | `server/src/lib/analysisPolicy.ts`             |
-| Server admission | Anonymous daily analyses              | `ANON_DAILY_ANALYSIS_LIMIT=50` / UTC day                                              | `server/.env.example`                          |
-| Server admission | Other paid/expensive routes           | chat 30/h, AI report 10/h + org daily quota, email 20/day, clips 60/h, downloads 60/h | `server/src/lib/ratelimit.ts`                  |
-| Shared limits    | `RATE_LIMIT_BACKEND=postgres`         | Optional; memory is default                                                           | `server/src/lib/ratelimit.ts`                  |
-| Engine           | Concurrent analyses                   | `ENGINE_WORKERS=1` (each ~300–500 MB RSS)                                             | `engine/core/config.py`, `engine/.env.example` |
-| Engine           | Gemini call spacing                   | `GEMINI_MIN_INTERVAL_S=2` (quota protection)                                          | `engine/.env.example`                          |
-| Engine           | Upload size                           | `MAX_UPLOAD_MB=500`; server caps default 150 signed-in / 20 anonymous                 | `engine/.env.example`, `server/.env.example`   |
-| Engine           | Media retention                       | `RESULT_TTL_S=30d`, `CACHE_TTL_S=7d`, `SESSION_TTL_S=6h`                              | `engine/.env.example`                          |
-| Postgres         | Durable queue                         | `server_jobs` claimed with `SKIP LOCKED`, fenced leases                               | `server/migrations/0002_*`                     |
-| Postgres         | Outbox retry/prune                    | 5 attempts default, exponential backoff, retention pruned                             | `server/src/lib/outbox.ts`                     |
+| Tier             | Bound                                 | Default                                                                                 | Where                                          |
+| ---------------- | ------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Web (Vercel)     | Serverless/edge; request body cap     | `SERVICE_PROXY_MAX_BODY_BYTES`                                                          | `web-next/.env.example`                        |
+| Server HTTP      | Postgres pool                         | `max: 5` per server instance                                                            | `server/src/lib/historyStore.ts`               |
+| Server worker    | Analysis jobs in flight per instance  | `WORKER_CONCURRENCY=1` (1–16)                                                           | `server/src/lib/workerJobs.ts`                 |
+| Server worker    | AI report jobs in flight per instance | `REPORT_WORKER_CONCURRENCY=1` (1–16)                                                    | `server/src/lib/workerJobs.ts`                 |
+| Server worker    | Claims per drain tick                 | `ANALYSIS_DRAIN_BATCH=4`, `REPORT_DRAIN_BATCH=2`                                        | `server/src/lib/workerLifecycle.ts`            |
+| Server worker    | Poll / outbox drain interval          | `ANALYSIS_QUEUE_POLL_MS=1000`, `ANALYSIS_QUEUE_IDLE_POLL_MS=5000`, outbox batch 20/tick | `server/src/lib/workerLifecycle.ts`            |
+| Server worker    | Lease / stuck claim timeout           | 13 minutes, heartbeat 1/3 lease                                                         | `server/src/lib/workerJobs.ts`                 |
+| Server admission | Per-IP analysis limit                 | `ANALYSIS_RATE_LIMIT=5` / hour                                                          | `server/src/lib/ratelimit.ts`                  |
+| Server admission | Org daily analyses                    | `ORG_DAILY_ANALYSIS_LIMIT=50` / UTC day                                                 | `server/src/lib/analysisPolicy.ts`             |
+| Server admission | Anonymous daily analyses              | `ANON_DAILY_ANALYSIS_LIMIT=50` / UTC day                                                | `server/.env.example`                          |
+| Server admission | Other paid/expensive routes           | chat 30/h, AI report 10/h + org daily quota, email 20/day, clips 60/h, downloads 60/h   | `server/src/lib/ratelimit.ts`                  |
+| Shared limits    | `RATE_LIMIT_BACKEND=postgres`         | Optional; memory is default                                                             | `server/src/lib/ratelimit.ts`                  |
+| Engine           | Concurrent analyses                   | `ENGINE_WORKERS=1` (each ~300–500 MB RSS)                                               | `engine/core/config.py`, `engine/.env.example` |
+| Engine           | Gemini call spacing                   | `GEMINI_MIN_INTERVAL_S=2` (quota protection)                                            | `engine/.env.example`                          |
+| Engine           | Upload size                           | `MAX_UPLOAD_MB=500`; server caps default 150 signed-in / 20 anonymous                   | `engine/.env.example`, `server/.env.example`   |
+| Engine           | Media retention                       | `RESULT_TTL_S=30d`, `CACHE_TTL_S=7d`, `SESSION_TTL_S=6h`                                | `engine/.env.example`                          |
+| Postgres         | Durable queue                         | `server_jobs` claimed with `SKIP LOCKED`, fenced leases                                 | `server/migrations/0002_*`                     |
+| Postgres         | Outbox retry/prune                    | 5 attempts default, exponential backoff, retention pruned                               | `server/src/lib/outbox.ts`                     |
 
 Bottleneck order for real workloads is normally: Gemini/provider quota →
 engine worker CPU/RAM → server `WORKER_CONCURRENCY` → Postgres connections /
@@ -87,17 +87,17 @@ analysis worker slots. A synthetic 14-second video and deterministic fixture
 pose/model providers were used; provider charges and real sports footage were
 excluded.
 
-| Probe | Result |
-| --- | --- |
-| Liveness, 500 requests at concurrency 20 per API | 1,000/1,000 HTTP 200; p95 5.33 / 9.39 ms |
-| Protected readiness, 30 requests at concurrency 4 per API | 60/60 HTTP 200; p95 22.90 / 32.38 ms |
-| Authenticated list reads, concurrency 5 and 20 on each API | 300/300 HTTP 200; worst p95 43.73 ms |
-| Five simultaneous analysis admissions | 5/5 completed; admission p95 18 ms; completion p50 4.29 s, p95 7.25 s |
-| Twenty simultaneous analysis admissions | 20/20 completed; admission p95 37 ms; completion p50 12.37 s, p95 21.47 s |
-| Work reconciliation | 25 server and engine jobs completed on first attempt; engine A handled 13, B handled 12; max server queue wait 19.55 s |
-| Process RSS during the load | Engine A 325.4 MiB, B 332.9 MiB; API A 97.6 MiB, B 95.7 MiB |
-| Real worker termination | A running HTTP engine was killed; the survivor recovered its naturally expired lease, completed attempt two and published exactly one terminal result with valid S3 checksums |
-| Actual MediaPipe runtime | Cached lite model initialized with provider key unset, returned `NO_PLAYERS_DETECTED` for an empty 320×240 clip; 4.0 s, peak RSS 310.6 MiB |
+| Probe                                                      | Result                                                                                                                                                                        |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Liveness, 500 requests at concurrency 20 per API           | 1,000/1,000 HTTP 200; p95 5.33 / 9.39 ms                                                                                                                                      |
+| Protected readiness, 30 requests at concurrency 4 per API  | 60/60 HTTP 200; p95 22.90 / 32.38 ms                                                                                                                                          |
+| Authenticated list reads, concurrency 5 and 20 on each API | 300/300 HTTP 200; worst p95 43.73 ms                                                                                                                                          |
+| Five simultaneous analysis admissions                      | 5/5 completed; admission p95 18 ms; completion p50 4.29 s, p95 7.25 s                                                                                                         |
+| Twenty simultaneous analysis admissions                    | 20/20 completed; admission p95 37 ms; completion p50 12.37 s, p95 21.47 s                                                                                                     |
+| Work reconciliation                                        | 25 server and engine jobs completed on first attempt; engine A handled 13, B handled 12; max server queue wait 19.55 s                                                        |
+| Process RSS during the load                                | Engine A 325.4 MiB, B 332.9 MiB; API A 97.6 MiB, B 95.7 MiB                                                                                                                   |
+| Real worker termination                                    | A running HTTP engine was killed; the survivor recovered its naturally expired lease, completed attempt two and published exactly one terminal result with valid S3 checksums |
+| Actual MediaPipe runtime                                   | Cached lite model initialized with provider key unset, returned `NO_PLAYERS_DETECTED` for an empty 320×240 clip; 4.0 s, peak RSS 310.6 MiB                                    |
 
 The first 20-job preparation attempt observed expected bounded scan-slot
 backpressure (`503 QUEUE_UNAVAILABLE`). The browser now retries that explicit
@@ -191,3 +191,9 @@ capacity also uses shared PostgreSQL counters. An unavailable shared counter
 denies requests until it recovers, so API replicas cannot multiply the configured
 capacity during a database incident. The default memory configuration retains
 per-instance limits.
+
+## Idle worker qualification (31 December 2026)
+
+Two disposable API instances on fresh PostgreSQL 17.12 databases were warmed before a 30-second idle measurement. With `ANALYSIS_QUEUE_IDLE_POLL_MS=1000` the database recorded 102 transaction commits; with the five-second idle setting it recorded 29 (72% fewer). This includes periodic worker maintenance in the measurement window. New local admissions reset the idle delay, and active jobs preserve the configured one-second polling tick. Remote admissions and scheduled retries are discovered on the bounded idle poll.
+
+The six-persona media and cancellation qualification passed with the new default. Local load smoke also passed 400 health requests at concurrency 20 (p95 7.25 ms) and 150 authenticated roster requests at concurrency 10 (p95 5.05 ms), with zero errors. These are loopback measurements, not hosted latency or provider cost estimates.

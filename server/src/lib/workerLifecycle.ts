@@ -97,6 +97,12 @@ import type { AiReportPayload, AnalysisPayload } from './workerJobs'
 export * from './workerJobs'
 
 const ANALYSIS_POLL_MS = envInt('ANALYSIS_QUEUE_POLL_MS', 1000, 200, 60_000)
+const IDLE_POLL_MS = envInt(
+  'ANALYSIS_QUEUE_IDLE_POLL_MS',
+  Math.max(5_000, ANALYSIS_POLL_MS),
+  ANALYSIS_POLL_MS,
+  60_000,
+)
 const ANALYSIS_DRAIN_BATCH = envInt('ANALYSIS_DRAIN_BATCH', 4, 1, 100)
 const REPORT_DRAIN_BATCH = envInt('REPORT_DRAIN_BATCH', 2, 1, 100)
 const TERMINAL_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
@@ -109,9 +115,16 @@ let cancellationInFlight = 0
 let isDraining = false
 let nextCancellationSweepAt = 0
 let lastQueuePollAt = 0
+let nextQueuePollAt = 0
+let queueWakeVersion = 0
+
+function wakeQueue() {
+  queueWakeVersion += 1
+  nextQueuePollAt = 0
+}
 
 export const hasRecentQueuePoll = (): boolean =>
-  lastQueuePollAt > 0 && Date.now() - lastQueuePollAt < Math.max(15_000, ANALYSIS_POLL_MS * 5)
+  lastQueuePollAt > 0 && Date.now() - lastQueuePollAt < Math.max(15_000, IDLE_POLL_MS * 3)
 
 // ── Enqueue paths ────────────────────────────────────────────────────────────
 
@@ -129,7 +142,7 @@ export async function enqueueAnalysis(
   const scope = idempotencyScope(record)
   const quotaOrg = orgAuth0Id ?? record.auth0Id ?? null
   try {
-    return await withTransaction(async (tx) => {
+    const result = await withTransaction(async (tx) => {
       await lockAnalysisAdmission(tx, quotaOrg)
       if (record.idempotencyKey) {
         const existing = await findAnalysisByIdempotencyKey(record.idempotencyKey, scope, tx)
@@ -155,6 +168,8 @@ export async function enqueueAnalysis(
       )
       return { serverJobId, duplicate: false }
     })
+    if (!result.duplicate) wakeQueue()
+    return result
   } catch (error) {
     // Two retries raced past the pre-check: the unique index picked one, and
     // the loser returns the winner's job instead of surfacing a 500.
@@ -183,6 +198,7 @@ export const enqueueAiReport = async (
         tx,
       )
     })
+    wakeQueue()
     return reportJobId
   } catch (error) {
     if (error instanceof Error && error.message === 'QUEUE_UNAVAILABLE') return null
@@ -417,6 +433,7 @@ export async function deliverAnalysisCancellation(
 async function drain(): Promise<void> {
   if (shuttingDown || isDbBackingOff() || isDraining) return
   isDraining = true
+  const wakeVersion = queueWakeVersion
   try {
     if (Date.now() >= nextCancellationSweepAt) {
       nextCancellationSweepAt = Date.now() + 15_000
@@ -425,34 +442,48 @@ async function drain(): Promise<void> {
         void deliverAnalysisCancellation(key, engine_job_id, remove_artifacts)
       }
     }
-    await drainAvailableJobs()
-    await drainOutbox()
+    const claimed = await drainAvailableJobs()
+    const outboxActivity = await drainOutbox()
     lastQueuePollAt = Date.now()
+    const active =
+      claimed > 0 ||
+      outboxActivity > 0 ||
+      analysisInFlight > 0 ||
+      reportInFlight > 0 ||
+      cancellationInFlight > 0
+    // Local admissions wake the next tick after commit. Remote admissions and
+    // scheduled retries are discovered by the bounded idle poll.
+    if (wakeVersion === queueWakeVersion) {
+      nextQueuePollAt =
+        active || IDLE_POLL_MS === ANALYSIS_POLL_MS ? 0 : lastQueuePollAt + IDLE_POLL_MS
+    }
   } finally {
     isDraining = false
   }
 }
 
-async function drainOutbox(): Promise<void> {
+async function drainOutbox(): Promise<number> {
   try {
     const result = await drainOutboxOnce(analysisOutcomeOutboxHandlers, 20)
     recordOutboxDrain(result)
     if (result.delivered > 0 || result.failed > 0 || result.retried > 0) {
       logEvent('info', 'outbox_drained', result)
     }
+    return result.delivered + result.failed + result.retried
   } catch (error) {
     logEvent('error', 'outbox_drain_error', {
       error: error instanceof Error ? error.message : String(error),
     })
+    return 0
   }
 }
 
-async function drainAvailableJobs(): Promise<void> {
+async function drainAvailableJobs(): Promise<number> {
   const analysisCapacity = Math.max(0, getAnalysisWorkerConcurrency() - analysisInFlight)
   const reportCapacity = Math.max(0, getReportWorkerConcurrency() - reportInFlight)
   const analysisBatch = Math.max(0, Math.min(ANALYSIS_DRAIN_BATCH, analysisCapacity))
   const reportBatch = Math.max(0, Math.min(REPORT_DRAIN_BATCH, reportCapacity))
-  if (analysisBatch === 0 && reportBatch === 0) return
+  if (analysisBatch === 0 && reportBatch === 0) return 0
 
   const [claimedAnalysis, claimedReports] = await Promise.all([
     analysisBatch > 0
@@ -462,7 +493,7 @@ async function drainAvailableJobs(): Promise<void> {
       ? claimDueJobs<AiReportPayload>('ai_report', reportBatch, { leaseMs: STUCK_TIMEOUT_MS })
       : Promise.resolve([] as Awaited<ReturnType<typeof claimDueJobs<AiReportPayload>>>),
   ])
-  if (claimedAnalysis.length === 0 && claimedReports.length === 0) return
+  if (claimedAnalysis.length === 0 && claimedReports.length === 0) return 0
 
   analysisInFlight += claimedAnalysis.length
   reportInFlight += claimedReports.length
@@ -478,11 +509,13 @@ async function drainAvailableJobs(): Promise<void> {
       reportInFlight = Math.max(0, reportInFlight - 1)
     })
   }
+  return claimedAnalysis.length + claimedReports.length
 }
 
 function startDrainTimer(): void {
   if (drainTimer) return
   drainTimer = setInterval(() => {
+    if (Date.now() < nextQueuePollAt) return
     void drain().catch((err) => {
       logEvent('error', 'queue_drain_error', {
         error: err instanceof Error ? err.message : String(err),

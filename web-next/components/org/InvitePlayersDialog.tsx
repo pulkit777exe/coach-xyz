@@ -32,37 +32,42 @@ export default function InvitePlayersDialog({
   open,
   onOpenChange,
   selectedEmails,
-  selectedStudentIds,
 }: {
   auth0Id: string
   open: boolean
   onOpenChange: (open: boolean) => void
   selectedEmails?: string[]
-  selectedStudentIds?: string[]
 }) {
-  const [raw, setRaw] = useState('')
+  const [raw, setRaw] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const prefilled = selectedEmails && selectedEmails.length > 0 ? selectedEmails.join('\n') : ''
-  const display = raw || prefilled
+  const display = raw ?? prefilled
 
   const emails = parseEmails(display)
 
   const handleSend = async () => {
-    if (!emails.length) return
+    if (busy || !emails.length || emails.length > 25) return
     setBusy(true)
     try {
       const res = await orgSendInvites(auth0Id, {
         emails,
-        student_ids: selectedStudentIds ?? [],
       })
       if (res.failed > 0) {
-        toast.success(`Invited ${res.total - res.failed} of ${res.total} player(s)`)
+        toast.warning(
+          `Emailed ${res.total - res.failed} of ${res.total} players. Retry the remaining addresses.`,
+        )
+        setRaw(
+          res.sent
+            .filter((result) => !result.ok)
+            .map((result) => result.to)
+            .join('\n'),
+        )
       } else {
-        toast.success(`Invited ${res.total} player(s)`)
+        toast.success(`Emailed ${res.total} player(s)`)
+        setRaw(null)
+        onOpenChange(false)
       }
-      setRaw('')
-      onOpenChange(false)
     } catch (err) {
       const e = err as CoachAIError
       if (e.code === 'EMAIL_NOT_CONFIGURED') {
@@ -79,8 +84,9 @@ export default function InvitePlayersDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (busy) return
         if (!o) {
-          setRaw('')
+          setRaw(null)
           setBusy(false)
         }
         onOpenChange(o)
@@ -103,8 +109,14 @@ export default function InvitePlayersDialog({
               onChange={(e) => setRaw(e.target.value)}
               placeholder={'one@email.com\ntwo@email.com'}
               rows={5}
+              disabled={busy}
               className="border-input bg-[var(--input-fill)] text-foreground placeholder:text-muted-foreground focus-visible:ring-ring/40 focus-visible:border-ring rounded-[6px] border px-3 py-2 text-body outline-none focus-visible:ring-2"
             />
+            {emails.length > 25 ? (
+              <p role="alert" className="text-meta text-destructive">
+                Send up to 25 invitations at once.
+              </p>
+            ) : null}
             {emails.length > 0 && (
               <p className="text-muted-foreground text-meta tabular-nums">
                 {emails.length} valid email{emails.length !== 1 && 's'} detected
@@ -113,11 +125,16 @@ export default function InvitePlayersDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={handleSend} disabled={busy || emails.length === 0}>
-            {busy ? <Spinner /> : 'Send invites'}
+          <Button
+            onClick={handleSend}
+            disabled={busy || emails.length === 0 || emails.length > 25}
+            aria-busy={busy}
+          >
+            {busy ? <Spinner /> : null}
+            {busy ? 'Sending…' : 'Send invites'}
           </Button>
         </DialogFooter>
       </DialogContent>

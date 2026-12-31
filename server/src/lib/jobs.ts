@@ -5,7 +5,9 @@
 // `owner_ids` merges the account id and the requester so verifyJobAccess can
 // decide on either identity.
 
-import { withHistoryStore } from './historyStore'
+import type { SQL } from 'bun'
+
+import { withHistoryStore, withHistoryStoreOrThrow } from './historyStore'
 
 export interface ServerJob {
   server_job_id: string
@@ -49,34 +51,31 @@ export async function saveJob(job: ServerJob): Promise<void> {
   })
 }
 
-export async function getJob(serverJobId: string): Promise<ServerJob | null> {
-  const rows = await withHistoryStore(
-    (db) =>
-      db<
-        {
-          server_job_id: string
-          engine_job_id: string
-          session_token: string | null
-          player_index: number | null
-          model: string
-          requested_at: Date | string
-          auth0_id: string | null
-          requested_by: string | null
-          cancellation_progress: number | null
-          engine_submission_pending: boolean
-        }[]
-      >`
-        select server_job_id, engine_job_id, session_token, player_index, model,
-               requested_at, auth0_id, requested_by,
-               case when error_code = 'ANALYSIS_CANCELLED' then coalesce(progress, 0) end as cancellation_progress,
-               (not complete and exists (
-                 select 1 from server_jobs
-                 where kind = 'analysis' and key = analysis_history.server_job_id
-                   and status in ('queued', 'processing')
-               )) as engine_submission_pending
-        from analysis_history where server_job_id = ${serverJobId} limit 1;
-      `,
-  )
+const readJob = async (db: SQL, serverJobId: string): Promise<ServerJob | null> => {
+  const rows = await db<
+    {
+      server_job_id: string
+      engine_job_id: string
+      session_token: string | null
+      player_index: number | null
+      model: string
+      requested_at: Date | string
+      auth0_id: string | null
+      requested_by: string | null
+      cancellation_progress: number | null
+      engine_submission_pending: boolean
+    }[]
+  >`
+    select server_job_id, engine_job_id, session_token, player_index, model,
+           requested_at, auth0_id, requested_by,
+           case when error_code = 'ANALYSIS_CANCELLED' then coalesce(progress, 0) end as cancellation_progress,
+           (not complete and exists (
+             select 1 from server_jobs
+             where kind = 'analysis' and key = analysis_history.server_job_id
+               and status in ('queued', 'processing')
+           )) as engine_submission_pending
+    from analysis_history where server_job_id = ${serverJobId} limit 1;
+  `
   const row = rows?.[0]
   if (!row) return null
   return {
@@ -92,6 +91,16 @@ export async function getJob(serverJobId: string): Promise<ServerJob | null> {
       ? { cancellation_progress: row.cancellation_progress }
       : {}),
   }
+}
+
+/** Best-effort lookup: database failures collapse to null. */
+export async function getJob(serverJobId: string): Promise<ServerJob | null> {
+  return withHistoryStore((db) => readJob(db, serverJobId))
+}
+
+/** Strict lookup: throws when the database is unavailable. Reserve 404 for absence. */
+export async function getJobStrict(serverJobId: string): Promise<ServerJob | null> {
+  return withHistoryStoreOrThrow((db) => readJob(db, serverJobId))
 }
 
 export async function getJobBySessionToken(sessionToken: string): Promise<ServerJob | null> {

@@ -19,7 +19,8 @@ const THEME_ITEMS: Record<string, string> = {
 }
 
 export default function PreferencesSection() {
-  const { prefs, setTheme, setWeekStartsMonday, setReduceMotion } = usePreferences()
+  const { prefs, setTheme, setWeekStartsMonday, setReduceMotion, setInAppNotifications } =
+    usePreferences()
 
   return (
     <Section title="Preferences">
@@ -65,6 +66,19 @@ export default function PreferencesSection() {
             checked={prefs.weekStartsMonday}
             onCheckedChange={setWeekStartsMonday}
             aria-label="Start week on Monday"
+          />
+        </SettingRow>
+      </div>
+      <p className="mb-3 mt-7 text-meta font-medium leading-[1.4] text-foreground">Notifications</p>
+      <div className="rounded-lg border border-border bg-card px-4">
+        <SettingRow
+          title="In-app notifications"
+          description="Show alerts for completed analyses and coaching updates on this device."
+        >
+          <Switch
+            checked={prefs.inAppNotifications}
+            onCheckedChange={setInAppNotifications}
+            aria-label="In-app notifications"
           />
         </SettingRow>
       </div>

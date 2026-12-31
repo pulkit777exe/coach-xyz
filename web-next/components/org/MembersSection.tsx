@@ -303,11 +303,19 @@ function InviteMemberForm({
   const emailValid = EMAIL_RE.test(email.trim())
 
   const submit = async () => {
-    if (!emailValid) return
+    if (busy || !emailValid) return
     setBusy(true)
     try {
-      await orgInviteMember(auth0Id, { email: email.trim(), role: role as OrgMemberInviteRole })
-      toast.success('Staff member invited')
+      const result = await orgInviteMember(auth0Id, {
+        email: email.trim(),
+        role: role as OrgMemberInviteRole,
+        send_email: true,
+      })
+      if (result.email_delivery === 'sent') toast.success('Staff invitation emailed')
+      else
+        toast.warning(
+          'Staff access was created. Share the CoachXYZ sign-up link directly; email delivery was unavailable.',
+        )
       onInvited()
       setEmail('')
       onClose()
@@ -367,7 +375,8 @@ function InviteMemberForm({
           Cancel
         </Button>
         <Button onClick={submit} disabled={busy || !emailValid}>
-          {busy ? <Spinner /> : 'Send invite'}
+          {busy ? <Spinner /> : null}
+          {busy ? 'Sending…' : 'Send invite'}
         </Button>
       </DialogFooter>
     </>

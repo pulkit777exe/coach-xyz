@@ -24,6 +24,7 @@ import {
 } from '../lib/engine'
 import { resolveJobCaller } from '../lib/jobAccess'
 import { runChatTurn as defaultRunChatTurn } from '../lib/chatTurn'
+import { createSseJsonParser } from '../lib/sse'
 
 /**
  * Resolve the engine job ID and conversation history for a given server job.
@@ -50,6 +51,124 @@ export const validateChatMessage = (message: unknown): ValidChatMessage => {
     }
   }
   return { ok: true, text: message.trim() }
+}
+
+export type ChatStreamCompletion = {
+  complete: boolean
+  fullText: string
+  timestampRefs: number[]
+  eventRefs: number[]
+}
+
+/**
+ * Consume the engine-side copy of a chat SSE stream. The stream is parsed
+ * incrementally so chunk boundaries never drop or corrupt the terminal
+ * `done` event. The first terminal event wins; later duplicates are ignored.
+ * Any read failure clears `complete` so callers persist the user turn only.
+ */
+export const readChatStream = async (
+  stream: ReadableStream<Uint8Array>,
+): Promise<ChatStreamCompletion> => {
+  const result: ChatStreamCompletion = {
+    complete: false,
+    fullText: '',
+    timestampRefs: [],
+    eventRefs: [],
+  }
+  let sawDone = false
+  const parser = createSseJsonParser((raw) => {
+    if (!raw || typeof raw !== 'object' || sawDone) return
+    const event = raw as Record<string, unknown>
+    if (event.type !== 'done') return
+    sawDone = true
+    result.complete = true
+    result.fullText = typeof event.text === 'string' ? event.text : ''
+    result.timestampRefs = Array.isArray(event.timestamp_refs)
+      ? event.timestamp_refs.filter((value): value is number => typeof value === 'number')
+      : []
+    // Preserve the engine's array verbatim (matching the pre-buffer contract);
+    // storage/read typing owns array normalization.
+    result.eventRefs = Array.isArray(event.event_refs) ? (event.event_refs as number[]) : []
+  })
+
+  const reader = stream.getReader()
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) parser.push(value)
+    }
+    parser.flush()
+    return result
+  } catch (error) {
+    result.complete = false
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+/**
+ * Consume one engine-side copy of a chat SSE stream and persist the exchange:
+ * the user turn is always saved, the assistant turn only after a clean stream
+ * that delivered a `done` event with non-empty text. Persistence errors are
+ * logged without leaking into the client stream.
+ */
+export const persistChatStream = async (input: {
+  stream: ReadableStream<Uint8Array>
+  saveChatMessage: typeof defaultSaveChatMessage
+  serverJobId: string
+  ownerKey: string
+  userMessage: string
+}): Promise<ChatStreamCompletion> => {
+  const { stream, saveChatMessage, serverJobId, ownerKey, userMessage } = input
+  let completion: ChatStreamCompletion = {
+    complete: false,
+    fullText: '',
+    timestampRefs: [],
+    eventRefs: [],
+  }
+  try {
+    completion = await readChatStream(stream)
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        type: 'chat_stream_parse_error',
+        message: err instanceof Error ? err.message : 'unknown',
+        timestamp: new Date().toISOString(),
+      }),
+    )
+  }
+
+  try {
+    // Always save the user message, even if parsing/streaming failed.
+    await saveChatMessage({
+      serverJobId,
+      auth0Id: ownerKey,
+      role: 'user',
+      content: userMessage,
+    })
+    // Save assistant reply only after a clean stream with one done event.
+    if (completion.complete && completion.fullText) {
+      await saveChatMessage({
+        serverJobId,
+        auth0Id: ownerKey,
+        role: 'assistant',
+        content: completion.fullText,
+        timestampRefs: completion.timestampRefs,
+        eventRefs: completion.eventRefs,
+      })
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        type: 'chat_stream_save_error',
+        message: err instanceof Error ? err.message : 'unknown',
+        timestamp: new Date().toISOString(),
+      }),
+    )
+  }
+  return completion
 }
 
 export type ChatRouteDeps = {
@@ -257,75 +376,13 @@ export const chatRoute = (deps: ChatRouteDeps = {}) => {
           // Background: consume parseStream to save conversation on completion.
           // Always saves the user message; saves assistant message only if
           // the stream completed successfully with a "done" event.
-          const userMsg = chatMessage
-          const jobId = job_id
-          ;(async () => {
-            const reader = parseStream.getReader()
-            const decoder = new TextDecoder()
-            let fullText = ''
-            let timestampRefs: number[] = []
-            let eventRefs: number[] = []
-
-            try {
-              while (true) {
-                const { done, value } = await reader.read()
-                if (done) break
-                const text = decoder.decode(value, { stream: true })
-                for (const line of text.split('\n')) {
-                  if (!line.startsWith('data: ')) continue
-                  try {
-                    const event = JSON.parse(line.slice(6))
-                    if (event.type === 'done') {
-                      fullText = event.text || ''
-                      timestampRefs = event.timestamp_refs || []
-                      eventRefs = event.event_refs || []
-                    }
-                  } catch {
-                    /* partial JSON, ignore */
-                  }
-                }
-              }
-            } catch (err) {
-              console.error(
-                JSON.stringify({
-                  type: 'chat_stream_parse_error',
-                  message: err instanceof Error ? err.message : 'unknown',
-                  timestamp: new Date().toISOString(),
-                }),
-              )
-            } finally {
-              reader.releaseLock()
-            }
-
-            try {
-              // Always save the user message
-              await saveChatMessage({
-                serverJobId: jobId,
-                auth0Id: ownerKey,
-                role: 'user',
-                content: userMsg,
-              })
-              // Save assistant reply only if we got a complete response
-              if (fullText) {
-                await saveChatMessage({
-                  serverJobId: jobId,
-                  auth0Id: ownerKey,
-                  role: 'assistant',
-                  content: fullText,
-                  timestampRefs,
-                  eventRefs,
-                })
-              }
-            } catch (err) {
-              console.error(
-                JSON.stringify({
-                  type: 'chat_stream_save_error',
-                  message: err instanceof Error ? err.message : 'unknown',
-                  timestamp: new Date().toISOString(),
-                }),
-              )
-            }
-          })()
+          void persistChatStream({
+            stream: parseStream,
+            saveChatMessage,
+            serverJobId: job_id,
+            ownerKey,
+            userMessage: chatMessage,
+          })
 
           // Return the stream directly to the client
           return new Response(clientStream, {

@@ -80,7 +80,7 @@ component that owns it — 18px sub-headings, 26–68px marketing display,
 28–40px page headings, 44px stat figures (`PageHeader`, `StatTiles`, hero
 sections). The one rule is "outside the six and above the floor", rather
 than an enumerated list of sizes: this paragraph previously named
-*28–40px and 56/68px* while the journey table below named *26–68px*, so
+_28–40px and 56/68px_ while the journey table below named _26–68px_, so
 the 11 first-party sites at 26px and 44px were simultaneously violations
 and permitted depending on which sentence a reader stopped at, and the 8
 sites at 18px were named by neither. `lib/__tests__/bespokeTypeSizes.test.ts`
@@ -209,12 +209,12 @@ them. Gating layers, outermost first:
 Add student / Schedule event / Invite member) from the same permission
 source; pinned in `lib/__tests__/permissions.test.ts`.
 
-| Persona | Landing | Quick actions | Key affordances |
-| --- | --- | --- | --- |
-| Owner | `/dashboard` OwnerHome | New analysis, add student, schedule, invite | Academy-wide management, reports, findings, drills and Match Center |
-| Head coach | CoachHome | New analysis, add student, schedule, invite | Assigned teams, review and assignment, attendance, report creation/export and match linking |
-| Junior coach | CoachHome | New analysis | Assigned teams, attendance, report creation and read-only Match Center |
-| Player | Player Hub | Analyze my video | Personal analysis details, objectives, follow-up submission, reports, schedule and attendance |
+| Persona      | Landing                | Quick actions                               | Key affordances                                                                               |
+| ------------ | ---------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Owner        | `/dashboard` OwnerHome | New analysis, add student, schedule, invite | Academy-wide management, reports, findings, drills and Match Center                           |
+| Head coach   | CoachHome              | New analysis, add student, schedule, invite | Assigned teams, review and assignment, attendance, report creation/export and match linking   |
+| Junior coach | CoachHome              | New analysis                                | Assigned teams, attendance, report creation and read-only Match Center                        |
+| Player       | Player Hub             | Analyze my video                            | Personal analysis details, objectives, follow-up submission, reports, schedule and attendance |
 
 Navigation and actions use the active organization role. A person with staff membership
 and a player identity can switch to the relevant workspace. Player self-service currently
@@ -223,34 +223,19 @@ an open product and access-scoping requirement.
 
 ### Settings center
 
-One role-aware panel; sections appear by capability, never by hiding a
-disabled control. Order is stable: My account · Security · Preferences ·
-Notifications · Privacy & data, then the org-only blocks (Organization,
-Members, Plan & usage, Records) on the dashboard variant.
+One role-aware panel. The core sections appear in the same order for coaches and players: My account, Security, Privacy, and Preferences. Dashboard members see additional organization and usage records according to their capabilities. Notifications are available in the authenticated header.
 
-| Section        | Who sees it | What it owns                                                             |
-| -------------- | ----------- | ------------------------------------------------------------------------ |
-| My account     | everyone    | name, nickname, picture                                                  |
-| Security       | everyone    | verified email, password deep link, log out                              |
-| Preferences    | everyone    | theme, reduce motion, week start — device-local, mirrored to the account |
-| Notifications  | everyone    | in-app master, per-event switches, email digest cadence                  |
-| Privacy & data | everyone    | consent per purpose, data download, deletion request                     |
-| Organization   | dashboard   | club name + timezone (owner edits, other authorized roles read)             |
-| Members        | dashboard   | staff list, invites, roles, player roster                                |
-| Plan & usage   | owner | tier and today's usage                                                   |
-| Records        | dashboard   | metric tiles                                                             |
+| Section      | Who sees it | What it owns                                    |
+| ------------ | ----------- | ----------------------------------------------- |
+| My account   | everyone    | name, nickname, picture                         |
+| Security     | everyone    | verified email, password reset link, log out    |
+| Privacy      | everyone    | consent, data download, deletion request        |
+| Preferences  | everyone    | theme, reduce motion, week start, in-app alerts |
+| Members      | dashboard   | staff list, invites, roles, player roster       |
+| Plan & usage | owner       | tier and today's usage                          |
+| Records      | dashboard   | metric tiles                                    |
 
-Two rules the settings surface follows:
-
-- **Device-local first, account-mirrored.** Theme/motion/week-start render
-  from local state and write through in the background, so a toggle never
-  waits on the network. A first-time account (no stored row) keeps the
-  device's choice rather than being reset to the server default.
-- **Email is a digest, never a message per event.** `cadence` is
-  `instant` (the default: in-app only) or `daily` / `weekly`, which send one
-  summary of what was missed. The in-app switch and the digest are
-  independent; per-event opt-outs are re-checked when the digest is built,
-  so muting an event also removes it from a digest you had not received yet.
+Appearance, calendar and in-app notification preferences are stored on the device. Disabling in-app notifications hides the bell and closes its live subscription; re-enabling fetches a fresh notification snapshot. Transactional invitations, reports and attendance emails use explicit user actions.
 
 ### States contract (every data surface)
 
@@ -263,13 +248,13 @@ Two rules the settings surface follows:
 
 ## Surfaces & flows (what the foundation serves)
 
-| Flow               | Surfaces                                                                 | Foundation in play                                                                                   |
-| ------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| Discover → sign up | `/`, `/pricing`, `/features`, `/blog`, `/login`, `/signup` (topbar only) | theme-aware token pairs, neutral public CTA `foreground → foreground/85`, bespoke display type (above 16px)        |
-| Coach work session | `/dashboard/*` — sidebar shell, tables, dialogs, forms                   | 9ui primitives, `tabular-nums` metrics, states contract, `dashboardQuickActions(role)` gating        |
-| Player session     | `/player` — topbar-only shell (no org pill, no Dashboard CTA)            | `PlayerHub` + interior `progress-bar`, analyze CTA                                                   |
-| Analysis run       | upload → `AnalysisProgress` → `ResultsSummary` → `VideoPlayer` → chat    | interior `progress-bar`/`loading-button`, `--dur-*` motion, media-space colors (player overlay only) |
-| Report & share     | org reports → email → `/share/[token]` (read-only, shell-less)           | same tokens without sidebar/topbar; `background` surface reads light in print-like contexts          |
+| Flow               | Surfaces                                                                 | Foundation in play                                                                                          |
+| ------------------ | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Discover → sign up | `/`, `/pricing`, `/features`, `/blog`, `/login`, `/signup` (topbar only) | theme-aware token pairs, neutral public CTA `foreground → foreground/85`, bespoke display type (above 16px) |
+| Coach work session | `/dashboard/*` — sidebar shell, tables, dialogs, forms                   | 9ui primitives, `tabular-nums` metrics, states contract, `dashboardQuickActions(role)` gating               |
+| Player session     | `/player` — topbar-only shell (no org pill, no Dashboard CTA)            | `PlayerHub` + interior `progress-bar`, analyze CTA                                                          |
+| Analysis run       | upload → `AnalysisProgress` → `ResultsSummary` → `VideoPlayer` → chat    | interior `progress-bar`/`loading-button`, `--dur-*` motion, media-space colors (player overlay only)        |
+| Report & share     | org reports → email → `/share/[token]` (read-only, shell-less)           | same tokens without sidebar/topbar; `background` surface reads light in print-like contexts                 |
 
 Every flow lands on a themed, tokenized surface; no flow has its own color
 vocabulary.
@@ -295,3 +280,7 @@ vocabulary.
 The public site uses an editorial content measure, a generated illustrative football frame in a clearly labeled report preview, and neutral action buttons. Workspace navigation and settings use restrained, bordered surfaces. Settings occupies its own route within the workspace.
 
 The role-aware workspace sidebar uses a radial CoachXYZ motion mark, a neutral primary analysis action, grouped navigation, a compact account footer, persistent collapse and an off-canvas mobile drawer. Reduced-motion preferences apply to brand and navigation transitions.
+
+## Transactional email
+
+Invitation, report, attendance and authentication code messages follow the same neutral CoachXYZ surfaces and spacing. Email markup uses inline styling, semantic tables where appropriate, a clear action, and a plain-text alternative. The email palette uses the app's blue interactive accent and neutral foreground and card colors. Verification and password-reset codes appear in a high-contrast monospace block. Recipient details are escaped at the HTML template boundary.

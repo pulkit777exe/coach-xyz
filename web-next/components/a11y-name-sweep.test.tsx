@@ -2308,7 +2308,7 @@ add(
     render: async () => {
       const { default: NotificationBell } =
         await import('@/components/notifications/NotificationBell')
-      return h(NotificationBell)
+      return withPrefs(h(NotificationBell))
     },
   },
   {
@@ -2720,7 +2720,7 @@ const PORTAL_ONLY = new Set([
   // AnalysisLinkControl holds `students` at null until its fetch resolves, and
   // returns early while it is null.
   'components/org/AnalysisLinkControl.tsx',
-  // NotificationBell holds `inAppEnabled` at null until its preference fetch resolves.
+  // NotificationBell waits for device preferences to hydrate before opening a stream.
   'components/notifications/NotificationBell.tsx',
 ])
 

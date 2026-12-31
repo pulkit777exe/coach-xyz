@@ -19,6 +19,7 @@ import {
 } from '../lib/orgMembers'
 import { orgRoleGuard, serviceGuard } from '../lib/serviceGuard'
 import { listInvites, mintInvite, revokeInvite } from '../lib/invites'
+import { deliverOrgInvite } from '../lib/orgInviteEmail'
 import { listAuditLogs } from '../lib/audit'
 import { GRANTS, type Grant } from '../lib/permissions'
 import { EMAIL_RE, UUID_RE, auditOrg, authorizeOrg } from '../lib/orgRoute'
@@ -63,9 +64,10 @@ export default new Elysia()
         if (!auth0Id) {
           return badRequest(set, 'Missing auth0Id parameter')
         }
-        const { email, role } = (body ?? {}) as {
+        const { email, role, send_email } = (body ?? {}) as {
           email?: unknown
           role?: unknown
+          send_email?: unknown
         }
         if (typeof email !== 'string' || !EMAIL_RE.test(email.trim())) {
           return badRequest(set, 'A valid email is required')
@@ -100,7 +102,11 @@ export default new Elysia()
           inviterAuth0Id,
         )
         set.status = 201
-        return { member }
+        const email_delivery =
+          send_email === true
+            ? await deliverOrgInvite(auth0Id, email.trim().toLowerCase())
+            : undefined
+        return { member, ...(email_delivery ? { email_delivery } : {}) }
       }),
   )
   .use(
@@ -114,9 +120,10 @@ export default new Elysia()
         if (!auth0Id) {
           return badRequest(set, 'Missing auth0Id parameter')
         }
-        const { email, role } = (body ?? {}) as {
+        const { email, role, send_email } = (body ?? {}) as {
           email?: unknown
           role?: unknown
+          send_email?: unknown
         }
         if (typeof email !== 'string' || !EMAIL_RE.test(email.trim())) {
           return badRequest(set, 'A valid email is required')
@@ -141,7 +148,15 @@ export default new Elysia()
           return buildError('INTERNAL_ERROR', 'Could not create invitation', true)
         }
         set.status = 201
-        return { invite: minted.invite, token: minted.token }
+        const email_delivery =
+          send_email === true
+            ? await deliverOrgInvite(auth0Id, minted.invite.email, minted.token)
+            : undefined
+        return {
+          invite: minted.invite,
+          token: minted.token,
+          ...(email_delivery ? { email_delivery } : {}),
+        }
       })
       .get('/api/org/:auth0Id/invites', async ({ params, set }) => {
         const { auth0Id } = params

@@ -37,7 +37,7 @@ export default function EmailReportDialog({
   const [busy, setBusy] = useState(false)
 
   const handleSend = async () => {
-    if (!to.trim()) return
+    if (busy || !to.trim()) return
     setBusy(true)
     try {
       await orgEmailReport(auth0Id, { report_id: report.id, to: to.trim() })
@@ -60,6 +60,7 @@ export default function EmailReportDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (busy) return
         if (!o) {
           setTo(defaultEmail ?? '')
           setBusy(false)
@@ -80,6 +81,7 @@ export default function EmailReportDialog({
             <Input
               id="email_report_to"
               type="email"
+              disabled={busy}
               value={to}
               onChange={(e) => setTo(e.target.value)}
               placeholder="player@example.com"
@@ -88,16 +90,22 @@ export default function EmailReportDialog({
           <div className="grid gap-1.5">
             <Label>Subject preview</Label>
             <p className="text-muted-foreground bg-muted rounded-[6px] border border-border px-3 py-2 text-meta">
-              {report.title}
+              Your report: {report.title}
             </p>
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={handleSend} disabled={busy || !to.trim()}>
-            {busy ? <Spinner /> : 'Send'}
+          <Button
+            className="min-w-28"
+            onClick={handleSend}
+            disabled={busy || !to.trim()}
+            aria-busy={busy}
+          >
+            {busy ? <Spinner /> : null}
+            {busy ? 'Sending…' : 'Send email'}
           </Button>
         </DialogFooter>
       </DialogContent>
