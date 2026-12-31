@@ -118,7 +118,16 @@ def validate_manifest(result: dict) -> dict:
     if not manifest["sport_pack"].get("sha256"):
         raise EvaluationRejected("manifest is missing the sport-pack checksum")
     if not manifest["prompt"].get("hash"):
-        raise EvaluationRejected("manifest is missing the prompt hash")
+        # Pose-only results have no executed model prompt. Require explicit
+        # evidence that no model was used and a hash of the prompt implementation
+        # so fallback configurations remain distinguishable and reproducible.
+        vlm = (manifest.get("models") or {}).get("vlm") or {}
+        if (
+            "model_used" not in vlm
+            or vlm["model_used"] is not None
+            or not manifest["prompt"].get("source_hash")
+        ):
+            raise EvaluationRejected("manifest is missing the prompt hash")
     if not manifest["video"].get("sha256"):
         raise EvaluationRejected("manifest is missing the video content hash")
     return manifest
@@ -135,7 +144,11 @@ def evaluation_version(result: dict) -> str:
     for section, key in MANIFEST_HASH_FIELDS:
         value = (manifest.get(section) or {}).get(key)
         if not value:
-            raise EvaluationRejected(f"manifest missing {section}.{key}")
+            if section == "prompt" and key == "hash":
+                # validate_manifest already verified the explicit pose fallback.
+                value = f"not-applied:{manifest['prompt']['source_hash']}"
+            else:
+                raise EvaluationRejected(f"manifest missing {section}.{key}")
         parts.append(f"{section}.{key}={value}")
     models = manifest.get("models") or {}
     parts.append(f"pose={((models.get('pose') or {}).get('sha256'))}")
@@ -349,11 +362,8 @@ def event_detection_metrics(
             matched += 1
     precision = matched / len(predicted) if predicted else None
     recall = matched / len(gold) if gold else None
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if precision is not None and recall is not None and precision + recall
-        else None
-    )
+    denominator = len(predicted) + len(gold)
+    f1 = 2 * matched / denominator if denominator else None
     return {
         "iou_threshold": iou_threshold,
         "predicted_confirmed": len(predicted),
@@ -532,6 +542,8 @@ def evaluate(
             "git_commit": manifest["application"].get("git_commit"),
             "sport_pack": manifest["sport_pack"],
             "prompt_hash": manifest["prompt"].get("hash"),
+            "prompt_source_hash": manifest["prompt"].get("source_hash"),
+            "prompt_applied": bool(manifest["prompt"].get("hash")),
             "video_sha256": manifest["video"].get("sha256"),
         },
         "annotated_windows": len(annotations),

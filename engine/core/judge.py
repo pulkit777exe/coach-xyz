@@ -425,7 +425,15 @@ def event_feedback(rows: list[dict], pack: Pack) -> str:
         crit = next((c for c in pack.criteria if c.key == bad[0]["key"]), None)
         tip = f" Aim for: {crit.look_for}." if crit and crit.look_for else ""
         return f"{measure.describe(bad[0])}.{tip}"
-    measured = [r for r in rows if r["source"] == "pose"]
+    measured = [
+        r
+        for r in rows
+        if r.get("source") == "pose"
+        and r.get("state") == "valid"
+        and r.get("value") is not None
+    ]
+    if any(r.get("score") is not None and r.get("ideal") for r in measured):
+        return "The measured criteria with target ranges were within their targets."
     if measured:
-        return "Mechanics look solid on this one; everything measured sits in the target range."
+        return "Descriptive measurements are available; there is insufficient evidence for a technique assessment."
     return "Not enough of the body was visible here to measure the technique."

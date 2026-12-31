@@ -152,3 +152,37 @@ def test_harness_cli_filters_clip_and_writes_report(tmp_path, capsys):
     exported = json.loads(capsys.readouterr().out)
     assert exported["research_output"] is True
     assert "summary" not in exported or "composite" not in exported["summary"]
+
+
+
+def test_pose_fallback_manifest_does_not_invent_an_executed_prompt():
+    result = _result()
+    manifest = result["provenance"]["manifest"]
+    manifest["models"]["vlm"]["model_used"] = None
+    manifest["prompt"]["hash"] = None
+    manifest["prompt"]["source_hash"] = "prompt-source"
+    result["events"] = []
+    windows = harness.load_annotations(_annotations())
+    report = protocol.evaluate(result, windows, modes=("B4_POSE_FALLBACK",))
+    assert report["manifest"]["prompt_hash"] is None
+    assert report["manifest"]["prompt_applied"] is False
+    assert report["manifest"]["prompt_source_hash"] == "prompt-source"
+    metrics = report["variants"]["B4_POSE_FALLBACK"]["event_detection"]
+    assert metrics["precision"] is None
+    assert metrics["recall"] == 0.0
+    assert metrics["f1"] == 0.0
+    first = report["evaluation_version"]
+    manifest["prompt"]["source_hash"] = "changed-source"
+    assert protocol.evaluation_version(result) != first
+    manifest["models"]["vlm"]["model_used"] = "actual-model"
+    with pytest.raises(protocol.EvaluationRejected, match="prompt hash"):
+        protocol.evaluate(result, windows, modes=("B3_HYBRID",))
+
+
+def test_missing_prompt_source_is_still_rejected_in_fallback():
+    result = _result()
+    manifest = result["provenance"]["manifest"]
+    manifest["models"]["vlm"]["model_used"] = None
+    manifest["prompt"]["hash"] = None
+    with pytest.raises(protocol.EvaluationRejected, match="prompt hash"):
+        protocol.validate_manifest(result)

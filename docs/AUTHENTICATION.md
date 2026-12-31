@@ -28,7 +28,7 @@ A production cutover must first rehearse the account mapping on an isolated bran
 ## Qualification evidence
 
 - Managed Better Auth provisioned on the isolated Neon staging verification branch (`br-withered-dream-bgn3etrc`), with verified-email policy and staging origin configured.
-- A separate `managed-auth-synthetic-qa` branch with mail delivery disabled passed actual signup, wrong-password rejection, sign-in, session lookup and logout using a synthetic account. Email verification and password reset delivery still need an approved inbox.
+- A separate `managed-auth-synthetic-qa` branch with mail delivery disabled passed actual signup, wrong-password rejection, sign-in, session lookup and logout using a synthetic account. The later live provider qualification below covers verification and password reset with Resend's delivery simulator.
 - The production Next.js build passed, and Chromium verified all six existing application personas through the actual SDK and a loopback identity fixture against a fresh PostgreSQL database. Existing team scopes, invite/audit authorization, objectives, guest upload/cancellation and mobile upload chooser passed. The database account bootstrap test passed the verified legacy-to-managed link and unverified collision checks (2 tests, 20 assertions). This fixture is not shipped as a runtime authentication bypass. Hosted CI additionally checks real S3-compatible media journeys.
 - The separate Vercel staging project now has its Neon auth URL and independent cookie secret configured for Preview only, with explicit owner approval after an earlier ambiguous environment write was rejected. Render staging remains blocked by the free-tier quota.
 
@@ -40,9 +40,19 @@ CoachXYZ has a signed OTP delivery endpoint at `POST /api/webhooks/neon-auth`. I
 
 The default managed email delivery remains active. Before enabling custom delivery on a staging branch:
 
-1. Configure the API with the exact branch `NEON_AUTH_BASE_URL`, `NEON_AUTH_ENDPOINT_ID` and verified Resend sender/key.
+1. Configure the API with the exact branch `NEON_AUTH_BASE_URL`, the expected signed event context `NEON_AUTH_ENDPOINT_ID` and verified Resend sender/key. A cloned branch can emit its parent's endpoint ID in the signed context. Confirm the actual signed context during isolated qualification and keep the JWKS pinned to the intended branch URL.
 2. Prewarm the branch JWKS at `<NEON_AUTH_BASE_URL>/.well-known/jwks.json`.
 3. Confirm the staging HTTPS API responds reliably within Neon’s delivery budget, including cold starts. Free Render instances may sleep, so keep managed SMTP active until the receiver meets that requirement. Subscribe only to `send.otp` with a 10-second per-attempt timeout. Test verification and password reset with an approved test inbox.
 4. Disable the webhook to restore managed SMTP delivery if staging delivery fails. Keep production on managed SMTP until this gate passes.
 
 See [Neon authentication webhooks](https://neon.com/docs/auth/guides/webhooks) and [Resend idempotency](https://resend.com/docs/dashboard/emails/idempotency-keys).
+
+### Live provider qualification (31 December 2026)
+
+Neon Managed Better Auth sent signed verification and password-reset OTP events from the isolated six-role qualification branch to a temporary HTTPS receiver running the actual CoachXYZ handler. The receiver accepted both webhook requests (HTTP 204, approximately 1.54s and 0.41s) and Resend accepted both branded messages (HTTP 200), using `CoachXYZ <noreply@wtfpulkit.dev>` and an isolated `delivered+…@resend.dev` simulator address. Real verification, authenticated session lookup, password reset, old-session revocation, invalid-password rejection, new-password sign-in and sign-out passed.
+
+The signed events used the parent endpoint ID in their context, even though the JWT signature verified against the QA branch's distinct JWKS. The parent and QA JWKS had no shared keys. The receiver was configured with the actual signed context and the QA branch JWKS throughout the successful test.
+
+The sending-only Resend key could not retrieve individual message delivery status (HTTP 403). This qualification proves provider acceptance and the end-to-end synthetic OTP flow. Personal mailbox receipt and permanent staging HTTPS availability remain open. After the test, the temporary receiver was stopped, the isolated branch's original authentication settings were restored, and the test account had no active sessions. The production branch was unchanged and continues to use managed SMTP.
+
+See [Resend delivery simulator](https://resend.com/docs/dashboard/emails/send-test-emails).

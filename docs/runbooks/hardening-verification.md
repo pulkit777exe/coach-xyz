@@ -18,7 +18,7 @@
 
 **Hosted provider checks:** The new Neon production branch returned PostgreSQL 17.12 with zero application users, analyses and auth users. Its separate six-role qualification branch has six verified auth users and zero active sessions. Render reports both production API and engine suspended for billing, with Git auto-deployment disabled. The user elected to wait for the free quota reset.
 
-**Remaining release gates:** Free-tier staging hosting, a live Gemini inference, actual branded email delivery to an approved test inbox, hosted recovery and independently annotated analysis-quality validation. Source images in news require approved publisher feeds and origins. Managed SMTP remains active until the signed OTP delivery endpoint passes isolated hosted staging. Production was not deployed.
+**Remaining release gates:** Free-tier staging hosting, a live Gemini inference, independent mailbox receipt and permanent hosted branded OTP delivery, hosted recovery and independently annotated analysis-quality validation. Live Neon-to-Resend synthetic verification and reset delivery passed using the real signed handler (see [authentication qualification](../AUTHENTICATION.md#live-provider-qualification-31-december-2026)). A three-sport manually annotated local tracking pilot was also completed (see [analysis quality validation](analysis-quality-validation.md)). Both locally configured Gemini keys returned HTTP 401. Source images in news require approved publisher feeds and origins. Managed SMTP remains active until the signed OTP delivery endpoint passes isolated hosted staging. Production was not deployed.
 
 ## Local results
 

@@ -345,6 +345,17 @@ def test_judge_rules_and_event_feedback_remain_honest_for_empty_candidates():
     assert isinstance(text, str) and text
 
 
+def test_descriptive_pose_feedback_does_not_imply_validated_technique():
+    row = {
+        "source": "pose",
+        "state": "valid",
+        "value": 90.0,
+        "score": None,
+        "ideal": None,
+    }
+    assert "insufficient evidence" in judge.event_feedback([row], _pack())
+
+
 def test_result_event_detection_missing_failures_container_and_malformed_entries():
     ed = result._event_detection(
         [], Judgement(source="rules", sport="basketball"), failures_list=None
