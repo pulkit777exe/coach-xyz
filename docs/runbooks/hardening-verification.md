@@ -2,7 +2,7 @@
 
 ## Current release status (31 December 2026)
 
-**Hosted baseline:** The merged main revision `1a307c3ee0850336c78f42bbf4e93daa79ec3343` passed all six jobs in [GitHub Actions run 52699079229](https://github.com/pulkit777exe/coach-xyz/actions/runs/52699079229). The follow-up local candidate includes additional streaming, availability, queue efficiency, email and interaction fixes. Its changes are pending hosted CI. Earlier measurements below are retained as dated checkpoints.
+**Hosted baseline:** The merged main revision `1a307c3ee0850336c78f42bbf4e93daa79ec3343` passed all six jobs in [GitHub Actions run 52699079229](https://github.com/pulkit777exe/coach-xyz/actions/runs/52699079229). The follow-up local candidate includes additional streaming, availability, queue efficiency, email and interaction fixes. Subsequent hosted CI checks run on the staging-only branch. Earlier measurements below are retained as dated checkpoints.
 
 **Local requalification:**
 
@@ -14,9 +14,11 @@
 - Local load tests passed 400 health requests at 20 concurrent callers (p95 7.25 ms) and 150 authenticated roster reads at 10 concurrent callers (p95 5.05 ms), with zero failed requests. In a warmed 30-second idle comparison, the one-second worker polling configuration produced 102 committed PostgreSQL transactions and the five-second idle configuration produced 29. Active work retains the one-second tick and new local admissions wake that tick immediately after commit.
 - Branded invitations, reports, attendance, verification, sign-in and password reset templates were rendered using actual application HTML and synthetic content. Signed OTP validation, replay-window rejection, branch isolation, provider idempotency, and invitation delivery through a synthetic Resend transport passed. The public provider webhook returns HTTP 503 while unconfigured; unauthenticated protected routes return HTTP 403.
 
+**Dependency refresh:** The initial staging run [52938222084](https://github.com/pulkit777exe/coach-xyz/actions/runs/52938222084) flagged two newly reviewed advisories in the Sentry bundler dependency `glob`. The web manifest and lockfile now resolve `glob@15.0.14`, which covers both [GHSA-ph72-6qx5-m2gq](https://github.com/advisories/GHSA-ph72-6qx5-m2gq) and [GHSA-w4g8-mp59-hhc3](https://github.com/advisories/GHSA-w4g8-mp59-hhc3). The exact updated tree passed the full npm audit with zero reported vulnerabilities and enumerated the app routes successfully.
+
 **Hosted provider checks:** The new Neon production branch returned PostgreSQL 17.12 with zero application users, analyses and auth users. Its separate six-role qualification branch has six verified auth users and zero active sessions. Render reports both production API and engine suspended for billing, with Git auto-deployment disabled. The user elected to wait for the free quota reset.
 
-**Remaining release gates:** Hosted CI for the latest local changes, free-tier staging hosting, a live Gemini inference, actual branded email delivery to an approved test inbox, hosted recovery and independently annotated analysis-quality validation. Source images in news require approved publisher feeds and origins. Managed SMTP remains active until the signed OTP delivery endpoint passes isolated hosted staging. Production was not deployed.
+**Remaining release gates:** Successful hosted CI for the current staging revision, free-tier staging hosting, a live Gemini inference, actual branded email delivery to an approved test inbox, hosted recovery and independently annotated analysis-quality validation. Source images in news require approved publisher feeds and origins. Managed SMTP remains active until the signed OTP delivery endpoint passes isolated hosted staging. Production was not deployed.
 
 ## Local results
 
