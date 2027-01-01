@@ -1,5 +1,11 @@
 # Production hardening verification and rollout
 
+## 1 January 2027 analysis and video candidate
+
+- The selected-anchor tracker, independent body localization, observed-only pose evidence and source-time video path were exercised on the same annotated pilot. Original-resolution localization improved from 8/29 to 25/29 samples. All five outputs decoded and retained their source duration; no false track appeared on the labeled absent-target frames. The full details and next engineering priorities are in [analysis quality validation](analysis-quality-validation.md).
+- Local regression checks passed 284 Python tests with seven separately gated integration cases skipped, and 1,033 Vitest cases across 118 files. Web type checking, ESLint, Ruff, shared contracts and the architecture guard passed.
+- Real Gemini review, held-out coach annotations and permanent hosted staging remain open. No production deployment was performed.
+
 ## Current release status (31 December 2026)
 
 **Hosted baseline:** The merged main revision `1a307c3ee0850336c78f42bbf4e93daa79ec3343` passed all six jobs in [GitHub Actions run 52699079229](https://github.com/pulkit777exe/coach-xyz/actions/runs/52699079229). The follow-up code candidate `6f034d50c7750543883e998b6ced4ae6799a9c03` passed all six jobs in [staging CI run 52938695695](https://github.com/pulkit777exe/coach-xyz/actions/runs/52938695695), including the web build, container images, PostgreSQL workflows and six-persona Chromium S3 qualification. It includes additional streaming, availability, queue efficiency, email and interaction fixes. Earlier measurements below are retained as dated checkpoints.

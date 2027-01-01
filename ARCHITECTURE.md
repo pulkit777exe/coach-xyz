@@ -57,13 +57,15 @@ The engine owns its separate scan sessions, jobs, events and checkpoints. SQLite
 ### Admission and analysis
 
 1. `POST /api/analyze-video` or the self-scoped player admission route validates permissions, session, limits and idempotency. The API records history and enqueues a durable job.
-2. The worker submits an idempotent engine job. The engine pipeline prepares media, tracks the selected athlete, detects candidate events, reviews, measures, renders and publishes output. Checkpoints and execution leases preserve recoverable state.
+2. The worker submits an idempotent engine job. The engine pipeline prepares media, tracks from the selected athlete observation in both directions within its shot, detects candidate events, reviews shot-bounded context, measures, renders and publishes output. The optional local and bundled container person detector provides independent body localization for large athletes with partial poses. Observed landmarks remain the technique evidence. Checkpoints and execution leases preserve recoverable state.
 3. The web polls `/api/job-status/:jobId` with bounded retries and status reconciliation. Engine stage events are persisted separately. Guest and authenticated cancellation respect job capability and ownership. The user can return to an admitted job later.
 4. The API persists the versioned summary and findings and publishes outcome notifications. The UI presents confirmed evidence separately from uncertain/candidate moments. A missing measurement stays unavailable. Model review failure falls back to supported pose-based outputs and review guidance.
 
 ### Playback, curation and coaching
 
 Authenticated playback traverses the session-aware web media handler and the server download capability. Byte range requests support seeking. Findings and clips use scoped management routes. Chat uses persisted `chat_messages`, with model context grounded in the saved result. Reanalysis and compare retain provenance and respect rollout/usage policy. Coaches can assign practice objectives to students. Share links use revocable, expiring hash-only capability tokens.
+
+New annotated outputs preserve the source timeline, including clips with no confirmed actions. Candidate captions identify unreviewed moments, and the browser player retains native controls with a separate event timeline. The analysis result owns the canonical selected-athlete observations and model checksums. See the [annotated quality and playback plan](docs/runbooks/analysis-quality-validation.md).
 
 The analysis contract is schema 5, distinct from server database schema 6. It records evidence source, measurement validity, confidence, event state, provenance, and quality/failure information. The experimental aggregate is not a validated performance or selection score. See [engine API](https://github.com/pulkit777exe/coach-xyz/blob/codex/staging/engine/README.md), [research alignment](docs/RESEARCH_ALIGNMENT.md) and [analysis validation](docs/runbooks/analysis-quality-validation.md).
 

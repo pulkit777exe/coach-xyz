@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from core import measure, render, result, sports
 from core.judge import Judgement
@@ -145,7 +146,7 @@ def test_confirmed_unscored_events_report_event_confidence_kind():
 
     pack = sports.load("basketball")
     track = _track()
-    c = Candidate(5, 0.5, "right", 1.0)
+    c = Candidate(i=5, t=0.5, side="right", strength=1.0)
     judgement = Judgement(
         source="rules",
         sport="basketball",
@@ -273,7 +274,10 @@ class _Model:
 def test_unshown_candidates_remain_unreviewed_and_emit_f07(monkeypatch, tmp_path):
     track = _track()
     pack = sports.load("basketball")
-    cands = [Candidate(5, 0.5, "right", 1.0), Candidate(10, 1.0, "right", 0.8)]
+    cands = [
+        Candidate(i=5, t=0.5, side="right", strength=1.0),
+        Candidate(i=10, t=1.0, side="right", strength=0.8),
+    ]
     measured = [{"criteria": []}, {"criteria": []}]
 
     monkeypatch.setattr(
@@ -303,7 +307,7 @@ def test_unshown_candidates_remain_unreviewed_and_emit_f07(monkeypatch, tmp_path
 def test_matchup_primary_metrics_not_overwritten_when_not_tracked():
     pack = sports.load("basketball")
     track = _track()
-    c = Candidate(5, 0.5, "right", 1.0)
+    c = Candidate(i=5, t=0.5, side="right", strength=1.0)
     judgement = Judgement(
         source="rules",
         sport="basketball",
@@ -545,7 +549,10 @@ def test_partial_review_state_is_honest_in_result_payload():
 
     pack = sports.load("basketball")
     track = _track()
-    cands = [Candidate(5, 0.5, "right", 1.0), Candidate(10, 1.0, "right", 0.8)]
+    cands = [
+        Candidate(i=5, t=0.5, side="right", strength=1.0),
+        Candidate(i=10, t=1.0, side="right", strength=0.8),
+    ]
     judgement = Judgement(
         source="model",
         sport="basketball",
@@ -855,9 +862,9 @@ def test_f07_detail_includes_unseen_times_and_partial_review_payload():
     pack = sports.load("basketball")
     track = _track()
     cands = [
-        Candidate(4, 0.4, "right", 1.0),
-        Candidate(9, 0.9, "right", 0.8),
-        Candidate(14, 1.4, "right", 0.7),
+        Candidate(i=4, t=0.4, side="right", strength=1.0),
+        Candidate(i=9, t=0.9, side="right", strength=0.8),
+        Candidate(i=14, t=1.4, side="right", strength=0.7),
     ]
     judgement = Judgement(
         source="model",
@@ -1008,10 +1015,10 @@ def test_event_detection_normalizes_multiple_f07_records_and_edge_mix():
     pack = sports.load("basketball")
     track = _track()
     cands = [
-        Candidate(2, 0.2, "right", 1.0),
-        Candidate(6, 0.6, "right", 0.9),
-        Candidate(10, 1.0, "right", 0.8),
-        Candidate(14, 1.4, "right", 0.7),
+        Candidate(i=2, t=0.2, side="right", strength=1.0),
+        Candidate(i=6, t=0.6, side="right", strength=0.9),
+        Candidate(i=10, t=1.0, side="right", strength=0.8),
+        Candidate(i=14, t=1.4, side="right", strength=0.7),
     ]
     judgement = Judgement(
         source="model",
@@ -1107,7 +1114,10 @@ def test_event_detection_normalizes_multiple_f07_records_and_edge_mix():
 def test_event_detection_infers_unseen_from_unreviewed_verdicts_without_f07_detail():
     pack = sports.load("basketball")
     track = _track()
-    cands = [Candidate(4, 0.4, "right", 1.0), Candidate(9, 0.9, "right", 0.8)]
+    cands = [
+        Candidate(i=4, t=0.4, side="right", strength=1.0),
+        Candidate(i=9, t=0.9, side="right", strength=0.8),
+    ]
     judgement = Judgement(
         source="model",
         sport="basketball",
@@ -1159,7 +1169,10 @@ def test_event_detection_infers_unseen_from_unreviewed_verdicts_without_f07_deta
 def test_event_detection_review_complete_requires_full_confirmed_or_rejected_coverage():
     pack = sports.load("basketball")
     track = _track()
-    cands = [Candidate(4, 0.4, "right", 1.0), Candidate(9, 0.9, "right", 0.8)]
+    cands = [
+        Candidate(i=4, t=0.4, side="right", strength=1.0),
+        Candidate(i=9, t=0.9, side="right", strength=0.8),
+    ]
     complete = Judgement(
         source="model",
         sport="basketball",
@@ -1280,7 +1293,10 @@ def test_banner_compact_keeps_honesty_cues_on_pathological_density():
 def test_missing_candidate_verdict_is_treated_as_unreviewed_not_complete():
     pack = sports.load("basketball")
     track = _track()
-    cands = [Candidate(5, 0.5, "right", 1.0), Candidate(10, 1.0, "right", 0.8)]
+    cands = [
+        Candidate(i=5, t=0.5, side="right", strength=1.0),
+        Candidate(i=10, t=1.0, side="right", strength=0.8),
+    ]
     # verdict for candidate 1 is missing entirely: do not infer reviewed/rejected.
     judgement = Judgement(
         source="model",
@@ -1490,3 +1506,89 @@ def test_identity_loss_episode_emits_f02_for_sustained_low_similarity(tmp_path):
         people.find_people = orig_find_people
         people.signature = orig_signature
         people.similarity = orig_similarity
+
+
+def test_empty_analysis_preserves_source_timeline_and_audio(tmp_path):
+    import subprocess
+
+    from core import video
+
+    src, dest = tmp_path / "source.mp4", tmp_path / "analysis.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x240:rate=25:duration=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=mono",
+            "-t",
+            "2",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            str(src),
+        ],
+        check=True,
+    )
+    media = video.probe(str(src))
+    res = _build(Judgement(source="rules", sport="basketball", verdicts={}))
+    render.render_empty(str(src), res, sports.load("basketball"), str(dest), media)
+    output = video.probe(str(dest))
+    assert output.has_audio
+    assert output.duration == pytest.approx(media.duration, abs=1 / media.fps)
+    audio = video._ffprobe(str(dest), stream="a:0")["streams"][0]
+    assert float(audio["duration"]) == pytest.approx(output.duration, abs=0.08)
+
+
+def test_empty_analysis_supports_odd_source_dimensions(tmp_path):
+    import subprocess
+
+    from core import video
+
+    src, dest = tmp_path / "source.mkv", tmp_path / "analysis.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=321x241:rate=10:duration=2",
+            "-c:v",
+            "ffv1",
+            str(src),
+        ],
+        check=True,
+    )
+    res = _build(Judgement(source="rules", sport="basketball", verdicts={}))
+    render.render_empty(
+        str(src), res, sports.load("basketball"), str(dest), video.probe(str(src))
+    )
+    stream = video._ffprobe(str(dest), entries="stream=width,height,duration")[
+        "streams"
+    ][0]
+    assert (stream["width"], stream["height"]) == (320, 240)
+    assert float(stream["duration"]) == pytest.approx(2.0, abs=0.1)
+
+
+def test_review_windows_do_not_include_other_camera_shots():
+    from core import judge
+
+    track = _track()
+    track.t = np.linspace(0, 8, len(track.t))
+    track.cut_indices = [10]
+    cut = float(track.t[10])
+    candidate = Candidate(i=5, t=float(track.t[5]), side="right", strength=1.0)
+    windows = judge._windows(track, [candidate])
+    assert len(windows) == 1
+    assert windows[0][0] <= candidate.t < windows[0][1] < cut

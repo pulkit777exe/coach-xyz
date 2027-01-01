@@ -50,6 +50,22 @@ def _retry_delay(exc) -> float | None:
     return None
 
 
+def _reject_credentials(exc: Exception) -> None:
+    """Open the same circuit for generation, uploads and streaming."""
+    global _credentials_rejected_until
+    code = getattr(exc, "code", None)
+    message = str(exc).lower()
+    if code == 401 or (
+        code in (400, 403)
+        and ("api_key_invalid" in message or "api key not valid" in message)
+    ):
+        _credentials_rejected_until = time.monotonic() + 3600
+        log.warning("Gemini credentials rejected; model review disabled temporarily")
+        raise Unavailable(
+            "Gemini credentials were rejected", retry_after=3600
+        ) from None
+
+
 def reset() -> None:
     global _credentials_rejected_until
     _blocked.clear()
@@ -63,6 +79,8 @@ class Gemini:
         s = config.settings
         if not s.gemini_key:
             raise Unavailable("GEMINI_API_KEY is not configured", retry_after=3600)
+        if not self._models():
+            raise Unavailable("All configured Gemini models are out of quota")
         from google import genai
         from google.genai import types
 
@@ -98,7 +116,6 @@ class Gemini:
 
     def _call(self, fn):
         """Run fn(model) over the model chain. Returns (model, result)."""
-        global _credentials_rejected_until
         if time.monotonic() < _credentials_rejected_until:
             raise Unavailable("Gemini credentials were rejected", retry_after=3600)
         models = self._models()
@@ -119,14 +136,7 @@ class Gemini:
                     code = getattr(exc, "code", None)
                     text = str(exc)
                     last = f"{model}: {code or type(exc).__name__}"
-                    if code == 401:
-                        _credentials_rejected_until = time.monotonic() + 3600
-                        log.warning(
-                            "Gemini credentials rejected; model review disabled temporarily"
-                        )
-                        raise Unavailable(
-                            "Gemini credentials were rejected", retry_after=3600
-                        ) from None
+                    _reject_credentials(exc)
                     if code in (429, 503):
                         delay = _retry_delay(exc)
                         daily = "PerDay" in text or "limit: 0" in text
@@ -157,11 +167,12 @@ class Gemini:
                 inline_data=t.Blob(data=Path(path).read_bytes(), mime_type="video/mp4"),
                 video_metadata=meta,
             ), None
-        uploaded = self.client.files.upload(
-            file=path, config={"mime_type": "video/mp4"}
-        )
-        name = uploaded.name
+        name = None
         try:
+            uploaded = self.client.files.upload(
+                file=path, config={"mime_type": "video/mp4"}
+            )
+            name = uploaded.name
             deadline = time.monotonic() + 120
             while (
                 uploaded.state == t.FileState.PROCESSING and time.monotonic() < deadline
@@ -174,8 +185,10 @@ class Gemini:
                 file_data=t.FileData(file_uri=uploaded.uri, mime_type="video/mp4"),
                 video_metadata=meta,
             ), name
-        except BaseException:
+        except BaseException as exc:
             self.drop_file(name)
+            if isinstance(exc, Exception):
+                _reject_credentials(exc)
             raise
 
     def drop_file(self, name: str | None) -> None:
@@ -229,6 +242,7 @@ class Gemini:
         except EngineError:
             raise
         except Exception as exc:
+            _reject_credentials(exc)
             if getattr(exc, "code", None) in (429, 503):
                 _blocked[model] = time.monotonic() + (_retry_delay(exc) or 30)
             raise Unavailable(

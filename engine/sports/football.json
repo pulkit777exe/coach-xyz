@@ -146,7 +146,7 @@
   "key_metrics": [
     {
       "key": "kick_speed",
-      "label": "Kick speed",
+      "label": "Image-plane ankle speed",
       "metric": "ankle_speed_peak",
       "unit": "torso/s"
     },

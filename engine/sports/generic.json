@@ -134,7 +134,7 @@
   "key_metrics": [
     {
       "key": "movement_speed",
-      "label": "Movement speed",
+      "label": "Image-plane wrist speed",
       "metric": "wrist_speed_peak",
       "unit": "torso/s"
     },

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import shutil
 import subprocess
 import tempfile
@@ -93,7 +94,13 @@ def probe(path: str, max_seconds: float = 3600) -> Media:
         )
     except (ValueError, ZeroDivisionError) as exc:
         raise EngineError("VIDEO_DECODE_FAILED", BAD_VIDEO) from exc
-    if fps <= 0 or duration <= 0 or duration > max_seconds:
+    if (
+        not math.isfinite(fps)
+        or not math.isfinite(duration)
+        or fps <= 0
+        or duration <= 0
+        or duration > max_seconds
+    ):
         raise EngineError(
             "VIDEO_DECODE_FAILED", "Video must be between 1 second and 60 minutes long."
         )
@@ -151,7 +158,17 @@ class FFmpegWriter:
             cmd += ["-i", audio_from]
         cmd += ["-map", "0:v:0"]
         if audio:
-            cmd += ["-map", "1:a:0", "-c:a", "aac", "-b:a", "128k"]
+            cmd += [
+                "-map",
+                "1:a:0",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-af",
+                "apad",
+                "-shortest",
+            ]
         cmd += [
             "-vf",
             "crop=trunc(iw/2)*2:trunc(ih/2)*2",
@@ -250,35 +267,47 @@ def build_proxy(
     segments: list[Segment] = []
     writer = None
     current_window = None
-    i = -1
     try:
-        while cap.grab():
-            i += 1
-            t = i / src_fps
-            window = _window_index(windows, t)
-            if window is None or (window == current_window and t + 1e-6 < next_t):
-                continue
-            ok, frame = cap.retrieve()
-            if not ok:
-                continue
-            if writer is None:
-                h, w = frame.shape[:2]
-                k = min(1.0, max_side / max(h, w))
-                size = (max(2, int(w * k) // 2 * 2), max(2, int(h * k) // 2 * 2))
-                writer = FFmpegWriter(dst, size[0], size[1], fps, crf=28)
-            if window != current_window:
-                segments.append(Segment(src_start=t, reel_start=writer.frames / fps))
-                current_window = window
-                next_t = t
-            if t - next_t >= step:
-                next_t = t
-            next_t += step
-            small = cv2.resize(frame, writer.size, interpolation=cv2.INTER_AREA)
-            _annotate(small, frame.shape, t, box_at(t), marks)
-            writer.write(small)
-            segments[-1].duration = t - segments[-1].src_start
-            if writer.frames % 50 == 1:
-                cancelled()
+        if windows is None:
+            spans = [
+                (0.0, max(0, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) - 1) / src_fps)
+            ]
+        else:
+            spans = windows
+        for window, (start, end) in enumerate(spans):
+            first = max(0, math.ceil(start * src_fps - 1e-6))
+            last = math.floor(end * src_fps + 1e-6)
+            cap.set(cv2.CAP_PROP_POS_FRAMES, first)
+            cancelled()
+            for i in range(first, last + 1):
+                if not cap.grab():
+                    break
+                t = i / src_fps
+                if window == current_window and t + 1e-6 < next_t:
+                    continue
+                ok, frame = cap.retrieve()
+                if not ok:
+                    continue
+                if writer is None:
+                    h, w = frame.shape[:2]
+                    k = min(1.0, max_side / max(h, w))
+                    size = (max(2, int(w * k) // 2 * 2), max(2, int(h * k) // 2 * 2))
+                    writer = FFmpegWriter(dst, size[0], size[1], fps, crf=28)
+                if window != current_window:
+                    segments.append(
+                        Segment(src_start=t, reel_start=writer.frames / fps)
+                    )
+                    current_window = window
+                    next_t = t
+                if t - next_t >= step:
+                    next_t = t
+                next_t += step
+                small = cv2.resize(frame, writer.size, interpolation=cv2.INTER_AREA)
+                _annotate(small, frame.shape, t, box_at(t), marks)
+                writer.write(small)
+                segments[-1].duration = t - segments[-1].src_start
+                if writer.frames % 50 == 1:
+                    cancelled()
     except BaseException:
         if writer:
             writer.abort()
@@ -289,15 +318,6 @@ def build_proxy(
         raise EngineError("VIDEO_DECODE_FAILED", BAD_VIDEO)
     writer.close()
     return segments
-
-
-def _window_index(windows, t: float) -> int | None:
-    if not windows:
-        return 0
-    for n, (a, b) in enumerate(windows):
-        if a <= t <= b:
-            return n
-    return None
 
 
 def _annotate(img, src_shape, t: float, box, marks) -> None:

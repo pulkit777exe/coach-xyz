@@ -172,3 +172,28 @@ def test_clean_preserves_shot_boundaries_and_does_not_invent_motion():
     frame_map = movement.build(tr, "static")
     assert frame_map is not None and frame_map["available"] is False
     assert "changes camera shots" in frame_map["note"]
+
+
+def test_smoothed_missing_pose_is_not_measurement_evidence():
+    from core import motion, render
+    from core.track import clean
+
+    track = _track(coverage=1.0, conf=0.9)
+    track.lm[5:7] = np.nan
+    track.conf[5:7] = 0
+    smoothed = clean(track)
+    assert smoothed.valid[5:7].all()
+    assert not smoothed.observed_mask[5:7].any()
+    assert smoothed.coverage < 1.0
+    assert render._pose_at(smoothed, float(smoothed.t[5])) is None
+    assert motion.candidates(smoothed, sports.load("basketball")) == []
+
+
+def test_body_detection_does_not_replace_the_pose_identity():
+    from core.track import _body_box
+
+    pose = np.array([20, 30, 50, 80])
+    athlete = np.array([10, 10, 65, 130])
+    other = np.array([120, 20, 160, 130])
+    assert np.array_equal(_body_box([other, athlete], pose, athlete), athlete)
+    assert _body_box([other], pose, athlete) is None

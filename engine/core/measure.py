@@ -129,6 +129,13 @@ def measure(
     stay permissive; research runs must not.
     """
     lo, hi = max(0, i - HALF_WINDOW), min(len(track.t), i + HALF_WINDOW + 1)
+    for cut in track.cut_indices:
+        if cut <= i:
+            lo = max(lo, cut)
+        else:
+            hi = min(hi, cut)
+            break
+    observed = track.observed_mask
     rows = []
     for c in pack.criteria:
         if not c.metric:
@@ -184,7 +191,7 @@ def measure(
         vals, confs, frames, times = [], [], [], []
         low_resolution = False
         for j in range(lo, hi):
-            if np.isnan(track.lm[j, 0, 0]):
+            if not observed[j]:
                 continue
             height = float(track.box[j, 3] - track.box[j, 1])
             if np.isfinite(height) and 0 < height < MIN_SUBJECT_HEIGHT_PX:
@@ -198,7 +205,7 @@ def measure(
                 times.append(round(float(track.t[j]), 3))
 
         if not vals:
-            visible = bool(track.valid[lo:hi].any()) if hi > lo else False
+            visible = bool(observed[lo:hi].any()) if hi > lo else False
             state = (
                 "low_confidence"
                 if low_resolution

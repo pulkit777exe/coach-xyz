@@ -554,6 +554,7 @@ def build(
             "smoothing": "3-tap visibility-weighted, 0.8 s gap bridge",
         },
     )
+    manifest["models"]["person_detector"]["used"] = track.body_localized_samples > 0
     provenance_block = {
         **old_provenance,
         "manifest": manifest,
@@ -576,9 +577,9 @@ def build(
     made = sum(e["result"] in pack.positive for e in confirmed_events)
     missed = sum(e["result"] in pack.negative for e in confirmed_events)
     avg = round(float(np.mean(scored)), 1) if scored else None
-    if track.valid.any():
+    if track.observed_mask.any():
         try:
-            mean_conf = float(track.conf[track.valid].mean())
+            mean_conf = float(track.conf[track.observed_mask].mean())
         except Exception:  # noqa: BLE001
             mean_conf = 0.0
     else:
@@ -712,10 +713,11 @@ def build(
             ).to_dict()
         )
     selected = params.get("player") or {}
+    visible = np.flatnonzero(track.observed_mask)
     if (
-        selected.get("first_seen") is not None
-        and selected.get("last_seen") is not None
-        and (selected["first_seen"] > 1 or selected["last_seen"] < media.duration - 1)
+        selected
+        and len(visible)
+        and (track.t[visible[0]] > 1 or track.t[visible[-1]] < media.duration - 1)
     ):
         issues.append("subject_interval_limited")
     if getattr(track, "camera_cuts", 0) > 0:
@@ -731,10 +733,7 @@ def build(
                 minimum_coverage=quality_policy.MIN_TRACK_COVERAGE,
             ).to_dict()
         )
-    if (
-        track.valid.any()
-        and mean_conf < quality_policy.MIN_POSE_CONFIDENCE
-    ):
+    if track.valid.any() and mean_conf < quality_policy.MIN_POSE_CONFIDENCE:
         issues.append("low_pose_confidence")
         failures_list.append(
             failures.failure(
@@ -837,6 +836,10 @@ def build(
         },
         "athlete": {
             "track_coverage": round(track.coverage, 2),
+            "body_localized_samples": track.body_localized_samples,
+            "display_coverage": round(float(track.valid.mean()), 2)
+            if len(track.t)
+            else 0.0,
             "mean_confidence": round(mean_conf, 2),
             "median_height_px": round(median_height, 1)
             if median_height is not None

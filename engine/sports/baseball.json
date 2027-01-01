@@ -184,7 +184,7 @@
   "key_metrics": [
     {
       "key": "swing_speed",
-      "label": "Swing speed",
+      "label": "Image-plane wrist speed",
       "metric": "wrist_speed_peak",
       "unit": "torso/s"
     },

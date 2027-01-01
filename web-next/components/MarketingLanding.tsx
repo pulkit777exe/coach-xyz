@@ -100,7 +100,8 @@ export default function MarketingLanding() {
             </h1>
             <p className="mx-auto mt-6 max-w-[640px] text-lead leading-7 text-[var(--marketing-white)]/60">
               CoachXYZ makes high-performance video analysis effortless — from upload to annotated
-              video and shareable reports. Six sports, one pipeline, under 60 seconds.
+              video and shareable reports. Six sports, with evidence-based feedback and clear review
+              cues.
             </p>
             <div className="mt-8 flex flex-wrap justify-center gap-3">
               <Button

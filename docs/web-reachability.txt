@@ -1,7 +1,7 @@
 web-next source reachability from tests
 ========================================================================
 source files                     281
-test files                       117
+test files                       118
 
 statically imported by a test     216
 loaded only by a generic sweep    3    (readdirSync enumeration, no import edge)
@@ -9,7 +9,7 @@ touched by nothing at all         62
   static import edge              76.9% of files
   any loader at all (edge+sweep)  77.9% of files
 
-lines in source                  42121
+lines in source                  41867
 lines in untouched files         4541  (10.8%)
 
 touched by nothing, by top-level directory
@@ -17,7 +17,7 @@ touched by nothing, by top-level directory
   lib             6 files      72 lines
 
 components with NO test written for them (sweep-rendered only)
-    516  components/MarketingLanding.tsx
+    517  components/MarketingLanding.tsx
     173  components/org/SettingsClient.tsx
     134  components/org/OrgSwitcher.tsx
 

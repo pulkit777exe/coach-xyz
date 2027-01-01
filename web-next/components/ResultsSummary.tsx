@@ -475,7 +475,11 @@ export default function ResultsSummary({
                 <div className="px-6 pb-6 pt-2 space-y-4 border-t border-border mt-2">
                   {shotEvents.map((event, index) => {
                     const eventScore =
-                      typeof event.form_score === 'number' ? event.form_score : null
+                      event.event_state !== 'candidate' &&
+                      event.event_state !== 'uncertain' &&
+                      typeof event.form_score === 'number'
+                        ? event.form_score
+                        : null
                     const toneClass =
                       eventScore === null
                         ? 'bg-accent text-muted-foreground'

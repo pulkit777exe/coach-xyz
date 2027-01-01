@@ -109,13 +109,15 @@ class Judgement:
     failures: list[dict] = field(default_factory=list)
 
 
-def _windows(track: Track, cands: list[Candidate]) -> list[tuple[float, float]] | None:
+def _windows(track: Track, cands: list[Candidate]) -> list[tuple[float, float]]:
     budget = config.settings.proxy_max_s
-    if track.t[-1] <= budget:
-        return None
     spans: list[tuple[float, float]] = []
+    cuts = [float(track.t[i]) for i in track.cut_indices]
     for c in sorted(cands, key=lambda c: -c.strength):
-        a, b = max(0.0, c.t - 3.0), min(float(track.t[-1]), c.t + 2.5)
+        previous = max((t for t in cuts if t <= c.t), default=0.0)
+        following = min((t - 1e-4 for t in cuts if t > c.t), default=float(track.t[-1]))
+        a = max(previous, c.t - min(3.0, budget / 2))
+        b = min(following, c.t + min(2.5, budget / 2))
         merged: list[tuple[float, float]] = []
         for start, end in sorted([*spans, (a, b)]):
             if merged and start <= merged[-1][1]:

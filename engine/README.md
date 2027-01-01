@@ -18,11 +18,11 @@ POST /jobs ──► 202 queued ──► events ──► result.json, CSVs, an
 | stage | does | model call |
 |---|---|---|
 | prepare | probe the video, hash it | – |
-| track | find the action athlete at ~12 fps (internal only; the video shows no continuous tracking overlay). With no player selected, the dominant athlete is used | – |
+| track | follow the selected athlete at about 12 fps from the selected frame in both directions within its shot, using independent body localization when supported; preserve observed versus interpolated samples. With no player selected, the dominant athlete is used | – |
 | candidates | peaks of the sport's signal (wrist rising, wrist speed, ankle speed) become candidate moments | – |
-| judge | one call: low-res video with the athlete boxed and moments numbered; the model says which are real, their type, result and per-criterion ratings. If the sport was not supplied, the model's answer selects the sport pack | 1 |
-| result | measure criteria from pose at each moment, score them against the sport pack, pair the action player with the nearest opponent (different shirt colour first), derive sport key metrics for both, build findings, write exports | – |
-| render | skeletons for the two players only around each event, running HUD, per-event metrics panel, measured angles coloured by target, session KPI card, thumbnails | – |
+| judge | one call: low-resolution reel of candidate windows bounded by camera cuts, with the athlete boxed and moments numbered; the model reviews event type, outcome and supported criteria. If the sport was not supplied, the model's answer selects the sport pack | 1 |
+| result | measure criteria from observed pose at each moment and build findings and exports; confirmed actions may include a contemporaneously linked opponent | – |
+| render | source-duration MP4, selected-athlete skeleton during relevant moments, compact review captions, native playback-compatible timing and thumbnails. Clips with no confirmed action retain the original footage | – |
 
 Measured numbers come only from pose geometry. A VLM rating is qualitative evidence: it keeps
 `source: "vlm"`, `state` and `evidence_type: "judged"`, never writes a numeric `score`, and never

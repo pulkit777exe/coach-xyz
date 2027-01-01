@@ -189,13 +189,13 @@
     },
     {
       "key": "jump_height",
-      "label": "Jump height",
+      "label": "Image-plane hip rise",
       "metric": "hip_rise",
       "unit": "torso"
     },
     {
       "key": "hand_speed",
-      "label": "Release speed",
+      "label": "Image-plane wrist speed",
       "metric": "wrist_speed_peak",
       "unit": "torso/s"
     }

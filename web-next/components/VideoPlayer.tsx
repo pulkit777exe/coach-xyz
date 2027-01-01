@@ -24,52 +24,28 @@ export interface VideoPlayerHandle {
   seekTo: (time: number, play?: boolean) => void
 }
 
-const CALLOUT_DURATION_MS = 2500
-const CALLOUT_FADE_MS = 400
-const TIMELINE_H = 32
-const MARKER_W = 3
 const SEEK_STEP_S = 5
 const SEEK_PAGE_S = 10
 const NO_EVENTS: ShotEvent[] = []
 
-/**
- * Resolve a design token to a literal colour, for canvas.
- *
- * `ctx.fillStyle` cannot take `var(--x)`, so a canvas that follows the theme has to
- * read the token at paint time — which is also the only way to be correct here,
- * because `--success` is NOT the same in both themes (`#0f7b6c` light,
- * `#4d9078` dark). A hardcoded literal picks one theme and is wrong in the other.
- *
- * Fallbacks are the light-theme values, used only with no DOM (an SSR pass) or if
- * the token is somehow absent.
- */
-export const themeColor = (token: string, fallback: string): string => {
-  if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return fallback
-  const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim()
-  return value || fallback
+export function eventMarkerClass(event: ShotEvent): string {
+  if (event.event_state === 'candidate' || event.event_state === 'uncertain') return 'bg-warning'
+  if (event.form_score == null) return 'bg-muted-foreground'
+  if (event.form_score >= 8) return 'bg-success'
+  if (event.form_score >= 5) return 'bg-warning'
+  return 'bg-danger'
 }
 
-/** `#rrggbb` + alpha -> `rgba(...)`, so a token can carry transparency. */
-export const withAlpha = (hex: string, alpha: number): string => {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
-  if (!m?.[1]) return hex
-  const n = parseInt(m[1], 16)
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+function eventLabel(event: ShotEvent): string {
+  if (event.event_state === 'candidate') return 'Unreviewed candidate'
+  if (event.event_state === 'uncertain') return 'Uncertain action'
+  return eventTypeLabel(event.event_type)
 }
 
-export function scoreColor(score: number | null): string {
-  // Previously Tailwind's STOCK green-400 / amber-400 / red-500, which are not this
-  // app's colours at all — so every timeline marker and every callout bar was a
-  // different hue from the `--success` / `--warning` / `--danger` used everywhere
-  // else. It also read as dead code because of the leading underscore, which is how
-  // it survived an earlier full hex-to-token migration that touched this very file.
-  //
-  // A null score means "not enough measured coverage", not "bad technique", so it
-  // gets a neutral marker instead of falling through to red.
-  if (score === null) return themeColor('--muted-foreground', '#787774')
-  if (score >= 8) return themeColor('--success', '#0f7b6c')
-  if (score >= 5) return themeColor('--warning', '#d9730d')
-  return themeColor('--danger', '#e03e3e')
+function eventScore(event: ShotEvent): number | null {
+  return event.event_state === 'candidate' || event.event_state === 'uncertain'
+    ? null
+    : (event.form_score ?? null)
 }
 
 function eventTypeLabel(eventType: unknown): string {
@@ -101,14 +77,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const timelineRef = useRef<HTMLDivElement>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
   const momentsId = useId()
   const [isLoading, setIsLoading] = useState(true)
   const [hasError, setHasError] = useState(false)
-  const [isHoveringTimeline, setIsHoveringTimeline] = useState(false)
-  const [hoverX, setHoverX] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const videoSrc = getDownloadUrl(jobId)
@@ -116,278 +87,31 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   if (videoSrcJob !== jobId) {
     setVideoSrcJob(jobId)
     setHasError(false)
+    setIsLoading(true)
     setCurrentTime(0)
     setDuration(0)
   }
-  const activeCallouts = useRef<Array<{ event: ShotEvent; startMs: number; opacity: number }>>([])
-  const lastCalloutIndex = useRef<number>(-1)
-  const animFrameRef = useRef<number>(0)
-
-  // Resize canvas to match container
-  useEffect(() => {
-    const canvas = canvasRef.current
-    const container = containerRef.current
-    if (!canvas || !container) return
-
-    const resize = () => {
-      const rect = container.getBoundingClientRect()
-      const dpr = window.devicePixelRatio || 1
-      canvas.width = rect.width * dpr
-      canvas.height = rect.height * dpr
-      canvas.style.width = rect.width + 'px'
-      canvas.style.height = rect.height + 'px'
-      const ctx = canvas.getContext('2d')
-      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    }
-
-    resize()
-    const ro = new ResizeObserver(resize)
-    ro.observe(container)
-    return () => ro.disconnect()
-  }, [])
-
-  const drawOverlay = useCallback(() => {
-    const canvas = canvasRef.current
-    const video = videoRef.current
-    if (!canvas || !video) return
-
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    const cw = canvas.width / (window.devicePixelRatio || 1)
-    const ch = canvas.height / (window.devicePixelRatio || 1)
-    ctx.clearRect(0, 0, cw, ch)
-
-    const now = video.currentTime
-    const dur = video.duration
-    if (!dur || !isFinite(dur)) return
-
-    const barH = TIMELINE_H
-    const barY = ch - barH
-    const barPad = 8
-    const barLeft = barPad
-    const barRight = cw - barPad
-    const barWidth = barRight - barLeft
-
-    // Timeline track background
-    ctx.fillStyle = 'rgba(20,20,20,0.7)'
-    ctx.fillRect(0, barY, cw, barH)
-
-    // Progress track (dark)
-    ctx.fillStyle = 'rgba(60,60,60,0.8)'
-    ctx.beginPath()
-    ctx.roundRect(barLeft, barY + 10, barWidth, 6, 3)
-    ctx.fill()
-
-    // Progress fill
-    const progress = Math.max(0, Math.min(1, now / dur))
-    const fillW = barWidth * progress
-    if (fillW > 0) {
-      ctx.fillStyle = withAlpha(themeColor('--primary', '#2383e2'), 0.9)
-      ctx.beginPath()
-      ctx.roundRect(barLeft, barY + 10, fillW, 6, 3)
-      ctx.fill()
-    }
-
-    // Event markers
-    if (shotEvents.length > 0) {
-      for (const evt of shotEvents) {
-        const t = evt.timestamp
-        if (t < 0 || t > dur) continue
-        const x = barLeft + (t / dur) * barWidth
-        ctx.fillStyle = scoreColor(evt.form_score)
-        ctx.beginPath()
-        ctx.roundRect(x - MARKER_W / 2, barY + 6, MARKER_W, 14, 1)
-        ctx.fill()
-      }
-    }
-
-    // Playhead
-    const phX = barLeft + fillW
-    ctx.fillStyle = '#ffffff'
-    ctx.beginPath()
-    ctx.arc(phX, barY + 13, 5, 0, Math.PI * 2)
-    ctx.fill()
-
-    // Current time label (top-right)
-    const tsText = `${now.toFixed(1)}s`
-    ctx.font = '12px system-ui, sans-serif'
-    const tsW = ctx.measureText(tsText).width
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'
-    ctx.beginPath()
-    ctx.roundRect(cw - tsW - 20, 8, tsW + 12, 22, 4)
-    ctx.fill()
-    ctx.fillStyle = 'rgba(220,220,220,0.9)'
-    ctx.fillText(tsText, cw - tsW - 14, 24)
-
-    // Hover tooltip
-    if (isHoveringTimeline) {
-      const hx = Math.max(barLeft, Math.min(barRight, hoverX))
-      const ht = ((hx - barLeft) / barWidth) * dur
-
-      ctx.strokeStyle = 'rgba(255,255,255,0.4)'
-      ctx.lineWidth = 1
-      ctx.setLineDash([3, 3])
-      ctx.beginPath()
-      ctx.moveTo(hx, barY + 6)
-      ctx.lineTo(hx, barY + 20)
-      ctx.stroke()
-      ctx.setLineDash([])
-
-      const tText = `${ht.toFixed(1)}s`
-      ctx.font = '11px system-ui, sans-serif'
-      const tTW = ctx.measureText(tText).width
-      ctx.fillStyle = 'rgba(30,30,30,0.9)'
-      ctx.beginPath()
-      ctx.roundRect(hx - tTW / 2 - 4, barY - 18, tTW + 8, 16, 3)
-      ctx.fill()
-      ctx.fillStyle = '#ffffff'
-      ctx.fillText(tText, hx - tTW / 2, barY - 6)
-    }
-
-    // Active callouts
-    const nowMs = performance.now()
-    activeCallouts.current = activeCallouts.current.filter((c) => {
-      const elapsed = nowMs - c.startMs
-      if (elapsed > CALLOUT_DURATION_MS) return false
-      const fadeIn = Math.min(1, elapsed / CALLOUT_FADE_MS)
-      const fadeOut = Math.min(1, (CALLOUT_DURATION_MS - elapsed) / CALLOUT_FADE_MS)
-      c.opacity = Math.min(fadeIn, fadeOut)
-      return true
-    })
-
-    for (const callout of activeCallouts.current) {
-      const scoreText = callout.event.form_score == null ? '—' : `${callout.event.form_score}/10`
-      const label = `${eventTypeLabel(callout.event.event_type)} — ${scoreText}`
-      ctx.globalAlpha = callout.opacity
-
-      ctx.font = 'bold 13px system-ui, sans-serif'
-      const labelW = ctx.measureText(label).width
-      const pillW = labelW + 20
-      const pillH = 28
-      const pillX = (cw - pillW) / 2
-      const pillY = ch / 2 - 80
-
-      ctx.fillStyle = 'rgba(10,10,10,0.75)'
-      ctx.beginPath()
-      ctx.roundRect(pillX, pillY, pillW, pillH, 6)
-      ctx.fill()
-
-      ctx.fillStyle = scoreColor(callout.event.form_score)
-      ctx.beginPath()
-      ctx.roundRect(pillX, pillY, 4, pillH, 2)
-      ctx.fill()
-
-      ctx.fillStyle = '#ffffff'
-      ctx.fillText(label, pillX + 12, pillY + 19)
-      ctx.globalAlpha = 1
-    }
-  }, [shotEvents, isHoveringTimeline, hoverX])
-
-  // Animation loop
+  // The media element owns playback and its native controls. The separate
+  // event timeline only updates when the browser reports a time change.
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
-    let running = true
-
-    const tick = () => {
-      if (!running) return
-      drawOverlay()
-      animFrameRef.current = requestAnimationFrame(tick)
-    }
-
-    const onPlay = () => {
-      running = true
-      tick()
-    }
-    const onPause = () => {
-      running = false
-    }
-
-    video.addEventListener('play', onPlay)
-    video.addEventListener('pause', onPause)
-    video.addEventListener('ended', onPause)
-    tick()
-
-    return () => {
-      running = false
-      cancelAnimationFrame(animFrameRef.current)
-      video.removeEventListener('play', onPlay)
-      video.removeEventListener('pause', onPause)
-      video.removeEventListener('ended', onPause)
-    }
-  }, [drawOverlay])
-
-  // Trigger callouts when passing event timestamps and keep accessible time in sync
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-
     const syncTime = () => setCurrentTime(video.currentTime || 0)
     const syncDuration = () => {
       const d = video.duration
       setDuration(d && isFinite(d) ? d : 0)
     }
-    const onTimeUpdate = () => {
-      const t = video.currentTime
-      setCurrentTime(t || 0)
-      if (shotEvents.length === 0) return
-      for (let i = 0; i < shotEvents.length; i++) {
-        const evt = shotEvents[i]
-        if (
-          evt &&
-          evt.timestamp > t - 0.3 &&
-          evt.timestamp <= t &&
-          i !== lastCalloutIndex.current
-        ) {
-          lastCalloutIndex.current = i
-          activeCallouts.current.push({ event: evt, startMs: performance.now(), opacity: 0 })
-          break
-        }
-      }
-    }
-
-    video.addEventListener('timeupdate', onTimeUpdate)
+    video.addEventListener('timeupdate', syncTime)
     video.addEventListener('loadedmetadata', syncDuration)
     video.addEventListener('durationchange', syncDuration)
     video.addEventListener('seeked', syncTime)
-    syncDuration()
-    syncTime()
     return () => {
-      video.removeEventListener('timeupdate', onTimeUpdate)
+      video.removeEventListener('timeupdate', syncTime)
       video.removeEventListener('loadedmetadata', syncDuration)
       video.removeEventListener('durationchange', syncDuration)
       video.removeEventListener('seeked', syncTime)
     }
-  }, [shotEvents])
-
-  const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const video = videoRef.current
-    const timeline = timelineRef.current
-    const max = duration || (video && isFinite(video.duration) ? video.duration : 0)
-    if (!video || !timeline || !max) return
-
-    const rect = timeline.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const barPad = 8
-    const barWidth = rect.width - barPad * 2
-
-    if (x < barPad || x > rect.width - barPad) return
-    const time = ((x - barPad) / barWidth) * max
-    seekTo(time)
-  }
-
-  const handleTimelineMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const timeline = timelineRef.current
-    if (!timeline) return
-    const rect = timeline.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const barPad = 8
-
-    if (x >= barPad && x <= rect.width - barPad) {
-      setHoverX(x)
-    }
-  }
+  }, [videoSrc])
 
   const seekTo = useCallback(
     (time: number, play = true) => {
@@ -407,7 +131,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   )
   useImperativeHandle(ref, () => ({ seekTo }), [seekTo])
 
-  const handleTimelineKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const handleTimelineKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (hasError) return
     const video = videoRef.current
     const max = duration || (video && isFinite(video.duration) ? video.duration : 0)
@@ -437,7 +161,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         return
     }
     e.preventDefault()
-    seekTo(next)
+    seekTo(next, Boolean(video && !video.paused))
   }
 
   const timelineMax = duration > 0 && isFinite(duration) ? duration : 0
@@ -446,17 +170,20 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     () =>
       shotEvents
         .map((evt, index) => ({ evt, index }))
-        .filter(({ evt }) => typeof evt.timestamp === 'number' && isFinite(evt.timestamp))
+        .filter(
+          ({ evt }) =>
+            evt.event_state !== 'rejected' &&
+            typeof evt.timestamp === 'number' &&
+            isFinite(evt.timestamp) &&
+            evt.timestamp >= 0,
+        )
         .sort((a, b) => a.evt.timestamp - b.evt.timestamp),
     [shotEvents],
   )
 
   return (
     <div className="w-full">
-      <div
-        ref={containerRef}
-        className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[6px] border border-border bg-black"
-      >
+      <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[6px] border border-border bg-black">
         {hasError && (
           <div
             role="alert"
@@ -488,6 +215,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           ref={videoRef}
           src={videoSrc}
           controls
+          playsInline
           className={`max-h-full max-w-full object-contain ${hasError ? 'hidden' : ''}`}
           preload="metadata"
           onLoadStart={() => {
@@ -508,39 +236,47 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         >
           Your browser does not support the video tag.
         </video>
-
-        {/* Canvas overlay — drawing only, no pointer events */}
-        <canvas
-          ref={canvasRef}
-          aria-hidden="true"
-          className={`absolute inset-0 pointer-events-none ${hasError ? 'hidden' : ''}`}
-          style={{ zIndex: 10 }}
-        />
-
-        {/* Timeline interaction layer — sits at the bottom, above video controls */}
-        <div
-          ref={timelineRef}
-          role="slider"
-          tabIndex={hasError ? -1 : 0}
-          aria-label="Video timeline"
-          aria-describedby={keyMoments.length > 0 ? momentsId : undefined}
-          aria-valuemin={0}
-          aria-valuemax={timelineMax ? Math.round(timelineMax) : 0}
-          aria-valuenow={Math.round(timelineNow)}
-          aria-valuetext={
-            timelineMax
-              ? `${formatSeconds(timelineNow)} of ${formatSeconds(timelineMax)}`
-              : 'Video duration unavailable'
-          }
-          className={`absolute bottom-0 left-0 right-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${hasError ? 'hidden' : ''}`}
-          style={{ height: TIMELINE_H, zIndex: 11 }}
-          onClick={handleTimelineClick}
-          onMouseEnter={() => setIsHoveringTimeline(true)}
-          onMouseLeave={() => setIsHoveringTimeline(false)}
-          onMouseMove={handleTimelineMove}
-          onKeyDown={handleTimelineKeyDown}
-        />
       </div>
+
+      {!hasError && timelineMax > 0 ? (
+        <div className="mt-2 rounded-[6px] border border-border bg-card px-3 py-2">
+          <div className="flex items-center justify-between text-meta tabular-nums text-muted-foreground">
+            <span>{timelineNow.toFixed(1)}s</span>
+            <span>{timelineMax.toFixed(1)}s</span>
+          </div>
+          <div className="relative mt-1 flex h-5 items-center">
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-1" aria-hidden="true">
+              {keyMoments
+                .filter(({ evt }) => evt.timestamp <= timelineMax)
+                .map(({ evt, index }) => (
+                  <span
+                    key={index}
+                    className={`absolute h-1.5 w-1 rounded-full ${eventMarkerClass(evt)}`}
+                    style={{ left: `${(evt.timestamp / timelineMax) * 100}%` }}
+                  />
+                ))}
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={timelineMax}
+              step={0.1}
+              value={timelineNow}
+              aria-label="Video timeline"
+              aria-describedby={keyMoments.length ? momentsId : undefined}
+              aria-valuetext={`${formatSeconds(timelineNow)} of ${formatSeconds(timelineMax)}`}
+              className="w-full cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-ring"
+              onChange={(e) =>
+                seekTo(
+                  Number(e.currentTarget.value),
+                  Boolean(videoRef.current && !videoRef.current.paused),
+                )
+              }
+              onKeyDown={handleTimelineKeyDown}
+            />
+          </div>
+        </div>
+      ) : null}
 
       {keyMoments.length > 0 ? (
         <div id={momentsId} className="mt-3 rounded-[6px] border border-border bg-card p-3">
@@ -550,9 +286,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           <ul className="mt-2 flex flex-wrap gap-2" aria-label="Key moments and events">
             {keyMoments.map(({ evt, index }) => {
               const t = evt.timestamp
-              const scoreText =
-                evt.form_score == null ? 'score unavailable' : `score ${evt.form_score}/10`
-              const label = `${eventTypeLabel(evt.event_type)} at ${formatSeconds(t)}, ${scoreText}`
+              const score = eventScore(evt)
+              const scoreText = score == null ? 'score unavailable' : `score ${score}/10`
+              const label = `${eventLabel(evt)} at ${formatSeconds(t)}, ${scoreText}`
               return (
                 <li key={`${evt.event_type}-${t}-${index}`}>
                   <button
@@ -563,8 +299,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   >
                     <span className="font-medium tabular-nums">{t.toFixed(1)}s</span>{' '}
                     <span className="text-muted-foreground">
-                      {eventTypeLabel(evt.event_type)}
-                      {evt.form_score == null ? '' : ` · ${evt.form_score}/10`}
+                      {eventLabel(evt)}
+                      {score == null ? '' : ` · ${score}/10`}
                     </span>
                   </button>
                 </li>

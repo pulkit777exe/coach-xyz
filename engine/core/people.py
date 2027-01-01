@@ -281,7 +281,9 @@ def scene_changed(previous, current) -> bool:
     after, new_hist = current
     difference = float(np.abs(before - after).mean())
     similarity = float(np.minimum(old_hist, new_hist).sum())
-    return difference > 0.20 and similarity < 0.65
+    return (difference > 0.20 and similarity < 0.65) or (
+        difference > 0.12 and similarity < 0.55
+    )
 
 
 def scan(

@@ -59,14 +59,21 @@ class Track:
     # Hard scene cuts observed during sampling.
     camera_cuts: int = 0
     cut_indices: list[int] = field(default_factory=list)
+    body_localized_samples: int = 0
+    observed: np.ndarray | None = None
 
     @property
     def valid(self) -> np.ndarray:
         return ~np.isnan(self.lm[:, 0, 0])
 
     @property
+    def observed_mask(self) -> np.ndarray:
+        """Real detector observations; gap interpolation is display-only."""
+        return self.observed if self.observed is not None else self.valid
+
+    @property
     def coverage(self) -> float:
-        return float(self.valid.mean()) if len(self.t) else 0.0
+        return float(self.observed_mask.mean()) if len(self.t) else 0.0
 
     @property
     def longest_gap_s(self) -> float:
@@ -89,6 +96,8 @@ class Track:
             camera_motion=np.array(self.camera_motion),
             camera_cuts=np.array(self.camera_cuts),
             cut_indices=np.array(self.cut_indices, dtype=np.int64),
+            body_localized_samples=np.array(self.body_localized_samples),
+            observed=self.observed_mask,
             identity_events=np.array(json.dumps(self.identity_events)),
         )
 
@@ -117,22 +126,37 @@ class Track:
             camera_cuts=int(d["camera_cuts"]) if "camera_cuts" in d else 0,
             cut_indices=d["cut_indices"].tolist() if "cut_indices" in d else [],
             identity_events=identity_events,
+            body_localized_samples=int(d["body_localized_samples"])
+            if "body_localized_samples" in d
+            else 0,
+            observed=d.get("observed"),
         )
 
     def box_at(self, t: float):
-        ok = np.flatnonzero(self.valid)
-        if not len(ok):
+        if not len(self.t):
             return None
-        i = ok[np.abs(self.t[ok] - t).argmin()]
-        return self.box[i] if abs(self.t[i] - t) < 1.0 else None
+        right = int(np.searchsorted(self.t, t))
+        candidates = [i for i in (right - 1, right) if 0 <= i < len(self.t)]
+        i = min(candidates, key=lambda index: abs(self.t[index] - t))
+        if not self.observed_mask[i] or abs(self.t[i] - t) > 0.75 / self.rate:
+            return None
+        # A query on one side of a cut cannot borrow the pose from the other.
+        if any(
+            min(t, self.t[i]) < self.t[cut] <= max(t, self.t[i])
+            for cut in self.cut_indices
+        ):
+            return None
+        return self.box[i]
 
     def overlay(self) -> dict:
         """Compact landmarks for a client that draws its own skeleton."""
         rows = []
+        observed = self.observed_mask
         for i in np.flatnonzero(self.valid):
             rows.append(
                 {
                     "t": round(float(self.t[i]), 3),
+                    "observed": bool(observed[i]),
                     "lm": np.round(self.lm[i, :, [0, 1, 3]].T, 3).tolist(),
                 }
             )
@@ -184,10 +208,12 @@ def clean(track: Track, max_gap_s: float = 0.8) -> Track:
         camera_motion=track.camera_motion,
         camera_cuts=track.camera_cuts,
         cut_indices=list(track.cut_indices),
+        body_localized_samples=track.body_localized_samples,
+        observed=track.observed_mask.copy(),
     )
 
 
-def _roi(box, w: int, h: int, pad: float = 0.35) -> tuple[int, int, int, int]:
+def _roi(box, w: int, h: int, pad: float = 0.6) -> tuple[int, int, int, int]:
     bw, bh = box[2] - box[0], box[3] - box[1]
     return (
         max(0, int(box[0] - bw * pad)),
@@ -372,6 +398,242 @@ def _dominant(detector, frame, lock: Lock | None = None) -> people.Person | None
     )
 
 
+def _sample_frames(cap, indices, stride: int):
+    """Decode samples in source order, seeking once per contiguous batch."""
+    if not len(indices):
+        return
+    first = int(indices[0]) * stride
+    cap.set(cv2.CAP_PROP_POS_FRAMES, first)
+    current = first
+    for index in indices:
+        target = int(index) * stride
+        while current < target:
+            if not cap.grab():
+                return
+            current += 1
+        ok, frame = cap.read()
+        current += 1
+        if not ok:
+            return
+        yield int(index), frame
+
+
+def _body_box(detections, pose_box, reference):
+    """Associate a genuine body detection with both the pose and prior identity."""
+    ranked = []
+    pose_area = max(1.0, float(np.prod(pose_box[2:] - pose_box[:2])))
+    for box in detections:
+        intersection = float(
+            np.prod(
+                np.maximum(
+                    0,
+                    np.minimum(box[2:], pose_box[2:])
+                    - np.maximum(box[:2], pose_box[:2]),
+                )
+            )
+        )
+        continuity = people.iou(box, reference)
+        if intersection / pose_area >= 0.55 and continuity >= 0.20:
+            ranked.append((0.6 * continuity + 0.4 * people.iou(box, pose_box), box))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    if not ranked or (len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 0.06):
+        return None
+    return ranked[0][1]
+
+
+def _selected_track(
+    cap, detector, lock: Lock, rate: float, progress, cancelled
+) -> Track:
+    """Follow the selected observation in both directions within its shot.
+
+    The scan interval describes sparse sightings, not identity boundaries.
+    Scene cuts and a bounded loss episode are the stopping conditions.
+    """
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    stride = max(1, round(fps / rate))
+    total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
+    count = (total + stride - 1) // stride
+    rate = fps / stride
+    times = np.arange(count, dtype=float) / rate
+    anchor = int(np.clip(round(lock.at * rate), 0, count - 1))
+    anchor_frame = next(_sample_frames(cap, [anchor], stride), None)
+    if anchor_frame is None:
+        raise EngineError(
+            "VIDEO_DECODE_FAILED", "Could not read the selected athlete frame."
+        )
+    _, frame = anchor_frame
+    h, w = frame.shape[:2]
+    lms = np.full((count, 33, 4), np.nan, np.float32)
+    boxes = np.full((count, 4), np.nan, np.float32)
+    confs = np.zeros(count, dtype=np.float32)
+    anchor_box = np.asarray(lock.box, dtype=float)
+    found = people.find_people(detector, frame, max_people=16)
+    cropped = _follow(detector, frame, anchor_box)
+    if cropped is not None:
+        found.append(cropped)
+    first = max(found, key=lambda p: people.iou(p.box, anchor_box), default=None)
+    if first is None or people.iou(first.box, anchor_box) < 0.25:
+        raise EngineError(
+            "NO_PLAYERS_DETECTED",
+            "The selected athlete could not be located at the chosen frame.",
+            retryable=True,
+        )
+    anchor_signature = people.signature(frame, first.box)
+    if anchor_signature is None:
+        anchor_signature = lock.signature
+    detect_bodies = getattr(detector, "person_boxes", None)
+    anchor_body = None
+    if detect_bodies is not None and first.box[3] - first.box[1] >= h * 0.25:
+        anchor_body = _body_box(detect_bodies(frame), first.box, anchor_box)
+    # A full body detector is most valuable for large, partially visible athletes.
+    use_body = anchor_body is not None
+    initial_body = anchor_body if use_body else first.box
+    body_localized_samples = int(use_body)
+    lms[anchor], boxes[anchor], confs[anchor] = first.lm, initial_body, first.conf
+    anchor_scene = people.scene_signature(frame)
+    cut_indices: list[int] = []
+    identity_events: list[dict] = []
+    motion_samples: list[dict] = []
+    processed = 1
+    # Reverse decoding buffers at most 32 MiB of sampled frames.
+    batch_size = max(1, min(16, (32 << 20) // max(1, w * h * 3)))
+
+    def reverse_frames():
+        for end in range(anchor, 0, -batch_size):
+            indices = range(max(0, end - batch_size), end)
+            yield from reversed(list(_sample_frames(cap, indices, stride)))
+
+    def walk(samples, direction: int):
+        nonlocal processed, body_localized_samples
+        previous = initial_body.copy()
+        previous_pose = first.box.copy()
+        velocity = np.zeros(2)
+        recent_signature = anchor_signature
+        previous_scene = anchor_scene
+        motion_frame = cv2.cvtColor(anchor_scene[0], cv2.COLOR_BGR2GRAY)
+        motion_time = float(times[anchor])
+        lost = 0
+        # Never silently search the rest of an unrelated clip after losing identity.
+        loss_limit = max(4, round(1.5 * rate))
+        for i, image in samples:
+            processed += 1
+            if processed % 10 == 0:
+                cancelled()
+                progress(min(0.99, processed / count))
+            scene = people.scene_signature(image)
+            if people.scene_changed(previous_scene, scene):
+                cut_indices.append(i if direction > 0 else i + 1)
+                break
+            previous_scene = scene
+            if abs(i - anchor) % MOTION_EVERY == 0:
+                gray = cv2.cvtColor(scene[0], cv2.COLOR_BGR2GRAY)
+                dt = abs(float(times[i]) - motion_time)
+                if dt > 0:
+                    (dx, dy), response = cv2.phaseCorrelate(motion_frame, gray)
+                    motion_samples.append(
+                        {
+                            "dt": dt,
+                            "dx": dx / gray.shape[1],
+                            "dy": dy / gray.shape[1],
+                            "response": response,
+                        }
+                    )
+                motion_frame, motion_time = gray, float(times[i])
+            predicted = previous + np.tile(velocity, 2)
+            local = _follow(detector, image, predicted, hint=previous_pose)
+            candidates = [local] if local is not None else []
+            if not candidates or lost or i % RECHECK_EVERY == 0:
+                candidates.extend(people.find_people(detector, image))
+            ranked = []
+            for candidate in people._dedupe(candidates):
+                overlap = max(
+                    people.iou(candidate.box, previous_pose),
+                    people.iou(candidate.box, predicted),
+                )
+                signature = people.signature(image, candidate.box)
+                anchor_sim = people.similarity(signature, anchor_signature)
+                recent_sim = people.similarity(signature, recent_signature)
+                appearance = max(anchor_sim, recent_sim)
+                # Appearance alone is insufficient to switch to a distant athlete.
+                if overlap < 0.10 or (
+                    anchor_signature is not None
+                    and appearance < 0.25
+                    and overlap < 0.65
+                ):
+                    continue
+                rank = 0.65 * overlap + 0.35 * appearance
+                ranked.append((rank, overlap, signature, candidate))
+            ranked.sort(key=lambda entry: entry[0], reverse=True)
+            if not ranked or (len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 0.06):
+                lost += 1
+                velocity *= 0.5
+                if lost >= loss_limit:
+                    _emit_f02(
+                        identity_events,
+                        t=float(times[i]),
+                        similarity=0.0,
+                        threshold=0.25,
+                        reacquired=False,
+                        episode=len(identity_events) + 1,
+                        attempts=lost,
+                        reason="selected_athlete_lost",
+                        message="Selected athlete could no longer be linked reliably.",
+                    )
+                    break
+                continue
+            _, overlap, signature, person = ranked[0]
+            body = (
+                _body_box(detect_bodies(image), person.box, predicted)
+                if use_body
+                else None
+            )
+            # If an independent observation is missing, preserve a search prior
+            # but export only the actually observed pose box.
+            observed_box = body if body is not None else person.box
+            body_localized_samples += int(body is not None)
+            pose_delta = (
+                person.box[:2] + person.box[2:] - previous_pose[:2] - previous_pose[2:]
+            ) / 2
+            next_box = (
+                body
+                if body is not None
+                else (previous + np.tile(pose_delta, 2) if use_body else person.box)
+            )
+            delta = (next_box[:2] + next_box[2:] - previous[:2] - previous[2:]) / 2
+            velocity = 0.5 * velocity + 0.5 * delta
+            previous = next_box.copy()
+            previous_pose = person.box.copy()
+            if (
+                signature is not None
+                and anchor_signature is not None
+                and people.similarity(signature, anchor_signature) > 0.6
+                and overlap > 0.5
+            ):
+                recent_signature = signature
+            lost = 0
+            lms[i], boxes[i], confs[i] = person.lm, observed_box, person.conf
+
+    cancelled()
+    walk(_sample_frames(cap, range(anchor + 1, count), stride), 1)
+    walk(reverse_frames(), -1)
+    progress(1.0)
+    cuts = sorted(set(cut_indices))
+    return Track(
+        times,
+        lms,
+        boxes,
+        confs,
+        w,
+        h,
+        rate,
+        identity_events=identity_events,
+        camera_motion=movement.classify_camera_motion(motion_samples),
+        camera_cuts=len(cuts),
+        cut_indices=cuts,
+        body_localized_samples=body_localized_samples,
+    )
+
+
 def track_athlete(
     path: str,
     detector,
@@ -384,6 +646,11 @@ def track_athlete(
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise EngineError("VIDEO_DECODE_FAILED", "Could not read this video.")
+    if lock.box is not None:
+        try:
+            return _selected_track(cap, detector, lock, rate, progress, cancelled)
+        finally:
+            cap.release()
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
     stride = max(1, round(fps / rate))

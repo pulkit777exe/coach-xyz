@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
-from . import config, stages
+from . import config, pose, stages
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -104,6 +104,15 @@ def pose_model_manifest() -> dict:
     }
 
 
+def person_model_manifest() -> dict:
+    path = pose.person_model_path()
+    return {
+        "family": "efficientdet_lite0",
+        "variant": "int8",
+        "sha256": sha256_file(path) if path.is_file() else None,
+    }
+
+
 def pack_manifest(pack) -> dict:
     return {
         "name": pack.name,
@@ -154,6 +163,7 @@ def build(
         "sport_pack": pack_manifest(pack),
         "models": {
             "pose": pose_model_manifest(),
+            "person_detector": person_model_manifest(),
             "vlm": {
                 "provider": "google-genai",
                 "configured_models": list(config.settings.gemini_models),

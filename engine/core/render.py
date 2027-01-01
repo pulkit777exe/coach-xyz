@@ -11,7 +11,6 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import geometry as g
 from .config import ROOT
 from .sports import Pack
 from .summary_contract import resolve_internal_result, resolve_internal_summary
@@ -194,58 +193,46 @@ def _blit(
     roi[:] = (img[:h, :w] * alpha[:h, :w] + roi * (1 - alpha[:h, :w])).astype(np.uint8)
 
 
-def _per_frame(track: Track, fps: float, n: int) -> tuple[np.ndarray, np.ndarray]:
-    """Interpolate the track to every video frame. Frames far from any sample get no skeleton."""
-    ok = np.flatnonzero(track.valid)
-    t = np.arange(n) / fps
-    lm = np.zeros((n, 33, 3), np.float32)
-    if len(ok) < 2:
-        return lm, np.zeros(n, bool)
-    for j in range(33):
-        for c, col in enumerate((0, 1, 3)):
-            lm[:, j, c] = np.interp(t, track.t[ok], track.lm[ok, j, col])
-    pos = np.clip(np.searchsorted(track.t[ok], t), 1, len(ok) - 1)
-    near = np.minimum(np.abs(t - track.t[ok][pos]), np.abs(t - track.t[ok][pos - 1]))
-    return lm, near <= 1.5 / track.rate
+def _pose_at(track: Track, t: float) -> np.ndarray | None:
+    """Interpolate only between adjacent valid samples from the same shot."""
+    right = int(np.searchsorted(track.t, t))
+    left = right - 1
+    if right < len(track.t) and abs(track.t[right] - t) < 1e-6:
+        return track.lm[right][:, [0, 1, 3]] if track.observed_mask[right] else None
+    if left < 0 or right >= len(track.t) or right in track.cut_indices:
+        return None
+    if not track.observed_mask[[left, right]].all():
+        return None
+    dt = track.t[right] - track.t[left]
+    if dt <= 0 or dt > 1.5 / track.rate:
+        return None
+    weight = (t - track.t[left]) / dt
+    return (track.lm[left] * (1 - weight) + track.lm[right] * weight)[:, [0, 1, 3]]
+
+
+def _output_size(w: int, h: int) -> tuple[int, int]:
+    """Bound either orientation and always produce even H.264 dimensions."""
+    scale = min(1.0, 1920 / max(w, h), 1080 / min(w, h))
+    return max(2, int(w * scale) // 2 * 2), max(2, int(h * scale) // 2 * 2)
 
 
 def _skeleton(frame: np.ndarray, lm: np.ndarray, thick: int, color=LINE) -> None:
     h, w = frame.shape[:2]
-    pts = [(int(x * w), int(y * h)) if v > 0.3 else None for x, y, v in lm]
+    valid = (
+        np.isfinite(lm).all(axis=1)
+        & (lm[:, 2] > 0.3)
+        & ((lm[:, :2] >= 0) & (lm[:, :2] <= 1)).all(axis=1)
+    )
+    pts = [
+        (int(p[0] * w), int(p[1] * h)) if ok else None
+        for p, ok in zip(lm, valid, strict=True)
+    ]
     for a, b in BONES:
         if pts[a] and pts[b]:
             cv2.line(frame, pts[a], pts[b], color, thick, cv2.LINE_AA)
     for p in pts[11:]:
         if p:
             cv2.circle(frame, p, thick + 1, (255, 255, 255), -1, cv2.LINE_AA)
-
-
-def _label(
-    frame: np.ndarray, text: str, at: tuple[int, int], color, scale: float
-) -> None:
-    x, y = at
-    cv2.circle(frame, (x, y), int(6 * scale), color, -1, cv2.LINE_AA)
-    pos = (x + int(10 * scale), y - int(8 * scale))
-    cv2.putText(
-        frame,
-        text,
-        pos,
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.6 * scale,
-        (0, 0, 0),
-        max(3, int(4 * scale)),
-        cv2.LINE_AA,
-    )
-    cv2.putText(
-        frame,
-        text,
-        pos,
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.6 * scale,
-        (255, 255, 255),
-        max(1, int(2 * scale)),
-        cv2.LINE_AA,
-    )
 
 
 def _fit(text: str, chars: int) -> str:
@@ -297,16 +284,16 @@ def _hud(
     pack: Pack, events: list[dict], t: float, active: int | None, width: int, k: float
 ) -> tuple:
     """Sport, clock, moment counter and average technique score."""
-    s = None
-    scored = [e["score"] for e in events if e["score"] is not None]
-    if scored:
-        s = sum(scored) / len(scored)
+    confirmed = [e for e in events if e.get("event_state") == "confirmed"]
+    scored = [e["score"] for e in confirmed if e["score"] is not None]
+    avg = sum(scored) / len(scored) if scored else None
     parts = [pack.label, _clock(t)]
     if active is not None and events:
         parts.append(f"moment {active + 1}/{len(events)}")
-    elif events:
-        parts.append(f"{len(events)} moments")
-    parts.append(f"avg {s:.1f}/10" if s is not None else "not scored")
+    parts.append(f"{len(confirmed)} confirmed")
+    if len(events) > len(confirmed):
+        parts.append(f"{len(events) - len(confirmed)} to review")
+    parts.append(f"avg {avg:.1f}/10" if avg is not None else "not scored")
     text = "  |  ".join(parts)
     pad = max(4, int(10 * k))
     inner = max(16.0, float(width - pad * 2))
@@ -348,29 +335,34 @@ def _banner(
     score = (
         f"Technique {score_f:.1f}/10"
         if score_f is not None
-        else "Not enough visible to score"
+        else "Technique score unavailable"
     )
     pad = max(4, int(12 * k))
     inner = max(12.0, float(width - pad * 2))
     title = f"#{e.get('index', '?')}  {kind}{result}"
     state = e.get("event_state") or ("confirmed" if e.get("confirmed") else "uncertain")
+    if state != "confirmed":
+        size = max(11, int(20 * k))
+        return _sprite(
+            [
+                (
+                    "Unreviewed candidate"
+                    if state == "candidate"
+                    else "Uncertain action",
+                    size,
+                    True,
+                    (255, 205, 60),
+                ),
+                ("Review the movement", max(9, int(15 * k)), False, MUTED),
+            ],
+            width,
+            pad,
+            wrap=False,
+            max_h=max_h,
+        )
     dense = (max_h is not None and max_h < 170 * max(k, 0.4)) or width < 260
     extreme = (max_h is not None and max_h < 110 * max(k, 0.35)) or width < 150
     honesty_lines = []
-    if state != "confirmed":
-        label = (
-            "Unreviewed candidate"
-            if state == "candidate"
-            else str(state).replace("_", " ").title()
-        )
-        honesty_lines.append(
-            (
-                _fit_px(f"Review: {label}", _font(max(9, int(14 * k)), True), inner),
-                max(9, int(14 * k)),
-                True,
-                (255, 190, 0),
-            )
-        )
     conf = e.get("confidence")
     conf_kind = e.get("confidence_kind")
     if conf is not None:
@@ -755,7 +747,7 @@ def _role_tag(frame: np.ndarray, lm, text: str, color, k: float) -> None:
         return
     h, w = frame.shape[:2]
     head = lm[0] if lm[0][2] > 0.3 else lm[11]
-    if head[2] <= 0.3:
+    if head[2] <= 0.3 or not np.isfinite(head).all():
         return
     x, y = (
         int(head[0] * w) - int(28 * k),
@@ -877,175 +869,183 @@ def render_empty(
     media: Media,
     *,
     reason: str = "No confirmed actions were detected in this clip.",
+    track: Track | None = None,
+    progress=lambda f: None,
+    cancelled=lambda: None,
 ) -> list[str]:
-    result = resolve_internal_result(result)
-    cap = cv2.VideoCapture(src)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    ok, first = cap.read()
-    cap.release()
-    if not ok:
-        first = np.zeros((720, 1280, 3), np.uint8)
-    h, w = first.shape[:2]
-    scale = min(1.0, 1080 / h)
-    size = (int(w * scale) // 2 * 2, int(h * scale) // 2 * 2)
-    if scale < 1:
-        first = cv2.resize(first, size, interpolation=cv2.INTER_AREA)
-    k = size[1] / 720
-    card = _reason_card(first, result, pack, k, reason)
-    with FFmpegWriter(out, size[0], size[1], fps, audio_from=src) as writer:
-        for _ in range(max(1, int(fps * 3.0))):
-            writer.write(card)
-    return []
+    return render(
+        src,
+        track,
+        result,
+        pack,
+        out,
+        media,
+        reason=reason,
+        progress=progress,
+        cancelled=cancelled,
+    )
 
 
 def render(
     src: str,
-    track: Track,
+    track: Track | None,
     result: dict,
     pack: Pack,
     out: str,
     media: Media,
     *,
     thumbs_dir: str | None = None,
+    reason: str | None = None,
     progress=lambda f: None,
     cancelled=lambda: None,
 ) -> list[str]:
     result = resolve_internal_result(result)
     cap = cv2.VideoCapture(src)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
-    ok, first = cap.read()
-    if not ok:
-        raise ValueError("cannot read source video")
-    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-    h, w = first.shape[:2]
-    scale = min(1.0, 1080 / h)
-    size = (int(w * scale) // 2 * 2, int(h * scale) // 2 * 2)
-    k = size[1] / 720
-    thick = max(2, int(3 * k))
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
+        ok, first = cap.read()
+        if not ok:
+            raise ValueError("cannot read source video")
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+        h, w = first.shape[:2]
+        size = _output_size(w, h)
+        k = min(size) / 720
+        thick = max(2, int(3 * k))
 
-    lm_f, present = _per_frame(track, fps, total + 1)
-    events = result["events"]
-    banner_w = int(min(size[0] * 0.94, 780 * k))
-    banner_max_h = max(int(90 * k), size[1] - int(120 * k))
-    sprites = {e["id"]: _banner(e, banner_w, k, max_h=banner_max_h) for e in events}
-    hud_w = int(min(size[0] - 32 * k, 660 * k))
-    hud_key: tuple[int, int] | None = None
-    hud = None
-    key_frames = {round(e["t"] * fps): e for e in events}
-    thumbs: list[str] = []
-    last = first
-    if thumbs_dir:
-        Path(thumbs_dir).mkdir(parents=True, exist_ok=True)
-
-    with FFmpegWriter(out, size[0], size[1], fps, audio_from=src) as writer:
-        for i in range(total):
-            ok, frame = cap.read()
-            if not ok:
-                break
-            if scale < 1:
-                frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
-            t = i / fps
-            active = next(
-                (
-                    n
-                    for n, e in enumerate(events)
-                    if e["t"] - 0.4 <= t < e["t"] - 0.4 + pack.display_s
-                ),
-                None,
+        events = [] if reason is not None else result["events"]
+        banner_w = max(16, int(min(size[0] * 0.75, 460 * max(k, 0.5))))
+        banner_max_h = max(20, min(int(size[1] * 0.22), int(140 * max(k, 0.5))))
+        banner_key = None
+        sprite = None
+        status = (
+            _sprite(
+                [
+                    (
+                        "No confirmed actions",
+                        max(10, int(17 * k)),
+                        True,
+                        (255, 205, 60),
+                    ),
+                    ("Review the original footage", max(8, int(13 * k)), False, MUTED),
+                ],
+                banner_w,
+                max(4, int(8 * k)),
+                wrap=False,
+                max_h=banner_max_h,
             )
-            if active is not None:
-                e = events[active]
-                match = e.get("matchup") or {}
-                mframe = _matchup_frame(e, t)
-                primary_lm = (
-                    np.asarray(mframe["primary"], np.float32)
-                    if mframe and mframe.get("primary")
-                    else None
-                )
-                opponent_lm = (
-                    np.asarray(mframe["opponent"], np.float32)
-                    if mframe and mframe.get("opponent")
-                    else None
-                )
-                if primary_lm is not None:
-                    _skeleton(frame, primary_lm, thick, LINE)
-                    _role_tag(
-                        frame,
-                        primary_lm,
-                        match.get("roles", {}).get("primary", ""),
-                        LINE,
-                        k,
+            if reason is not None
+            else None
+        )
+        hud_w = max(16, int(min(size[0] - 16 * k, 660 * max(k, 0.5))))
+        hud_key: tuple[int, int] | None = None
+        hud = None
+        key_frames = {round(e["t"] * fps): e for e in events}
+        event_times = np.array([e["t"] for e in events], dtype=float)
+        thumbs: list[str] = []
+        if thumbs_dir:
+            Path(thumbs_dir).mkdir(parents=True, exist_ok=True)
+
+        with FFmpegWriter(out, size[0], size[1], fps, audio_from=src) as writer:
+            for i in range(total):
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                if (frame.shape[1], frame.shape[0]) != size:
+                    frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+                t = i / fps
+                active = None
+                pos = int(np.searchsorted(event_times, t + 0.4, side="right")) - 1
+                if (
+                    pos >= 0
+                    and t < event_times[pos] - 0.4 + min(pack.display_s, 2.5)
+                    and (
+                        track is None
+                        or not any(
+                            min(t, event_times[pos])
+                            < track.t[cut]
+                            <= max(t, event_times[pos])
+                            for cut in track.cut_indices
+                        )
                     )
-                elif present[i] and not match:
-                    _skeleton(frame, lm_f[i], thick, LINE)
-                if opponent_lm is not None:
-                    _skeleton(frame, opponent_lm, thick, DEFENDER)
-                    _role_tag(
-                        frame,
-                        opponent_lm,
-                        match.get("roles", {}).get("opponent", ""),
-                        DEFENDER,
-                        k,
-                    )
-                pose = (
-                    primary_lm
-                    if primary_lm is not None
-                    else (lm_f[i] if not match else None)
-                )
-                if pose is not None:
-                    for m in e["measurements"]:
-                        a = g.anchor(m["metric"], e["side"])
-                        if (
-                            m["value"] is not None
-                            and m["score"] is not None
-                            and a is not None
-                            and pose[a, 2] > 0.3
-                        ):
-                            color = (
-                                GOOD
-                                if m["score"] >= 0.85
-                                else WARN
-                                if m["score"] >= 0.5
-                                else BAD
-                            )
-                            unit = "°" if "angle" in m["metric"] else ""
-                            _label(
+                ):
+                    active = pos
+                pose = _pose_at(track, t) if track is not None else None
+                if active is not None:
+                    e = events[active]
+                    # The selected athlete's canonical track is the sole primary pose.
+                    # Candidate events show no opponent or technique claims.
+                    if pose is not None:
+                        _skeleton(frame, pose, thick, LINE)
+                    if e.get("event_state") == "confirmed" and pose is not None:
+                        match = e.get("matchup") or {}
+                        primary = match.get("primary") or {}
+                        mframe = (
+                            _matchup_frame(e, t)
+                            if primary.get("tracked") is True
+                            else None
+                        )
+                        opponent_lm = (
+                            np.asarray(mframe["opponent"], np.float32)
+                            if mframe and mframe.get("opponent")
+                            else None
+                        )
+                        if opponent_lm is not None:
+                            _skeleton(frame, opponent_lm, thick, DEFENDER)
+                            _role_tag(
                                 frame,
-                                f"{m['value']:.0f}{unit}",
-                                (int(pose[a, 0] * size[0]), int(pose[a, 1] * size[1])),
-                                color,
+                                opponent_lm,
+                                match.get("roles", {}).get("opponent", ""),
+                                DEFENDER,
                                 k,
                             )
-                sprite = sprites[e["id"]]
-                top_y = int(80 * k)
-                bottom_y = size[1] - sprite[0].shape[0] - int(26 * k)
-                _blit(frame, sprite, int(24 * k), max(top_y, bottom_y))
-            key = (int(t), -1 if active is None else active)
-            if key != hud_key:
-                hud = _hud(pack, events, t, active, hud_w, k)
-                hud_key = key
-            _blit(frame, hud, int(16 * k), int(16 * k))
-            fill = int(size[0] * min(1.0, t * fps / total)) if total else 0
-            bar = max(3, int(4 * k))
-            cv2.rectangle(frame, (0, 0), (size[0], bar), (40, 42, 50), -1)
-            cv2.rectangle(frame, (0, 0), (fill, bar), ACCENT, -1)
-            if thumbs_dir and i in key_frames:
-                e = key_frames[i]
-                path = f"{thumbs_dir}/event_{e['index']}.jpg"
-                cv2.imwrite(
-                    path,
-                    cv2.resize(frame, (640, int(640 * size[1] / size[0]))),
-                    [cv2.IMWRITE_JPEG_QUALITY, 82],
-                )
-                thumbs.append(path)
-            writer.write(frame)
-            last = frame
-            if i % 60 == 0:
-                cancelled()
-                progress(i / total)
-        card = _end_card(last, result, pack, k)
-        for _ in range(int(fps * 2.5)):
-            writer.write(card)
-    cap.release()
+                    if active != banner_key:
+                        sprite = _banner(e, banner_w, k, max_h=banner_max_h)
+                        banner_key = active
+                    assert sprite is not None
+                    # Keep the card away from the active athlete when possible.
+                    margin = max(4, int(12 * k))
+                    x = margin
+                    if pose is not None:
+                        visible = pose[
+                            np.isfinite(pose).all(axis=1) & (pose[:, 2] > 0.3)
+                        ]
+                        if len(visible) and np.median(visible[:, 0]) < 0.5:
+                            x = max(margin, size[0] - sprite[0].shape[1] - margin)
+                    _blit(
+                        frame, sprite, x, max(0, size[1] - sprite[0].shape[0] - margin)
+                    )
+                elif status is not None:
+                    if pose is not None:
+                        _skeleton(frame, pose, max(1, thick - 1), LINE)
+                    _blit(
+                        frame,
+                        status,
+                        max(4, int(12 * k)),
+                        max(0, size[1] - status[0].shape[0] - max(4, int(12 * k))),
+                    )
+                key = (int(t), -1 if active is None else active)
+                if key != hud_key:
+                    hud = _hud(pack, events, t, active, hud_w, k)
+                    hud_key = key
+                _blit(frame, hud, int(16 * k), int(16 * k))
+                fill = int(size[0] * min(1.0, t * fps / total)) if total else 0
+                bar = max(3, int(4 * k))
+                cv2.rectangle(frame, (0, 0), (size[0], bar), (40, 42, 50), -1)
+                cv2.rectangle(frame, (0, 0), (fill, bar), ACCENT, -1)
+                if thumbs_dir and i in key_frames:
+                    e = key_frames[i]
+                    path = f"{thumbs_dir}/event_{e['index']}.jpg"
+                    cv2.imwrite(
+                        path,
+                        cv2.resize(frame, (640, int(640 * size[1] / size[0]))),
+                        [cv2.IMWRITE_JPEG_QUALITY, 82],
+                    )
+                    thumbs.append(path)
+                writer.write(frame)
+                if i % 60 == 0:
+                    cancelled()
+                    progress(i / total)
+    finally:
+        cap.release()
     return thumbs

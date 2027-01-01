@@ -173,7 +173,7 @@ function buildConfidenceDetail(
   if (confidence === null) return null
   const label =
     confidenceKind === 'tracking' || confidenceKind === 'pose'
-      ? 'Tracking confidence'
+      ? 'Pose visibility'
       : 'Event confidence'
   const base = `${label} ${formatConfidencePercent(confidence)}`
   if (

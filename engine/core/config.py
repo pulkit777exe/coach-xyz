@@ -53,6 +53,7 @@ class Settings:
     analysis_fps: float
     pose_model: str
     pose_model_path: str
+    person_model_path: str
 
     gemini_key: str
     gemini_models: tuple[str, ...]
@@ -104,6 +105,7 @@ def load() -> Settings:
         analysis_fps=_num("ANALYSIS_FPS", 12),
         pose_model=_env("POSE_MODEL", "lite"),
         pose_model_path=_env("POSE_MODEL_PATH"),
+        person_model_path=_env("PERSON_MODEL_PATH"),
         gemini_key=_env("GEMINI_API_KEY"),
         gemini_models=_list("GEMINI_MODELS", "gemini-3.8-flash,gemini-3.8-flash-lite"),
         gemini_timeout_s=_num("GEMINI_TIMEOUT_S", 240),

@@ -153,7 +153,7 @@ describe('readAnalysisSummary', () => {
     expect(
       readAnalysisSummary({ confidence: 0.8, confidence_kind: 'tracking', pose_confidence: 0.7 })
         .confidenceDetail,
-    ).toBe('Tracking confidence 80%')
+    ).toBe('Pose visibility 80%')
     expect(readAnalysisSummary({}).confidenceDetail).toBeNull()
   })
 

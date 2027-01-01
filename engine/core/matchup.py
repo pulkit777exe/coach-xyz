@@ -87,36 +87,22 @@ def _associate(samples: list[list[people.Person]]) -> list[dict]:
     return tracks
 
 
-def _peak_signal(tr: Track, pack: Pack, t: float) -> float:
-    try:
-        values, _ = motion.signal(tr, pack.signal)
-    except (IndexError, ValueError):
-        return 0.0
-    near = np.flatnonzero(np.abs(tr.t - t) <= 0.6)
-    if not len(near):
-        return 0.0
-    return float(np.nan_to_num(values[near]).max())
-
-
-def _overlap(tr: Track, box) -> float:
-    if box is None:
-        return 0.0
-    ok = np.flatnonzero(tr.valid)
-    if not len(ok):
-        return 0.0
-    return max(people.iou(tr.box[i], box) for i in ok)
-
-
-def _choose_primary(tracks: list[dict], reference, pack: Pack, t: float) -> dict:
-    """The tracked athlete when they are visible, otherwise the strongest action."""
-    if reference is not None:
-        best_overlap, best = max(
-            ((_overlap(tr["track"], reference), tr) for tr in tracks),
-            key=lambda pair: pair[0],
-        )
-        if best_overlap > 0.1:
-            return best
-    return max(tracks, key=lambda tr: _peak_signal(tr["track"], pack, t))
+def _choose_primary(tracks: list[dict], reference, t: float) -> dict | None:
+    """Associate at the event timestamp. An unrelated action is never substituted."""
+    if reference is None:
+        return None
+    ranked = []
+    for candidate in tracks:
+        tr = candidate["track"]
+        index = _nearest(tr, t, max_dt=0.2)
+        if index is not None:
+            ranked.append((people.iou(tr.box[index], reference), candidate))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    if not ranked or ranked[0][0] < 0.25:
+        return None
+    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 0.08:
+        return None
+    return ranked[0][1]
 
 
 def _nearest_index(
@@ -135,7 +121,11 @@ def _nearest_other(
 ) -> dict | None:
     if primary.get("box") is None:
         return None
-    centre = _centre(primary["box"])
+    primary_index = _nearest_index(primary["persons"], times, t)
+    if primary_index is None:
+        return None
+    primary_box = primary["persons"][primary_index].box
+    centre = _centre(primary_box)
     best, distance = None, float("inf")
     for tr in tracks:
         if tr is primary:
@@ -146,7 +136,7 @@ def _nearest_other(
         d = float(np.linalg.norm(_centre(tr["persons"][idx].box) - centre))
         if d < distance:
             best, distance = tr, d
-    return best
+    return best if distance <= MAX_OPPONENT_BODIES * _height(primary_box) else None
 
 
 def _track(
@@ -259,12 +249,11 @@ def analyse(
                 continue
 
             reference = track.box_at(c.t)
-            primary_tr = _choose_primary(tracks, reference, pack, c.t)
+            primary_tr = _choose_primary(tracks, reference, c.t)
+            if primary_tr is None:
+                continue
             primary_track = primary_tr["track"]
             p_idx = _nearest(primary_track, c.t)
-            primary_is_tracked = bool(
-                reference is not None and _overlap(primary_track, reference) > 0.1
-            )
 
             opponent_tr = None
             if found_at_event is not None and frame_at_event is not None:
@@ -312,7 +301,7 @@ def analyse(
                     p_idx,
                     c.side,
                     pack.primary_role,
-                    tracked=primary_is_tracked,
+                    tracked=True,
                 ),
                 "opponent": _role(
                     pack, opponent_track, o_idx, opp_side, pack.opponent_role

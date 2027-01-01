@@ -185,13 +185,13 @@
   "key_metrics": [
     {
       "key": "bat_speed",
-      "label": "Bat speed",
+      "label": "Image-plane wrist speed",
       "metric": "wrist_speed_peak",
       "unit": "torso/s"
     },
     {
       "key": "head_stillness",
-      "label": "Head stability",
+      "label": "Image-plane head movement",
       "metric": "head_movement",
       "unit": "torso"
     },

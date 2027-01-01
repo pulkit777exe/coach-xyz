@@ -25,7 +25,7 @@ class Candidate:
 
 def torso_px(track: Track) -> float:
     lens = []
-    for lm in track.lm[track.valid][::5]:
+    for lm in track.lm[track.observed_mask][::5]:
         n = g.torso_length(lm, track.width, track.height)
         if n > 1:
             lens.append(n)
@@ -34,7 +34,7 @@ def torso_px(track: Track) -> float:
 
 def _visible(track: Track, idx: int) -> np.ndarray:
     v = track.lm[:, idx, 3]
-    return np.nan_to_num(v) >= g.MIN_VISIBILITY
+    return (np.nan_to_num(v) >= g.MIN_VISIBILITY) & track.observed_mask
 
 
 def _speed(track: Track, idx: int, scale: float) -> np.ndarray:
@@ -43,10 +43,12 @@ def _speed(track: Track, idx: int, scale: float) -> np.ndarray:
     if len(out) < 3:
         return out
     dt = track.t[2:] - track.t[:-2]
-    out[1:-1] = np.linalg.norm(pos[2:] - pos[:-2], axis=1) / dt / scale
+    visible = _visible(track, idx)
+    valid = visible[:-2] & visible[1:-1] & visible[2:] & (dt > 0)
+    displacement = np.linalg.norm(pos[2:] - pos[:-2], axis=1)
+    np.divide(displacement, dt * scale, out=out[1:-1], where=valid)
     for cut in track.cut_indices:
-        out[max(0, cut - 1):cut + 1] = 0
-    out[~_visible(track, idx)] = 0
+        out[max(0, cut - 1) : cut + 1] = 0
     return np.nan_to_num(out)
 
 
@@ -114,7 +116,11 @@ def candidates(track: Track, pack: Pack, strict: bool = False) -> list[Candidate
         return []
     floor = pack.floor * (1.4 if strict else 1.0)
     relative = (0.5 if strict else 0.3) * float(np.percentile(positive, 95))
-    found = peaks(values, track.t, pack.min_gap_s, max(floor, relative))
+    found = [
+        i
+        for i in peaks(values, track.t, pack.min_gap_s, max(floor, relative))
+        if track.observed_mask[i]
+    ]
     return [
         Candidate(
             i=i,

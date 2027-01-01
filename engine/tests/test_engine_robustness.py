@@ -143,9 +143,9 @@ def test_result_tolerates_malformed_partial_verdicts_and_missing_fields():
     pack = _pack()
     tr = _track()
     cands = [
-        Candidate(5, 0.5, "right", 1.0),
-        Candidate(10, 1.0, "right", 0.8),
-        Candidate(15, 1.5, "left", 0.6),
+        Candidate(i=5, t=0.5, side="right", strength=1.0),
+        Candidate(i=10, t=1.0, side="right", strength=0.8),
+        Candidate(i=15, t=1.5, side="left", strength=0.6),
     ]
     # malformed verdict payloads: missing keys, wrong types, None values
     judgement = Judgement(
@@ -348,9 +348,9 @@ def test_judge_review_handles_partial_windows_and_no_shown_moments(
     tr.t = np.linspace(0, 20, 40)
     pack = _pack()
     cands = [
-        Candidate(5, 2.0, "right", 1.0),
-        Candidate(20, 10.0, "right", 0.8),
-        Candidate(35, 18.0, "right", 0.6),
+        Candidate(i=5, t=2.0, side="right", strength=1.0),
+        Candidate(i=20, t=10.0, side="right", strength=0.8),
+        Candidate(i=35, t=18.0, side="right", strength=0.6),
     ]
     measured = [{"criteria": []} for _ in cands]
     # build_proxy returns segments that exclude all candidate times
@@ -393,7 +393,7 @@ def test_judge_review_handles_partial_windows_and_no_shown_moments(
 def test_judge_invalid_structured_response_emits_f12(monkeypatch, tmp_path):
     tr = _track()
     pack = _pack()
-    cands = [Candidate(5, 0.5, "right", 1.0)]
+    cands = [Candidate(i=5, t=0.5, side="right", strength=1.0)]
     measured = [{"criteria": []}]
     monkeypatch.setattr(
         video, "build_proxy", lambda *a, **k: [video.Segment(0.0, 0.0, 2.0)]
@@ -446,7 +446,10 @@ def test_result_build_reuses_precomputed_measurements(monkeypatch):
 
     tr = _track(n=30)
     pack = _pack()
-    cands = [Candidate(10, 1.0, "right", 1.0), Candidate(20, 2.0, "right", 1.0)]
+    cands = [
+        Candidate(i=10, t=1.0, side="right", strength=1.0),
+        Candidate(i=20, t=2.0, side="right", strength=1.0),
+    ]
     # Precompute like pipeline does (before result stage).
     pre = [measure_mod.measure(tr, c.i, c.side, pack, angle="side") for c in cands]
 

@@ -275,6 +275,8 @@ def test_unavailable_when_every_model_is_blocked(monkeypatch):
     with pytest.raises(llm.Unavailable):
         m.structured("hi", dict)
     assert len(m.client.seen) == 2  # the second call never reached the API
+    with pytest.raises(llm.Unavailable):
+        llm.Gemini()  # reject before building a new review video
 
 
 def test_invalid_credentials_disable_the_model_chain_until_reconfigured(monkeypatch):

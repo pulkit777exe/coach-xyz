@@ -183,7 +183,7 @@
   "key_metrics": [
     {
       "key": "shot_speed",
-      "label": "Shot speed",
+      "label": "Image-plane wrist speed",
       "metric": "wrist_speed_peak",
       "unit": "torso/s"
     },

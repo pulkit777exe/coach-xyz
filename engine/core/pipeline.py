@@ -252,6 +252,8 @@ def run(job_id: str, params: dict) -> dict:
             sha,
             json.dumps(params.get("player"), sort_keys=True),
             s.pose_model,
+            provenance.pose_model_manifest()["sha256"],
+            provenance.person_model_manifest()["sha256"],
             s.analysis_fps,
             config.PIPELINE_VERSION,
         )
@@ -401,19 +403,24 @@ def run(job_id: str, params: dict) -> dict:
 
         with rep.stage("result") as tick:
             matchups: dict[int, dict] = {}
-            if cands:
+            confirmed_cands = [
+                c
+                for i, c in enumerate(cands)
+                if judgement.verdicts.get(i, {}).get("state") == "confirmed"
+            ]
+            if confirmed_cands:
                 matchup_key = ckpt.key(
                     "matchup",
                     track_key,
                     pack.name,
                     pack.version,
                     pack.checksum,
-                    ",".join(f"{c.i}:{c.t:.2f}" for c in cands),
+                    ",".join(f"{c.i}:{c.t:.2f}" for c in confirmed_cands),
                 )
                 matchups = _matchup_blocks(
                     src,
                     track,
-                    cands,
+                    confirmed_cands,
                     pack,
                     ckpt.path("matchup", matchup_key, ".json"),
                     tick,
@@ -490,7 +497,7 @@ def run(job_id: str, params: dict) -> dict:
                             else type(exc).__name__,
                         )
             else:
-                with rep.stage("render"):
+                with rep.stage("render") as tick:
                     issues = (out.get("quality") or {}).get("issues") or []
                     if "no_events" in issues:
                         reason = "No confirmed actions were detected in this clip."
@@ -503,7 +510,15 @@ def run(job_id: str, params: dict) -> dict:
                     try:
                         video_path = str(work / "analysis.mp4")
                         render.render_empty(
-                            src, out, pack, video_path, media, reason=reason
+                            src,
+                            out,
+                            pack,
+                            video_path,
+                            media,
+                            reason=reason,
+                            track=track,
+                            progress=tick,
+                            cancelled=rep.check,
                         )
                         _publish(job_id, store, "analysis.mp4", video_path, "video")
                     except Cancelled:

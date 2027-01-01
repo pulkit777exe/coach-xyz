@@ -51,7 +51,7 @@ const ANALYZE: Feature[] = [
   {
     icon: Sparkles,
     title: 'Video analysis pipeline',
-    body: 'Upload a clip — CoachXYZ detects every athlete, annotates form with pose overlays, and returns a scored report in about 60 seconds.',
+    body: 'Upload a clip, select a visible athlete, and review annotated movement with measurements and supported coaching feedback.',
     href: '/',
   },
   {

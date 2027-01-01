@@ -848,7 +848,12 @@ export default function AnalysisDetailClient({
                   const eventState =
                     typeof event.event_state === 'string' ? event.event_state : null
                   const stateBadge = eventStateBadgeLabel(eventState)
-                  const eventScore = typeof event.form_score === 'number' ? event.form_score : null
+                  const eventScore =
+                    event.event_state !== 'candidate' &&
+                    event.event_state !== 'uncertain' &&
+                    typeof event.form_score === 'number'
+                      ? event.form_score
+                      : null
                   return (
                     <div key={i} className="rounded-[6px] border border-border bg-background p-4">
                       <div className="flex flex-wrap items-center gap-2 mb-2">

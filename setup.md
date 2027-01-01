@@ -49,6 +49,17 @@ python -m uvicorn main:app --host 0.0.0.0 --port 8001
 `GEMINI_API_KEY` is optional for local development. Without a working provider, supported analysis paths use pose measurements, deterministic feedback and explicit review limitations. Live model review requires a valid key.
 Production (`ENVIRONMENT=production`) refuses to start without `SERVICE_TOKEN`.
 
+Docker includes the checksummed EfficientDet-Lite0 person detector. To enable the same independent body localization in a local engine installation, place the official int8 artifact in the configured `DATA_DIR/models` directory or set `PERSON_MODEL_PATH` to it. From `engine/` with the default data directory:
+
+```bash
+mkdir -p data/models
+curl -fsSL -o data/models/efficientdet_lite0.tflite \
+  https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
+echo '0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb  data/models/efficientdet_lite0.tflite' | sha256sum -c -
+```
+
+If the local model is absent or cannot be initialized, analysis uses pose-based localization.
+
 Run the test suite:
 
 ```bash

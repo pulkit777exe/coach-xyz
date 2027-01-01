@@ -28,12 +28,10 @@ rule 3 — Tailwind stock palette classes
 
 boundary — recorded, NOT guarded (outside the three rules)
   hex outside className/inline-style (first-party):
-    components/VideoPlayer.tsx ×8
     components/matches/ReceptionComparison.tsx ×1
-    (VideoPlayer paints to canvas, which cannot take var(): theme-invariant overlay scrims + getComputedStyle-resolved token fallbacks — components/VideoPlayer.colors.test.ts pins them)
   rgba() in className: components/interior/progress-bar.tsx:81 (vendored) — arbitrary shadow colour; no --shadow-* token exists, paired with the sanctioned dark:shadow-none
   literal white/black colour classes, non-dark, first-party: 3 — theme-invariant chrome (video overlays render on a black video surface in both themes)
-    components/VideoPlayer.tsx:458 bg-black
-    components/VideoPlayer.tsx:479 text-white/70
-    components/VideoPlayer.tsx:484 text-white/85
+    components/VideoPlayer.tsx:186 bg-black
+    components/VideoPlayer.tsx:206 text-white/70
+    components/VideoPlayer.tsx:211 text-white/85
   literal white/black colour classes, non-dark, vendored: 8 (registry scrim/chrome patterns)

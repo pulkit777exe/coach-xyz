@@ -38,9 +38,18 @@ def _mid(lm: np.ndarray, a: int, b: int, w: int, h: int) -> tuple[float, float] 
 
 
 def _window(track: Track, i: int, before: float, after: float) -> np.ndarray:
-    return np.flatnonzero(
-        (track.t >= track.t[i] - before) & (track.t <= track.t[i] + after)
+    indices = np.flatnonzero(
+        (track.t >= track.t[i] - before)
+        & (track.t <= track.t[i] + after)
+        & track.observed_mask
     )
+    for cut in track.cut_indices:
+        if cut <= i:
+            indices = indices[indices >= cut]
+        else:
+            indices = indices[indices < cut]
+            break
+    return indices
 
 
 def _mean_y(
@@ -204,7 +213,7 @@ def _best(values: list[float], d: MetricDef) -> tuple[float, float]:
 
 def observed_role_metrics(track: Track, pack: Pack) -> list[dict]:
     """Sample visible pose independently of unconfirmed sport events."""
-    valid = np.flatnonzero(track.valid & (track.conf >= 0.5))
+    valid = np.flatnonzero(track.observed_mask & (track.conf >= 0.5))
     if len(valid) > 60:
         valid = valid[np.linspace(0, len(valid) - 1, 60).astype(int)]
     valid = [
