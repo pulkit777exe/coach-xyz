@@ -64,9 +64,14 @@ test('anonymous playback does not trust a client-supplied identity header', asyn
 test('authorized direct playback grants are limited to the configured origin', async () => {
   vi.stubEnv('MEDIA_DIRECT_ORIGINS', 'https://private.example')
   const location = 'https://private.example/video.mp4?grant=temporary'
-  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 302, headers: { location } }))
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValue(new Response(null, { status: 302, headers: { location } }))
   vi.stubGlobal('fetch', fetchMock)
-  const result = await GET(new NextRequest('http://localhost/api/download/job-1?view=source&delivery=direct'), context)
+  const result = await GET(
+    new NextRequest('http://localhost/api/download/job-1?view=source&delivery=direct'),
+    context,
+  )
   expect(result.status).toBe(302)
   expect(result.headers.get('location')).toBe(location)
   expect(result.headers.get('referrer-policy')).toBe('no-referrer')
@@ -75,11 +80,20 @@ test('authorized direct playback grants are limited to the configured origin', a
 
 test('an unexpected direct origin falls back to the authenticated byte stream', async () => {
   vi.stubEnv('MEDIA_DIRECT_ORIGINS', 'https://private.example')
-  const fetchMock = vi.fn()
-    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://unexpected.example/video' } }))
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'https://unexpected.example/video' },
+      }),
+    )
     .mockResolvedValueOnce(new Response('video', { status: 200 }))
   vi.stubGlobal('fetch', fetchMock)
-  const result = await GET(new NextRequest('http://localhost/api/download/job-1?delivery=direct'), context)
+  const result = await GET(
+    new NextRequest('http://localhost/api/download/job-1?delivery=direct'),
+    context,
+  )
   expect(result.status).toBe(200)
   expect(await result.text()).toBe('video')
   expect(fetchMock.mock.calls[1][0]).toBe('https://backend.example/api/download/job-1')

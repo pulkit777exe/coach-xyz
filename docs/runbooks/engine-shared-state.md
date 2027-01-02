@@ -55,3 +55,5 @@ passed, and independent database/object restore preserved 13 artifact checksums.
 Six synthetic authenticated personas and a guest completed actual browser S3
 media workflows. Hosted staging, managed-provider backup/restore and capacity
 qualification remain release gates.
+
+For Neon, use the direct endpoint for `ENGINE_STATE_DATABASE_URL` because the engine owns its psycopg pool and requires startup session parameters for the dedicated schema and statement timeout. The application API can continue using the pooled Neon endpoint.

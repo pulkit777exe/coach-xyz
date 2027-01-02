@@ -313,7 +313,9 @@ async function checkRealGuestMedia(page) {
   await verifyVideo(page, completed)
   if (new URL(page.url()).pathname !== '/analyze')
     throw new Error('Guest analysis was redirected away from the public page')
-  console.log(`PASS guest: real ${storageName} upload, completed analysis, decoded playback and range read`)
+  console.log(
+    `PASS guest: real ${storageName} upload, completed analysis, decoded playback and range read`,
+  )
 
   const cancelled = await submitGuestMedia(page)
   const button = page.getByRole('button', { name: 'Cancel analysis' })

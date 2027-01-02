@@ -5,6 +5,7 @@ import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from . import config
 
@@ -60,6 +61,9 @@ def initialize() -> None:
         return
     if config.settings.storage_backend not in ("s3", "blob") and config.settings.env != "test":
         raise RuntimeError("Shared engine state requires shared object storage (blob or s3)")
+    host = urlsplit(config.settings.state_database_url).hostname or ""
+    if host.endswith(".neon.tech") and "-pooler." in host:
+        raise RuntimeError("ENGINE_STATE_DATABASE_URL requires the direct Neon endpoint; the engine manages its own connection pool")
     # psycopg connections always use the dedicated schema; no application DDL.
     pool = ConnectionPool(
         config.settings.state_database_url,
@@ -70,7 +74,7 @@ def initialize() -> None:
                 "options": "-c search_path=coachxyz_engine -c statement_timeout=30000"},
         open=False,
     )
-    pool.open(wait=True, timeout=10)
+    pool.open(wait=True, timeout=30)
     try:
         with pool.connection() as conn:
             conn.execute("select attempt_token, lease_until from jobs limit 0")

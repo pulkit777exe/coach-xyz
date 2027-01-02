@@ -128,7 +128,7 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `GEMINI_MIN_INTERVAL_S` / `GEMINI_TIMEOUT_S` / `GEMINI_THINKING_BUDGET` | engine | `2` / `240` / `0` | no |
 | `DATA_DIR` | engine | `./data` | no (persistent disk in production) |
 | `STORAGE_BACKEND` | engine | `local` (dev), `blob` (hosted), `s3` (legacy) | no |
-| `ENGINE_STATE_DATABASE_URL` | engine | empty (SQLite state) | yes for shared PostgreSQL/object-storage execution |
+| `ENGINE_STATE_DATABASE_URL` | engine | empty (SQLite state); direct/unpooled Neon URL when enabled | yes for shared PostgreSQL/object-storage execution |
 | `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT_URL` (+ AWS creds) | engine | — | yes (when `STORAGE_BACKEND=s3`) |
 | `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no (the server caps browser uploads lower: 150 MB signed in, 20 MB guest) |
 | `ENVIRONMENT` | engine | `development` | no (`production` enforces the token + CORS checks) |

@@ -15,7 +15,10 @@ afterEach(() => {
 function request(key: string, secret?: string, operation = 'get') {
   return new Request('http://localhost/api/internal/blob', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(secret ? { 'x-service-token': secret } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(secret ? { 'x-service-token': secret } : {}),
+    },
     body: JSON.stringify({ key, operation }),
   })
 }
@@ -30,8 +33,15 @@ test('Blob control plane fails closed and validates key boundaries before provid
   expect((await app.handle(request('results/job/result.json', 'fixture-service'))).status).toBe(503)
   process.env.BLOB_PRIVATE_STORE_ID = 'store_fixture'
   process.env.BLOB_PRIVATE_READ_WRITE_TOKEN = 'vercel_blob_rw_fixture_test'
-  for (const key of ['results/../secret', 'raw/session/../../object', 'results/job//secret', 'foreign/job/file']) {
+  for (const key of [
+    'results/../secret',
+    'raw/session/../../object',
+    'results/job//secret',
+    'foreign/job/file',
+  ]) {
     expect((await app.handle(request(key, 'fixture-service'))).status).toBe(400)
   }
-  expect((await app.handle(request('results/job/file', 'fixture-service', 'delete_prefix'))).status).toBe(400)
+  expect(
+    (await app.handle(request('results/job/file', 'fixture-service', 'delete_prefix'))).status,
+  ).toBe(400)
 })
