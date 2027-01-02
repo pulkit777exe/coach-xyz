@@ -10,7 +10,7 @@ export async function getNeonAuth() {
   if (!baseUrl || !secret || secret.length < 32) return null
   if (!instance) {
     const { createNeonAuth } = await import('@neon/auth/next/server')
-    instance = createNeonAuth({ baseUrl, cookies: { secret } })
+    instance = createNeonAuth({ baseUrl, cookies: { secret, sessionDataTtl: 15 } })
   }
   return instance
 }
@@ -18,7 +18,9 @@ export async function getNeonAuth() {
 export async function readSession() {
   const auth = await getNeonAuth()
   if (!auth) return null
-  const { data, error } = await auth.getSession()
+  // A signed SDK cookie may still describe a revoked session. The identity
+  // boundary always revalidates with Neon, and RSC callers dedupe per request.
+  const { data, error } = await auth.getSession({ query: { disableCookieCache: 'true' } })
   if (error || !data?.user) return null
   const user = managedUserIdentity(data.user)
   return user ? { user } : null
