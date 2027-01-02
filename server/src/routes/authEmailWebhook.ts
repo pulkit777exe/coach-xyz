@@ -168,6 +168,7 @@ export async function handleAuthEmailWebhook(
   if (Date.parse(event.event_data.expires_at) <= deps.now()) return reply(400)
 
   try {
+    const startedAt = deps.now()
     await deps.send({
       to: event.user.email,
       ...authOtpEmail(
@@ -177,6 +178,10 @@ export async function handleAuthEmailWebhook(
       ),
       idempotencyKey: `neon-otp/${event.event_id}`,
       timeoutMs: 3_500,
+    })
+    logEvent('info', 'auth_email_accepted', {
+      otp_type: event.event_data.otp_type,
+      duration_ms: Math.max(0, deps.now() - startedAt),
     })
     return reply(204)
   } catch {
