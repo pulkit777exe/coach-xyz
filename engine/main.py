@@ -127,6 +127,10 @@ async def lifespan(app: FastAPI):
         raise RuntimeError(
             "ENVIRONMENT=production forbids wildcard CORS origins; set SERVER_URL explicitly."
         )
+    if s.storage_backend not in ("local", "blob", "s3"):
+        raise RuntimeError("Unknown STORAGE_BACKEND")
+    if s.storage_backend == "blob" and (not s.blob_signer_url or not s.service_token):
+        raise RuntimeError("Blob requires BLOB_SIGNER_URL and SERVICE_TOKEN")
     try:
         instance_lock.acquire(s.data_dir)
     except instance_lock.InstanceLockError as exc:

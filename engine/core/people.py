@@ -139,6 +139,59 @@ def find_people(
     return _dedupe(people)[:max_people]
 
 
+def scan_people(
+    detector, frame: np.ndarray, found: list[Person], max_people: int = 16
+) -> list[Person]:
+    """Use independent body detections to recover small and cropped scan candidates.
+
+    A candidate still requires actual pose landmarks. Limit additional crops so
+    discovery cost remains bounded even in a full stadium.
+    """
+    found = list(found)
+    locate = getattr(detector, "person_boxes", None)
+    if locate is None:
+        return found
+    h, w = frame.shape[:2]
+    # Independent overlapping crops recover distant athletes at low resolution,
+    # even if the full frame already contains several larger detections.
+    if h < 384 and w >= 320:
+        cut = int(w * 0.6)
+        for x0, x1 in ((0, cut), (w - cut, w)):
+            found.extend(
+                _detect(
+                    detector, frame[:, x0:x1], x0, 0, w, h, max_people, relaxed=True
+                )
+            )
+        found = _dedupe(found)
+    bodies = locate(frame)
+    additional = 0
+    for body in bodies:
+        matches = sorted(
+            ((iou(p.box, body), i) for i, p in enumerate(found)), reverse=True
+        )
+        best = matches[0] if matches else (0.0, -1)
+        if best[0] >= 0.35 and (len(matches) == 1 or best[0] - matches[1][0] >= 0.10):
+            # Keep the landmark-derived geometry for an already resolved athlete.
+            # A body box is only used to recover an otherwise missing pose.
+            continue
+        if additional >= 4 or best[0] >= 0.2:
+            continue
+        bw, bh = body[2] - body[0], body[3] - body[1]
+        x0, y0 = max(0, int(body[0] - 0.25 * bw)), max(0, int(body[1] - 0.2 * bh))
+        x1, y1 = min(w, int(body[2] + 0.25 * bw)), min(h, int(body[3] + 0.2 * bh))
+        if x1 - x0 < 12 or y1 - y0 < 12:
+            continue
+        additional += 1
+        candidates = _detect(
+            detector, frame[y0:y1, x0:x1], x0, y0, w, h, 1, relaxed=True
+        )
+        if candidates:
+            person = candidates[0]
+            if iou(person.box, body) >= 0.25:
+                found.append(Person(person.lm, body, person.conf))
+    return _dedupe(found)[:max_people]
+
+
 def signature(frame: np.ndarray, box) -> np.ndarray | None:
     """Colour histogram of the torso (hue, saturation, value)."""
     x1, y1, x2, y2 = box
@@ -306,8 +359,9 @@ def scan(
     previous_scene = None
     try:
         for n, timestamp in enumerate(times):
-            t = float(timestamp)
-            cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+            index = round(float(timestamp) * fps)
+            t = index / fps
+            cap.set(cv2.CAP_PROP_POS_FRAMES, index)
             ok, frame = cap.read()
             progress(n + 1, len(times))
             if not ok:
@@ -318,17 +372,22 @@ def scan(
             ):
                 scene += 1
             previous_scene = current_scene
-            detected = find_people(detector, frame, max_people=16)
+            primary = find_people(detector, frame, max_people=16)
+            detected = scan_people(detector, frame, primary, max_people=16)
             if not detected:
                 continue
             h, w = frame.shape[:2]
             signatures = [signature(frame, person.box) for person in detected]
             matches = _associate(tracks, detected, signatures, t, gap, w, h, scene)
             frame_observations = []
+            # Keep frame selection based on the independently observed full-frame poses.
+            # Recovery candidates extend coverage without displacing a reliable anchor.
+            score = _frame_score(primary or detected, w, h)
+            is_best_frame = score > best_score
             for di, person in enumerate(detected):
                 sig = signatures[di]
                 quality = _quality(person, w, h)
-                observation = _observation(frame, person, t, sig)
+                observation = None
                 if di in matches:
                     ti = matches[di]
                     track = tracks[ti]
@@ -336,6 +395,7 @@ def scan(
                     track.last_person = person
                     track.sightings += 1
                     if quality > track.quality:
+                        observation = _observation(frame, person, t, sig)
                         track.best, track.quality = observation, quality
                     if (
                         track.appearance is not None
@@ -345,12 +405,15 @@ def scan(
                         track.appearance = 0.8 * track.appearance + 0.2 * sig
                 else:
                     ti = len(tracks)
+                    observation = _observation(frame, person, t, sig)
                     tracks.append(
                         ScanTrack(t, t, person, sig, observation, quality, scene=scene)
                     )
-                frame_observations.append((ti, observation))
-            score = _frame_score(detected, w, h)
-            if score > best_score:
+                if is_best_frame:
+                    frame_observations.append(
+                        (ti, observation or _observation(frame, person, t, sig))
+                    )
+            if is_best_frame:
                 best_frame, best_score = frame_observations, score
     finally:
         cap.release()

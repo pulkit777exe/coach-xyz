@@ -3,7 +3,7 @@ re-derive: node scripts/colourCensus.mjs   (freshness pinned by lib/__tests__/co
 
 scope
   roots: app/, components/, lib/ — *.ts/*.tsx; *.test.* and __tests__/ excluded
-  first-party files: 245 (app 63, components 107, lib 75)
+  first-party files: 246 (app 64, components 107, lib 75)
   vendored path exemption: components/9ui/, components/interior/ — 31 files
   colour utilities resolvable from @theme (--color-*): 52
 
@@ -31,7 +31,7 @@ boundary — recorded, NOT guarded (outside the three rules)
     components/matches/ReceptionComparison.tsx ×1
   rgba() in className: components/interior/progress-bar.tsx:81 (vendored) — arbitrary shadow colour; no --shadow-* token exists, paired with the sanctioned dark:shadow-none
   literal white/black colour classes, non-dark, first-party: 3 — theme-invariant chrome (video overlays render on a black video surface in both themes)
-    components/VideoPlayer.tsx:186 bg-black
-    components/VideoPlayer.tsx:206 text-white/70
-    components/VideoPlayer.tsx:211 text-white/85
+    components/VideoPlayer.tsx:321 bg-black
+    components/VideoPlayer.tsx:341 text-white/70
+    components/VideoPlayer.tsx:346 text-white/85
   literal white/black colour classes, non-dark, vendored: 8 (registry scrim/chrome patterns)

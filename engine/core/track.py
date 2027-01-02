@@ -471,8 +471,24 @@ def _selected_track(
     cropped = _follow(detector, frame, anchor_box)
     if cropped is not None:
         found.append(cropped)
-    first = max(found, key=lambda p: people.iou(p.box, anchor_box), default=None)
-    if first is None or people.iou(first.box, anchor_box) < 0.25:
+
+    def anchor_score(person):
+        overlap = people.iou(person.box, anchor_box)
+        # Partial keypoints can be inside the independently detected body.
+        intersection = np.prod(
+            np.maximum(
+                0,
+                np.minimum(person.box[2:], anchor_box[2:])
+                - np.maximum(person.box[:2], anchor_box[:2]),
+            )
+        )
+        contained = intersection / max(1.0, np.prod(person.box[2:] - person.box[:2]))
+        if contained >= 0.7 and overlap >= 0.12:
+            overlap = max(overlap, 0.25)
+        return overlap
+
+    first = max(found, key=anchor_score, default=None)
+    if first is None or anchor_score(first) < 0.25:
         raise EngineError(
             "NO_PLAYERS_DETECTED",
             "The selected athlete could not be located at the chosen frame.",

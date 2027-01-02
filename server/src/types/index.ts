@@ -299,6 +299,7 @@ export type AnalysisFailure = {
 }
 
 export type AnalysisSummary = {
+  video_export_available?: boolean
   sport: string
   action_id?: string | null
   analysis_role?: string | null

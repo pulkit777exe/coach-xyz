@@ -10,7 +10,7 @@ from core import artifacts, jobs
 from core.errors import invalid, not_found
 from core.job_params import JobRequest, build_params
 
-from .files import serve
+from .files import serve, serve_key
 
 router = APIRouter()
 
@@ -89,6 +89,15 @@ def status(job_id: str):
         if job["state"] == "cancelled"
         else None
     )
+    export = jobs.get(jobs.export_id(job_id)) if job["state"] == "completed" else None
+    video_ready = job["state"] == "completed" and (
+        artifacts.exists(job_id, "analysis.mp4")
+        or bool(
+            export
+            and export["state"] == "completed"
+            and artifacts.exists(export["id"], "analysis.mp4")
+        )
+    )
     return {
         "job_id": job_id,
         "state": state,
@@ -99,7 +108,7 @@ def status(job_id: str):
         "summary": legacy_summary(jobs.load_result(job_id))
         if job["state"] == "completed"
         else None,
-        "video_ready": job["state"] == "completed" and artifacts.exists(job_id, "analysis.mp4"),
+        "video_ready": video_ready,
         "error": err["message"] if err else None,
         "error_code": err["code"] if err else None,
         "retryable": err["retryable"] if err else True,
@@ -107,7 +116,25 @@ def status(job_id: str):
 
 
 @router.get("/download/{job_id}")
-def download(job_id: str):
-    if jobs.require(job_id)["state"] != "completed":
+def download(job_id: str, view: str = "annotated", delivery: str = "proxy"):
+    job = jobs.require(job_id)
+    if job["state"] != "completed":
         raise not_found("FILE_NOT_FOUND", "File not available.")
-    return serve(job_id, "analysis.mp4")
+    if view == "source":
+        if artifacts.exists(job_id, "source-playback.mp4"):
+            return serve(job_id, "source-playback.mp4", grant=delivery == "direct")
+        key = job["params"].get("video_key")
+        if not key:
+            raise not_found("FILE_NOT_FOUND", "Original video not available.")
+        return serve_key(key, "original.mp4", grant=delivery == "direct")
+    if view != "annotated":
+        raise not_found("FILE_NOT_FOUND", "File not available.")
+    if not artifacts.exists(job_id, "analysis.mp4"):
+        child = jobs.get(jobs.export_id(job_id))
+        if (
+            child
+            and child["state"] == "completed"
+            and child["params"].get("export_parent") == job_id
+        ):
+            return serve(child["id"], "analysis.mp4", grant=delivery == "direct")
+    return serve(job_id, "analysis.mp4", grant=delivery == "direct")

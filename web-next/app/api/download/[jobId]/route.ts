@@ -1,4 +1,5 @@
 import { readSession } from '@/lib/neonAuth'
+import { configuredOrigins } from '@/lib/securityHeaders'
 import { type NextRequest, NextResponse } from 'next/server'
 
 export const maxDuration = 60
@@ -36,15 +37,46 @@ export async function GET(request: NextRequest, context: { params: Promise<{ job
   if (legacyToken && !session?.user.sub) headers.set('x-attribution', legacyToken)
 
   try {
-    const upstream = await fetch(
+    const origins = configuredOrigins(process.env.MEDIA_DIRECT_ORIGINS ?? '')
+    const target = new URL(
       `${backend.replace(/\/$/, '')}/api/download/${encodeURIComponent(jobId)}`,
-      {
+    )
+    if (request.nextUrl.searchParams.get('view') === 'source')
+      target.searchParams.set('view', 'source')
+    if (origins.length && request.nextUrl.searchParams.get('delivery') === 'direct')
+      target.searchParams.set('delivery', 'direct')
+    const fetchMedia = () =>
+      fetch(target.toString(), {
         headers,
         cache: 'no-store',
-        redirect: 'error',
+        redirect: 'manual',
         signal: request.signal,
-      },
-    )
+      })
+    let upstream = await fetchMedia()
+    if (upstream.status === 302 && target.searchParams.get('delivery') === 'direct') {
+      const location = upstream.headers.get('location')
+      if (location) {
+        const signed = new URL(location)
+        if (origins.includes(signed.origin) && !signed.username && !signed.password) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              Location: signed.toString(),
+              'Cache-Control': 'private, no-store',
+              'Referrer-Policy': 'no-referrer',
+            },
+          })
+        }
+      }
+      target.searchParams.delete('delivery')
+      upstream = await fetchMedia()
+    }
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return NextResponse.json(
+        { message: 'Media service returned an invalid redirect.' },
+        { status: 502 },
+      )
+    }
     const responseHeaders = new Headers({
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',

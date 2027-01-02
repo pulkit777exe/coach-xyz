@@ -8,6 +8,7 @@ import { bootWorkers } from './lib/workerLifecycle'
 import { logEvent } from './lib/log'
 
 import scanRoute from './routes/scan'
+import blobRoute from './routes/blob'
 import analyzeRoute from './routes/analyze'
 import statusRoute from './routes/status'
 import downloadRoute from './routes/download'
@@ -181,6 +182,7 @@ const app = new Elysia({
   .use(healthRoute)
   .use(metricsRoute)
   .use(sportPositionsRoute)
+  .use(blobRoute)
   .use(scanRoute)
   .use(analyzeRoute)
   .use(statusRoute)

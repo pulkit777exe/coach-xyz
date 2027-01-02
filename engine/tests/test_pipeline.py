@@ -248,7 +248,7 @@ def test_outputs_are_published_as_artifacts_and_the_video_plays(video, wait, tmp
         storage.backend().path(storage.result_key("j2", "manifest.json")).read_text()
     )
     assert manifest["sport_pack"]["sha256"] and manifest["prompt"]["hash"]
-    assert manifest["stages"]["track"] == "3"
+    assert manifest["stages"]["track"] == "4"
     assert manifest["stages"]["render"] == "2"
     assert len(manifest["pipeline_contract"]) == 64
     assert manifest["checkpoints"] == {
@@ -466,3 +466,73 @@ def test_render_failure_does_not_lose_the_analysis(video, wait, monkeypatch):
     done = wait("j7")
     assert done["state"] == "completed" and done["degraded"] == ["render"]
     assert len(jobs.load_result("j7")["events"]) == 3
+
+
+def test_deferred_export_reuses_saved_pose_and_is_idempotent(video, wait, monkeypatch):
+    from core import config, video_export
+
+    monkeypatch.setattr(config.settings, "defer_annotated_render", True)
+    calls = {"count": 0}
+    original = pipeline.make_detector
+
+    def detector():
+        calls["count"] += 1
+        return original()
+
+    monkeypatch.setattr(pipeline, "make_detector", detector)
+    jobs.create("deferred-parent", params(video))
+    assert wait("deferred-parent")["state"] == "completed"
+    assert video_export.status("deferred-parent") == {
+        "state": "idle",
+        "available": True,
+    }
+    assert jobs.load_result("deferred-parent")["video_export_available"]
+    before = calls["count"]
+    state = video_export.enqueue("deferred-parent")
+    assert state["available"]
+    video_export.enqueue("deferred-parent")
+    child_id = jobs.export_id("deferred-parent")
+    assert wait(child_id)["state"] == "completed"
+    assert calls["count"] == before
+    assert video_export.status("deferred-parent") == {
+        "state": "ready",
+        "available": True,
+    }
+    assert video_export.enqueue("deferred-parent")["state"] == "ready"
+    output = storage.backend().path(storage.result_key(child_id, "analysis.mp4"))
+    assert media_video.probe(str(output)).duration == pytest.approx(
+        media_video.probe(video).duration, abs=0.1
+    )
+
+    from core import db
+
+    with db.transaction():
+        assert jobs.retire_export("deferred-parent")
+    assert jobs.get(child_id) is None and not output.exists()
+
+
+@pytest.mark.parametrize("sport", ["baseball", "hockey"])
+def test_unreviewed_synthetic_sport_pipeline_completes_without_fabricated_outcomes(
+    video, wait, monkeypatch, sport
+):
+    from core import config
+
+    monkeypatch.setattr(config.settings, "gemini_key", "")
+
+    def no_key():
+        raise llm.Unavailable("GEMINI_API_KEY is not configured")
+
+    monkeypatch.setattr(pipeline, "make_model", no_key)
+    job_id = "synthetic-" + sport
+    jobs.create(job_id, params(video, sport=sport))
+    assert wait(job_id)["state"] == "completed"
+    result = jobs.load_result(job_id)
+    assert result["sport"] == sport
+    assert result["event_detection"]["confirmed"] == 0
+    assert all(event["event_state"] != "confirmed" for event in result["events"])
+    with storage.backend().local_copy(
+        storage.result_key(job_id, "analysis.mp4")
+    ) as path:
+        assert media_video.probe(path).duration == pytest.approx(
+            media_video.probe(video).duration, abs=0.1
+        )

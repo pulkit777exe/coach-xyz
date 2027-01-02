@@ -127,8 +127,8 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `GEMINI_MODELS` | engine | `gemini-3.8-flash,gemini-3.8-flash-lite` | no |
 | `GEMINI_MIN_INTERVAL_S` / `GEMINI_TIMEOUT_S` / `GEMINI_THINKING_BUDGET` | engine | `2` / `240` / `0` | no |
 | `DATA_DIR` | engine | `./data` | no (persistent disk in production) |
-| `STORAGE_BACKEND` | engine | `local` (`s3` for S3-compatible buckets) | no |
-| `ENGINE_STATE_DATABASE_URL` | engine | empty (SQLite state) | yes for shared PostgreSQL/S3 execution |
+| `STORAGE_BACKEND` | engine | `local` (dev), `blob` (hosted), `s3` (legacy) | no |
+| `ENGINE_STATE_DATABASE_URL` | engine | empty (SQLite state) | yes for shared PostgreSQL/object-storage execution |
 | `S3_BUCKET` / `S3_REGION` / `S3_ENDPOINT_URL` (+ AWS creds) | engine | — | yes (when `STORAGE_BACKEND=s3`) |
 | `MAX_UPLOAD_MB` / `ANALYSIS_FPS` / `ENGINE_WORKERS` | engine | `500` / `12` / `1` | no (the server caps browser uploads lower: 150 MB signed in, 20 MB guest) |
 | `ENVIRONMENT` | engine | `development` | no (`production` enforces the token + CORS checks) |
@@ -157,18 +157,19 @@ Per-app: `npm run dev:server`, `npm run dev:web`. Server uses `bun`, web-next us
 | `SENTRY_DSN` | engine + server | — | no |
 | `NEXT_PUBLIC_SENTRY_DSN` | web-next | — | no (web client errors; build-time `SENTRY_AUTH_TOKEN` uploads source maps) |
 | `NEXT_PUBLIC_API_URL` | web-next | `http://localhost:8000` | yes |
-| `STORAGE_UPLOAD_ORIGINS` | web-next | empty | yes for browser-direct S3 uploads |
+| `STORAGE_UPLOAD_ORIGINS` | web-next | empty | yes for browser-direct object uploads |
 | `NEWS_LICENSED_IMAGE_SOURCES` / `NEWS_IMAGE_ORIGINS` | web-next | empty | only with publisher image reuse permission and exact HTTPS CDN origins |
 | `SERVICE_PROXY_MAX_BODY_BYTES` | web-next | `2097152` | no |
 | managed-auth vars (`NEON_AUTH_BASE_URL` / `NEON_AUTH_COOKIE_SECRET`, `APP_BASE_URL`) | web-next | — | yes (for auth) |
 
-S3 is optional. Choose storage independently of the server's PostgreSQL database.
+Vercel Private Blob is the primary hosted media backend. Choose media storage independently of PostgreSQL.
 
 | Engine configuration | Media and analysis state |
 |---|---|
 | Single instance, simplest setup | `STORAGE_BACKEND=local`, leave `ENGINE_STATE_DATABASE_URL` and `STORAGE_UPLOAD_ORIGINS` empty. Persist `DATA_DIR` across restarts. |
-| Single instance with object storage | `STORAGE_BACKEND=s3`, configure the bucket and browser upload origin. Persist `DATA_DIR` for SQLite state. |
-| Multiple engine replicas | `STORAGE_BACKEND=s3` and `ENGINE_STATE_DATABASE_URL` pointing to PostgreSQL. All replicas share the same bucket and state database. |
+| Single hosted instance | `STORAGE_BACKEND=blob`, `BLOB_SIGNER_URL` pointing to the API, and private store credentials on the API. Persist `DATA_DIR` for SQLite state. |
+| Multiple engine replicas | `STORAGE_BACKEND=blob` and `ENGINE_STATE_DATABASE_URL` pointing to PostgreSQL. All replicas share the same Blob namespace and state database. |
+| Legacy S3 installation | `STORAGE_BACKEND=s3`, configure the bucket and browser upload origin. |
 
 A host with an ephemeral filesystem needs durable storage to retain videos and
 analysis state across redeploys. For self-hosting, a persistent local volume is
@@ -179,6 +180,16 @@ analysis, with presigned browser-direct uploads (`POST /upload-intent` →
 HTTPS origin(s) returned by the presigned upload endpoint (comma-separated).
 Configure the bucket CORS policy for the web origin and POST requests. For a local
 MinIO fixture, use its exact loopback HTTP origin.
+
+### Private Blob configuration
+
+1. Create or select a private Blob store. Set `BLOB_PRIVATE_STORE_ID` and `BLOB_PRIVATE_READ_WRITE_TOKEN` on the Bun API only. Use a separate store or a distinct `BLOB_OBJECT_PREFIX` for staging.
+2. Set the engine's `STORAGE_BACKEND=blob`, `BLOB_SIGNER_URL` to the API base URL, and the shared `SERVICE_TOKEN` on API and engine. The signing endpoint fails closed without a token.
+3. Set `STORAGE_UPLOAD_ORIGINS` in the web environment to the actual signed upload origin (currently `https://vercel.com`). Set `MEDIA_DIRECT_ORIGINS` on API and web to the exact private store origin returned by a signed GET. A blank media origin retains authenticated proxy streaming.
+4. Enable `DEFER_ANNOTATED_RENDER=true` after qualifying source playback and on-demand exports. The pipeline uses the same canonical source clock for analysis and annotated rendering.
+5. Run the opt-in live Blob integration against an isolated signer namespace before switching an existing installation. Copy and checksum existing media before changing any existing storage backend. A backend change alone does not migrate stored bytes.
+
+See [Vercel Private Blob](https://vercel.com/docs/vercel-blob/private-storage) and [signed URL SDK reference](https://vercel.com/docs/vercel-blob/using-blob-sdk#signed-urls).
 
 ## VSCode Tasks
 

@@ -121,6 +121,7 @@ export type AnalysisSummaryReadModel = {
   priorityDrill: string | null
   drillCards: AnalysisSummaryDrillCard[]
   needsReview: boolean
+  videoExportAvailable: boolean
   qualityIssues: string[]
   failures: AnalysisSummaryFailure[]
   shotEvents: ShotEvent[]
@@ -478,6 +479,7 @@ export function readAnalysisSummary(input: unknown): AnalysisSummaryReadModel {
       asStringArray(summary?.top_tips),
     ),
     needsReview,
+    videoExportAvailable: summary?.video_export_available === true,
     qualityIssues: asStringArray(quality?.issues),
     failures: readFailures(summary),
     shotEvents: getShotEvents(carrier) as ShotEvent[],

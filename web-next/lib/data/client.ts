@@ -314,6 +314,7 @@ export function postPresigned(
   onProgress: (progress: UploadProgress) => void,
   transport?: Transport,
   signal?: AbortSignal,
+  method: 'POST' | 'PUT' = 'POST',
 ): Promise<void> {
   const t = transport ?? defaultTransport()
   return new Promise<void>((resolve, reject) => {
@@ -330,7 +331,7 @@ export function postPresigned(
       }
     }
     signal?.addEventListener('abort', onAbort, { once: true })
-    xhr.open('POST', url)
+    xhr.open(method, url)
     xhr.upload.addEventListener('progress', (e) => {
       if (e.lengthComputable) {
         onProgress({ phase: 'uploading', percent: Math.round((e.loaded / e.total) * 100) })
@@ -349,6 +350,11 @@ export function postPresigned(
       signal?.removeEventListener('abort', onAbort)
       reject(timeoutError())
     })
+    if (method === 'PUT') {
+      for (const [key, value] of Object.entries(fields)) xhr.setRequestHeader(key, value)
+      xhr.send(file)
+      return
+    }
     const formData = new FormData()
     for (const [key, value] of Object.entries(fields)) formData.append(key, value)
     formData.append('file', file)

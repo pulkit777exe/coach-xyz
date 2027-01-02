@@ -194,6 +194,7 @@ export type UploadIntent = {
   upload:
     | { mode: 'multipart'; scan_url: string }
     | { mode: 'presigned'; url: string; fields: Record<string, string> }
+    | { mode: 'presigned_put'; url: string; headers: Record<string, string> }
 }
 
 export const requestUploadIntent = async (
@@ -239,9 +240,21 @@ export const getDownloadStream = async (
   requestId?: string | null,
   range?: string | null,
   signal?: AbortSignal,
+  options: { view?: 'source' | 'annotated'; direct?: boolean } = {},
 ): Promise<Response> => {
   const timeoutMs = 60_000
-  return engineRequest<Response>(`/download/${engineJobId}`, {
+  const origins = new Set(
+    envString('MEDIA_DIRECT_ORIGINS')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  )
+  const direct = options.direct === true && origins.size > 0
+  const query = new URLSearchParams()
+  if (options.view === 'source') query.set('view', 'source')
+  if (direct) query.set('delivery', 'direct')
+  const suffix = query.size ? `?${query}` : ''
+  return engineRequest<Response>(`/download/${encodeURIComponent(engineJobId)}${suffix}`, {
     method: 'GET',
     requestId,
     timeoutMs,
@@ -256,6 +269,16 @@ export const getDownloadStream = async (
         const signedUrl = new URL(location)
         if (!['http:', 'https:'].includes(signedUrl.protocol)) {
           throw engineError('ENGINE_UNAVAILABLE', 'Invalid media URL.')
+        }
+        if (direct && origins.has(signedUrl.origin) && !signedUrl.username && !signedUrl.password) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              Location: signedUrl.toString(),
+              'Cache-Control': 'private, no-store',
+              'Referrer-Policy': 'no-referrer',
+            },
+          })
         }
         const media = await withTimeout(
           signedUrl.toString(),
@@ -417,5 +440,19 @@ export const getScanProgressStream = async (
     requestId,
     accept: 'text/event-stream',
     parse: async (res) => res,
+  })
+}
+
+export type VideoExportState = {
+  state: 'idle' | 'queued' | 'running' | 'ready' | 'failed' | 'cancelled' | 'unavailable'
+  available: boolean
+  progress?: number
+}
+
+export function engineVideoExport(engineJobId: string, start: boolean, requestId?: string | null) {
+  return engineRequest<VideoExportState>(`/jobs/${encodeURIComponent(engineJobId)}/export`, {
+    method: start ? 'POST' : 'GET',
+    timeoutMs: 15_000,
+    requestId,
   })
 }

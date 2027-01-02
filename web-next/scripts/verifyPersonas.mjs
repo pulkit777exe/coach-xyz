@@ -24,6 +24,7 @@ const SESSION_DIR = path.join(HERE, '..', '.personas')
 const BASE = process.env.APP_BASE_URL ?? 'http://localhost:3000'
 const guestOnly = process.argv.includes('--guest-only')
 const mediaFile = process.env.PERSONA_MEDIA_FILE
+const storageName = process.env.STORAGE_BACKEND === 'blob' ? 'Private Blob' : 'S3'
 const apiBase = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 if (mediaFile) {
   for (const url of [BASE, apiBase]) {
@@ -230,7 +231,7 @@ async function checkPersonaMedia(page, chooser, persona, want) {
   }
   await verifyVideo(page, jobId)
   console.log(
-    `PASS ${persona}: real S3 upload, analysis, authenticated decoded playback, seek and range read`,
+    `PASS ${persona}: real ${storageName} upload, analysis, authenticated decoded playback, seek and range read`,
   )
   return jobId
 }
@@ -312,7 +313,7 @@ async function checkRealGuestMedia(page) {
   await verifyVideo(page, completed)
   if (new URL(page.url()).pathname !== '/analyze')
     throw new Error('Guest analysis was redirected away from the public page')
-  console.log('PASS guest: real S3 upload, completed analysis, decoded playback and range read')
+  console.log(`PASS guest: real ${storageName} upload, completed analysis, decoded playback and range read`)
 
   const cancelled = await submitGuestMedia(page)
   const button = page.getByRole('button', { name: 'Cancel analysis' })

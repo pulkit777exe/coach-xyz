@@ -12,10 +12,14 @@ export default function AnalysisClip({
   ref,
   jobId,
   shotEvents,
+  annotatedReady = true,
+  exportAvailable = false,
 }: {
   ref?: Ref<AnalysisClipHandle>
   jobId: string
   shotEvents: ShotEvent[]
+  annotatedReady?: boolean
+  exportAvailable?: boolean
 }) {
   const headingId = useId()
   const sectionRef = useRef<HTMLElement>(null)
@@ -44,7 +48,13 @@ export default function AnalysisClip({
       <h2 id={headingId} className="mb-3 text-lead font-semibold text-foreground">
         Review the clip
       </h2>
-      <VideoPlayer ref={playerRef} jobId={jobId} shotEvents={shotEvents} />
+      <VideoPlayer
+        ref={playerRef}
+        jobId={jobId}
+        shotEvents={shotEvents}
+        initialView={annotatedReady ? 'annotated' : 'source'}
+        exportAvailable={exportAvailable}
+      />
     </section>
   )
 }

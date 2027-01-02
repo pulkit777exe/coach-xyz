@@ -38,14 +38,15 @@ export async function scanVideoWithProgress(
   // (presigned POST) and finishes with scan-from-key; on local the intent
   // carries the session/angle into the existing multipart path.
   const intent = await requestScanIntent(file, auth0Id, opts, headers, opts.signal)
-  if (intent.upload.mode === 'presigned') {
+  if (intent.upload.mode === 'presigned' || intent.upload.mode === 'presigned_put') {
     await postPresigned(
       file,
       intent.upload.url,
-      intent.upload.fields,
+      intent.upload.mode === 'presigned' ? intent.upload.fields : intent.upload.headers,
       onProgress,
       undefined,
       opts.signal,
+      intent.upload.mode === 'presigned_put' ? 'PUT' : 'POST',
     )
     onProgress({ phase: 'scanning', percent: 0 })
     return scanFromKey(intent, auth0Id, headers, opts.signal)
@@ -83,7 +84,9 @@ export type UploadIntent =
       key: string
       session_token: string
       angle: string
-      upload: { mode: 'presigned'; url: string; fields: Record<string, string> }
+      upload:
+        | { mode: 'presigned'; url: string; fields: Record<string, string> }
+        | { mode: 'presigned_put'; url: string; headers: Record<string, string> }
     }
 
 export async function requestScanIntent(

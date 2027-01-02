@@ -131,6 +131,8 @@ def video_manifest(media, sha256: str | None) -> dict:
         "fps": round(float(media.fps), 3),
         "codec": getattr(media, "codec", "") or None,
         "has_audio": bool(media.has_audio),
+        "timeline_normalized": getattr(media, "timeline_normalized", False),
+        "source_duration_s": getattr(media, "source_duration", None),
     }
 
 

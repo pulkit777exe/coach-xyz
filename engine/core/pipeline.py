@@ -13,9 +13,10 @@ past the expensive work.
 import json
 import logging
 import os
+import shutil
 import time
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -43,7 +44,9 @@ from . import (
     sports,
     stages,
     storage,
+    timeline,
     video,
+    video_export,
 )
 from .errors import Cancelled, EngineError
 from .judge import Judgement
@@ -216,6 +219,8 @@ def _matchup_blocks(
 
 
 def run(job_id: str, params: dict) -> dict:
+    if params.get("export_parent"):
+        return video_export.run(job_id, params, Reporter(job_id))
     s = config.settings
     rep = Reporter(job_id)
     store = storage.backend()
@@ -231,8 +236,9 @@ def run(job_id: str, params: dict) -> dict:
         degraded.append(component)
         jobs.degrade(job_id, component, reason)
 
-    with store.local_copy(params["video_key"]) as src:
+    with store.local_copy(params["video_key"]) as raw, ExitStack() as stack:
         with rep.stage("prepare"):
+            src = raw
             media = video.probe(src)
             sha = video.sha256_file(src)
             if params.get("sha256") and params["sha256"] != sha:
@@ -242,6 +248,9 @@ def run(job_id: str, params: dict) -> dict:
                     status=409,
                     retryable=False,
                 )
+            src, media = stack.enter_context(
+                timeline.canonical_source(raw, media, sha, rep.check)
+            )
             rep.check()
 
         sport_known = bool(params.get("sport"))
@@ -256,6 +265,8 @@ def run(job_id: str, params: dict) -> dict:
             provenance.person_model_manifest()["sha256"],
             s.analysis_fps,
             config.PIPELINE_VERSION,
+            timeline.VERSION,
+            media.timeline_normalized,
         )
         track_file = ckpt.path("track", track_key, ".npz")
         with rep.stage("track") as tick:
@@ -447,6 +458,20 @@ def run(job_id: str, params: dict) -> dict:
                 measured=measured,
                 checkpoints=ckpt.snapshot(),
             )
+            # The browser uses the exact canonical clock when the upload needed
+            # normalization or a browser-compatible codec. Raw bytes stay intact.
+            if media.timeline_normalized:
+                playback = work / "source-playback.mp4"
+                shutil.copyfile(src, playback)
+                _publish(job_id, store, "source-playback.mp4", str(playback), "video")
+            # Preserve renderer inputs independently of transient tracking cache.
+            # This is a compressed pose checkpoint, not a second copy of the video.
+            render_track = work / "render-track.npz"
+            track.save(str(render_track))
+            _publish(
+                job_id, store, "render-track.npz", str(render_track), "render_input"
+            )
+            out["video_export_available"] = True
             files = exports.write_all(out, str(work))
             overlay = work / "track.json"
             overlay.write_text(json.dumps(track.overlay(), separators=(",", ":")))
@@ -465,7 +490,7 @@ def run(job_id: str, params: dict) -> dict:
                 },
             )
 
-        if params.get("render", True):
+        if params.get("render", True) and not s.defer_annotated_render:
             if out["events"]:
                 with rep.stage("render") as tick:
                     try:

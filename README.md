@@ -13,7 +13,7 @@ CoachXYZ is an evidence-aware sports video analysis and coaching workspace for i
 
 ## Get started
 
-Follow [local setup](setup.md) to configure PostgreSQL, Neon Managed Better Auth, the engine and the web app. The engine can use persistent local storage or an S3-compatible bucket. Gemini and Resend credentials enable model review and email respectively.
+Follow [local setup](setup.md) to configure PostgreSQL, Neon Managed Better Auth, the engine and the web app. The engine can use Vercel Private Blob for hosted media, local disk for development, or an existing S3-compatible bucket. Gemini and Resend credentials enable model review and email respectively.
 
 | Component | Stack | Directory |
 | --- | --- | --- |

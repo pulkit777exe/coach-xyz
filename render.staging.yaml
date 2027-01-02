@@ -8,7 +8,7 @@ services:
     region: frankfurt
     rootDir: engine
     dockerfilePath: Dockerfile
-    # Temporary free-tier engine: local data is lost on restart/redeploy.
+    # Free-tier engine uses private Blob for durable media; scratch is ephemeral.
     plan: free
     autoDeploy: false
     healthCheckPath: /health
@@ -18,7 +18,13 @@ services:
       - key: DATA_DIR
         value: /app/data
       - key: STORAGE_BACKEND
-        value: local
+        value: blob
+      - key: BLOB_SIGNER_URL
+        sync: false
+      - key: ENGINE_STATE_DATABASE_URL
+        sync: false
+      - key: DEFER_ANNOTATED_RENDER
+        value: "true"
       - key: ENVIRONMENT
         value: production
       - key: SERVER_URL
@@ -48,6 +54,14 @@ services:
       - key: FRONTEND_URL
         value: https://coachxyz-staging.vercel.app
       - key: DATABASE_URL
+        sync: false
+      - key: BLOB_PRIVATE_STORE_ID
+        sync: false
+      - key: BLOB_PRIVATE_READ_WRITE_TOKEN
+        sync: false
+      - key: BLOB_OBJECT_PREFIX
+        value: coachxyz-staging
+      - key: MEDIA_DIRECT_ORIGINS
         sync: false
       - key: SERVICE_TOKEN
         sync: false

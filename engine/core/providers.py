@@ -45,11 +45,9 @@ class PoseDetector(Protocol):
 
 @runtime_checkable
 class ObjectStore(Protocol):
-    """Content-addressed object storage backend (local disk or S3-compatible)."""
+    """Content-addressed object storage backend (local disk, Vercel Blob or S3-compatible)."""
 
     name: str
-
-    def path(self, key: str): ...
 
     def put(self, key: str, src: str) -> None: ...
 
@@ -63,6 +61,6 @@ class ObjectStore(Protocol):
 
     def local_copy(self, key: str) -> AbstractContextManager[str]: ...
 
-    def serve(self, key: str) -> tuple[str, str]: ...
+    def serve(self, key: str, expires_in: int = 3600) -> tuple[str, str]: ...
 
     def upload_slot(self, key: str, mime: str, max_bytes: int) -> dict: ...

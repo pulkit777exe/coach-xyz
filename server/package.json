@@ -17,6 +17,7 @@
     "@elysiajs/cors": "^1.4.3",
     "@elysiajs/openapi": "^1.4.17",
     "@sentry/node": "^10.78.3",
+    "@vercel/blob": "^3.0.1",
     "elysia": "^1.4.34",
     "zod": "^4.6.6"
   },

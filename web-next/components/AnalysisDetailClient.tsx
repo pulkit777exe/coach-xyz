@@ -351,9 +351,10 @@ export default function AnalysisDetailClient({
   const scopeNote = view.scopeNote
   const recommendedAngles = view.recommendedAngles
   const movementMap = view.movementMap
-  const onSeek = data.video_ready
-    ? (seconds: number) => clipRef.current?.seekTo(seconds)
-    : undefined
+  const onSeek =
+    data.video_ready || view.videoExportAvailable
+      ? (seconds: number) => clipRef.current?.seekTo(seconds)
+      : undefined
   const chatHref = `/dashboard/analysis/${encodeURIComponent(jobId)}/chat`
 
   const truncateText = (value: string, max = 180) =>
@@ -745,8 +746,14 @@ export default function AnalysisDetailClient({
           <AnalysisQuality view={view} />
 
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-            {data.video_ready ? (
-              <AnalysisClip ref={clipRef} jobId={jobId} shotEvents={shotEvents} />
+            {data.video_ready || view.videoExportAvailable ? (
+              <AnalysisClip
+                ref={clipRef}
+                jobId={jobId}
+                shotEvents={shotEvents}
+                annotatedReady={data.video_ready}
+                exportAvailable={view.videoExportAvailable}
+              />
             ) : (
               <section className="rounded-[6px] border border-border bg-card p-6">
                 <CardHeading>Video</CardHeading>

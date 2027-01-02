@@ -4,6 +4,7 @@ import logging
 import os
 import tempfile
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -21,6 +22,17 @@ from core.scan_service import (
 router = APIRouter()
 log = logging.getLogger("engine.scan")
 CHUNK = 8 << 20
+
+
+@asynccontextmanager
+async def remote_copy(store, key):
+    # A remote download must not occupy the ASGI event loop.
+    context = store.local_copy(key)
+    path = await asyncio.to_thread(context.__enter__)
+    try:
+        yield path
+    finally:
+        await asyncio.to_thread(context.__exit__, None, None, None)
 
 
 async def _scan(
@@ -67,7 +79,7 @@ async def scan(
             raise invalid("Missing video upload")
         store = storage.backend()
         await asyncio.to_thread(store.put, key, tmp)
-        with store.local_copy(key) as path:
+        async with remote_copy(store, key) as path:
             return await _scan(key, path, token, label, digest.hexdigest())
     finally:
         if os.path.exists(tmp):
@@ -126,7 +138,7 @@ async def scan_from_key(request: Request):
             raise EngineError(
                 "FILE_TOO_LARGE", "Upload exceeds its authorized size.", status=413
             )
-        with store.local_copy(key) as path:
+        async with remote_copy(store, key) as path:
             if not 1 <= os.path.getsize(path) <= limit:
                 raise EngineError(
                     "FILE_TOO_LARGE", "Upload exceeds its authorized size.", status=413

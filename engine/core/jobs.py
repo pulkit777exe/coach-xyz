@@ -4,6 +4,7 @@ State lives in SQLite or shared PostgreSQL, so a restart picks up where it left 
 is announced as an event (see events.py); the server never has to poll.
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -87,6 +88,36 @@ def view(job: dict) -> dict:
     return out
 
 
+def export_id(parent_id: str) -> str:
+    return "export-" + hashlib.sha256(parent_id.encode()).hexdigest()
+
+
+def lock_job(job_id: str) -> None:
+    if postgres_state.enabled():
+        db.one("SELECT id FROM jobs WHERE id=? FOR UPDATE", (job_id,))
+
+
+def retire_export(parent_id: str) -> bool:
+    """Run inside the parent's deletion transaction.
+
+    Active export attempts must finish cancellation before their parent and
+    retained source can be removed. The caller commits the cancellation.
+    """
+    child_id = export_id(parent_id)
+    lock_job(child_id)
+    child = get(child_id)
+    if not child or child["params"].get("export_parent") != parent_id:
+        return True
+    if child["state"] == "running":
+        db.run("UPDATE jobs SET cancel=1 WHERE id=?", (child_id,))
+        return False
+    artifacts.delete_bytes(child_id)
+    artifacts.delete_for_job(child_id)
+    db.run("DELETE FROM events WHERE stream=?", (child_id,))
+    db.run("DELETE FROM jobs WHERE id=?", (child_id,))
+    return True
+
+
 def create(
     job_id: str, params: dict | Callable[[], dict], callback_url: str = ""
 ) -> dict:
@@ -120,7 +151,9 @@ def start_scheduler() -> None:
     if not postgres_state.enabled() or _scheduler is not None:
         return
     _scheduler_stop.clear()
-    _scheduler = threading.Thread(target=_schedule, name="engine-scheduler", daemon=True)
+    _scheduler = threading.Thread(
+        target=_schedule, name="engine-scheduler", daemon=True
+    )
     _scheduler.start()
 
 
@@ -138,7 +171,10 @@ def _schedule() -> None:
             recover_expired()
             capacity = config.settings.workers - len(active)
             if capacity > 0:
-                candidates = db.rows("SELECT id FROM jobs WHERE state='queued' ORDER BY created_at, id LIMIT ?", (capacity + len(active),))
+                candidates = db.rows(
+                    "SELECT id FROM jobs WHERE state='queued' ORDER BY created_at, id LIMIT ?",
+                    (capacity + len(active),),
+                )
                 for row in candidates:
                     job_id = row["id"]
                     if job_id not in active and len(active) < config.settings.workers:
@@ -160,7 +196,6 @@ def _heartbeat(job_id: str, token: str, stop: threading.Event) -> None:
                 return
         except Exception:
             log.exception("engine execution heartbeat failed")
-
 
 
 def set_stage(job_id: str, stage: str, progress: int) -> None:
@@ -255,10 +290,19 @@ def _finish(
             except Exception:
                 log.exception("failed to remove cancelled job artifacts: %s", job_id)
         if postgres_state.enabled():
-            db.run("UPDATE execution_attempts SET finished_at=? WHERE token=(SELECT attempt_token FROM jobs WHERE id=?)", (time.time(), job_id))
-            db.run("UPDATE jobs SET state=?, error=?, finished_at=?, lease_until=NULL WHERE id=?", (state, db.dumps(error) if error else None, time.time(), job_id))
+            db.run(
+                "UPDATE execution_attempts SET finished_at=? WHERE token=(SELECT attempt_token FROM jobs WHERE id=?)",
+                (time.time(), job_id),
+            )
+            db.run(
+                "UPDATE jobs SET state=?, error=?, finished_at=?, lease_until=NULL WHERE id=?",
+                (state, db.dumps(error) if error else None, time.time(), job_id),
+            )
         else:
-            db.run("UPDATE jobs SET state=?, error=?, finished_at=? WHERE id=?", (state, db.dumps(error) if error else None, time.time(), job_id))
+            db.run(
+                "UPDATE jobs SET state=?, error=?, finished_at=? WHERE id=?",
+                (state, db.dumps(error) if error else None, time.time(), job_id),
+            )
         if event:
             events.emit(job_id, *event)
     return state
@@ -290,18 +334,24 @@ def _run_claimed(job_id: str) -> None:
         else:
             claimed = db.run(
                 "UPDATE jobs SET state='running', started_at=?, attempts=attempts+1 "
-                "WHERE id=? AND state='queued' AND cancel=0", (started, job_id),
+                "WHERE id=? AND state='queued' AND cancel=0",
+                (started, job_id),
             ).rowcount
         if not claimed:
             return
         if attempt is not None:
-            db.run("INSERT INTO execution_attempts(token,job_id,started_at) VALUES (?,?,?)", (attempt, job_id, started))
+            db.run(
+                "INSERT INTO execution_attempts(token,job_id,started_at) VALUES (?,?,?)",
+                (attempt, job_id, started),
+            )
         events.emit(job_id, "job.started", {"attempt": job["attempts"] + 1})
     claim_context = postgres_state.claim_context(job_id, attempt) if attempt else None
     heartbeat_stop = threading.Event()
     heartbeat = None
     if attempt:
-        heartbeat = threading.Thread(target=_heartbeat, args=(job_id, attempt, heartbeat_stop), daemon=True)
+        heartbeat = threading.Thread(
+            target=_heartbeat, args=(job_id, attempt, heartbeat_stop), daemon=True
+        )
         heartbeat.start()
     outcome_state = "failed"
     try:
@@ -343,16 +393,33 @@ def recover_expired() -> int:
     """Reclaim only expired PostgreSQL attempts, never a healthy replica's work."""
     count = 0
     with db.transaction():
-        stale = db.rows("SELECT id, attempts, cancel, attempt_token FROM jobs WHERE state='running' AND (lease_until IS NULL OR lease_until <= extract(epoch from clock_timestamp())) ORDER BY created_at LIMIT 100")
+        stale = db.rows(
+            "SELECT id, attempts, cancel, attempt_token FROM jobs WHERE state='running' AND (lease_until IS NULL OR lease_until <= extract(epoch from clock_timestamp())) ORDER BY created_at LIMIT 100"
+        )
         for row in stale:
             job_id = row["id"]
-            db.run("UPDATE execution_attempts SET finished_at=? WHERE token=?", (time.time(), row["attempt_token"]))
+            db.run(
+                "UPDATE execution_attempts SET finished_at=? WHERE token=?",
+                (time.time(), row["attempt_token"]),
+            )
             if row["cancel"] or row["attempts"] >= 3:
-                error = EngineError("INTERNAL_ERROR", "Analysis worker disconnected repeatedly.", retryable=True).to_dict()
-                _finish(job_id, "cancelled" if row["cancel"] else "failed", error, ("job.failed", error))
+                error = EngineError(
+                    "INTERNAL_ERROR",
+                    "Analysis worker disconnected repeatedly.",
+                    retryable=True,
+                ).to_dict()
+                _finish(
+                    job_id,
+                    "cancelled" if row["cancel"] else "failed",
+                    error,
+                    ("job.failed", error),
+                )
             else:
                 artifacts.delete_for_job(job_id)
-                db.run("UPDATE jobs SET state='queued', lease_until=NULL, progress=0, stage='', degraded='[]' WHERE id=?", (job_id,))
+                db.run(
+                    "UPDATE jobs SET state='queued', lease_until=NULL, progress=0, stage='', degraded='[]' WHERE id=?",
+                    (job_id,),
+                )
                 events.emit(job_id, "job.queued", {"recovered": True})
             count += 1
     return count
@@ -389,9 +456,12 @@ def purge(*, preview: bool = False) -> int:
     removed = 0
     for row in old:
         with db.transaction():
+            lock_job(row["id"])
             if not db.one(
                 f"SELECT id FROM jobs WHERE id=? AND {predicate}", (row["id"], cutoff)
             ):
+                continue
+            if not retire_export(row["id"]):
                 continue
             artifacts.delete_bytes(row["id"])
             artifacts.delete_for_job(row["id"])

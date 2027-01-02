@@ -306,6 +306,7 @@ def build_summary(result: dict) -> dict:
         "tactical_summary": summary.get("tactical_summary", ""),
         "key_insights": summary.get("key_insights", []),
         "tracking_coverage": result.get("athlete", {}).get("track_coverage"),
+        "video_export_available": result.get("video_export_available", False),
         "total_events": summary["events"],
         "findings": result["findings"],
         "criteria_registry": result.get("criteria_registry", []),

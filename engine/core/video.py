@@ -21,6 +21,11 @@ class Media:
     fps: float
     has_audio: bool
     codec: str = ""
+    nominal_fps: float = 0.0
+    start_time: float = 0.0
+    rotation: int = 0
+    timeline_normalized: bool = False
+    source_duration: float | None = None
 
 
 def looks_like_video(head: bytes) -> bool:
@@ -46,7 +51,7 @@ def _ffprobe(
     path: str,
     *,
     stream: str = "v:0",
-    entries: str = "stream=avg_frame_rate,duration,codec_name:format=duration",
+    entries: str = "stream=avg_frame_rate,r_frame_rate,duration,start_time,codec_name:stream_side_data=rotation:format=duration,start_time",
 ) -> dict:
     """Probe one stream with a fixed, non-user-controlled argument set.
 
@@ -105,11 +110,32 @@ def probe(path: str, max_seconds: float = 3600) -> Media:
             "VIDEO_DECODE_FAILED", "Video must be between 1 second and 60 minutes long."
         )
     audio = _ffprobe(path, stream="a:0", entries="stream=codec_type")
+    try:
+        a, _, b = (stream.get("r_frame_rate") or "0/1").partition("/")
+        nominal_fps = float(a) / float(b or 1)
+        start_time = float(stream.get("start_time") or 0) - float(
+            info.get("format", {}).get("start_time") or 0
+        )
+        rotation = int(
+            next(
+                (
+                    d["rotation"]
+                    for d in stream.get("side_data_list", [])
+                    if "rotation" in d
+                ),
+                0,
+            )
+        )
+    except (ValueError, ZeroDivisionError, TypeError):
+        nominal_fps, start_time, rotation = 0.0, 0.0, 0
     return Media(
         duration=duration,
         fps=fps,
         has_audio=bool(audio.get("streams")),
         codec=str(stream.get("codec_name") or ""),
+        nominal_fps=nominal_fps,
+        start_time=start_time,
+        rotation=rotation,
     )
 
 

@@ -18,6 +18,8 @@ interface VideoPlayerProps {
   jobId: string
   summary?: AnalysisSummary | null
   shotEvents?: ShotEvent[]
+  initialView?: 'annotated' | 'source'
+  exportAvailable?: boolean
 }
 
 export interface VideoPlayerHandle {
@@ -73,7 +75,13 @@ function formatSeconds(seconds: number): string {
 }
 
 export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer(
-  { jobId, summary, shotEvents = summary?.shot_events ?? NO_EVENTS },
+  {
+    jobId,
+    summary,
+    shotEvents = summary?.shot_events ?? NO_EVENTS,
+    initialView = 'annotated',
+    exportAvailable = false,
+  },
   ref,
 ) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -82,10 +90,27 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [hasError, setHasError] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
-  const videoSrc = getDownloadUrl(jobId)
+  const [playbackView, setPlaybackView] = useState<'annotated' | 'source'>(initialView)
+  const [forceProxy, setForceProxy] = useState(false)
+  const resume = useRef<{ time: number; playing: boolean } | null>(null)
+  const [exportState, setExportState] = useState(initialView === 'annotated' ? 'ready' : 'idle')
+  const [exportProgress, setExportProgress] = useState(0)
+  const [requestingExport, setRequestingExport] = useState(false)
+  const [exportMessage, setExportMessage] = useState('')
+  const exportUrl = `${getDownloadUrl(jobId).split('?')[0]}/export`
+  const baseUrl = getDownloadUrl(jobId)
+  const query = new URLSearchParams()
+  if (playbackView === 'source') query.set('view', 'source')
+  query.set('delivery', forceProxy ? 'proxy' : 'direct')
+  const videoSrc = query.size ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${query}` : baseUrl
   const [videoSrcJob, setVideoSrcJob] = useState(jobId)
   if (videoSrcJob !== jobId) {
     setVideoSrcJob(jobId)
+    setPlaybackView(initialView)
+    setExportState(initialView === 'annotated' ? 'ready' : 'idle')
+    setExportProgress(0)
+    setExportMessage('')
+    setForceProxy(false)
     setHasError(false)
     setIsLoading(true)
     setCurrentTime(0)
@@ -112,6 +137,57 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       video.removeEventListener('seeked', syncTime)
     }
   }, [videoSrc])
+
+  useEffect(() => {
+    if (!exportAvailable || exportState === 'ready' || exportState === 'unavailable') return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let failures = 0
+    const poll = async () => {
+      try {
+        const response = await fetch(exportUrl, { cache: 'no-store', signal: controller.signal })
+        if (!response.ok) throw new Error('Export status unavailable')
+        const status = (await response.json()) as { state: string; progress?: number }
+        if (controller.signal.aborted) return
+        failures = 0
+        setExportMessage('')
+        setExportState(status.state)
+        setExportProgress(status.progress ?? 0)
+        if (status.state === 'queued' || status.state === 'running') timer = setTimeout(poll, 2500)
+      } catch {
+        if (controller.signal.aborted) return
+        failures += 1
+        if (failures < 4) timer = setTimeout(poll, 2500 * failures)
+        else {
+          setExportState('failed')
+          setExportMessage('Could not check export status. You can retry.')
+        }
+      }
+    }
+    // Check once on opening the page. Only active exports continue polling.
+    if (exportState === 'queued' || exportState === 'running') timer = setTimeout(poll, 2500)
+    else if (exportState === 'idle') void poll()
+    return () => {
+      controller.abort()
+      if (timer) clearTimeout(timer)
+    }
+  }, [exportAvailable, exportState, exportUrl])
+
+  const requestExport = async () => {
+    setRequestingExport(true)
+    setExportMessage('')
+    try {
+      const response = await fetch(exportUrl, { method: 'POST' })
+      if (!response.ok) throw new Error('Export request failed')
+      const status = (await response.json()) as { state: string; progress?: number }
+      setExportState(status.state)
+      setExportProgress(status.progress ?? 0)
+    } catch {
+      setExportMessage('Could not start video export. Try again.')
+    } finally {
+      setRequestingExport(false)
+    }
+  }
 
   const seekTo = useCallback(
     (time: number, play = true) => {
@@ -181,8 +257,67 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     [shotEvents],
   )
 
+  const switchView = (next: 'annotated' | 'source') => {
+    if (next === playbackView) return
+    const video = videoRef.current
+    resume.current = { time: video?.currentTime ?? 0, playing: Boolean(video && !video.paused) }
+    setPlaybackView(next)
+    setForceProxy(false)
+    setHasError(false)
+    setIsLoading(true)
+  }
+
   return (
     <div className="w-full">
+      <div
+        className="mb-2 flex gap-1 rounded-md border border-border bg-muted/40 p-1 w-fit"
+        aria-label="Video view"
+      >
+        {(['annotated', 'source'] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            disabled={mode === 'annotated' && exportState !== 'ready'}
+            aria-pressed={playbackView === mode}
+            onClick={() => switchView(mode)}
+            className={`rounded px-3 py-1.5 text-meta font-medium focus-visible:outline-2 focus-visible:outline-ring ${playbackView === mode ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+          >
+            {mode === 'annotated' ? 'Annotated' : 'Original'}
+          </button>
+        ))}
+      </div>
+      {exportAvailable && exportState !== 'ready' && exportState !== 'unavailable' ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {exportState === 'queued' || exportState === 'running' ? (
+            <span className="text-meta text-muted-foreground" role="status">
+              Preparing annotated video · {exportProgress}%
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void requestExport()}
+              disabled={requestingExport}
+              className="rounded-md border border-border bg-card px-3 py-1.5 text-meta font-medium text-foreground hover:bg-accent disabled:opacity-disabled"
+            >
+              {requestingExport ? 'Requesting…' : 'Generate annotated video'}
+            </button>
+          )}
+          {exportMessage ? (
+            <span role="status" className="text-meta text-muted-foreground">
+              {exportMessage}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {exportAvailable && initialView === 'source' && exportState === 'ready' ? (
+        <a
+          href={baseUrl}
+          download
+          className="mb-2 inline-block text-meta font-medium text-link hover:underline"
+        >
+          Download annotated video
+        </a>
+      ) : null}
       <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[6px] border border-border bg-black">
         {hasError && (
           <div
@@ -227,9 +362,27 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             setHasError(false)
             const v = videoRef.current
             if (v && isFinite(v.duration)) setDuration(v.duration)
+            if (v && resume.current) {
+              const previous = resume.current
+              resume.current = null
+              v.currentTime = Math.min(
+                previous.time,
+                Number.isFinite(v.duration) ? v.duration : previous.time,
+              )
+              if (previous.playing) void v.play().catch(() => {})
+            }
             if (v) setCurrentTime(v.currentTime || 0)
           }}
           onError={() => {
+            if (!forceProxy) {
+              const video = videoRef.current
+              resume.current ??= {
+                time: video?.currentTime ?? 0,
+                playing: Boolean(video && !video.paused),
+              }
+              setForceProxy(true)
+              return
+            }
             setIsLoading(false)
             setHasError(true)
           }}

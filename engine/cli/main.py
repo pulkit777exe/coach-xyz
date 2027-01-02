@@ -5,21 +5,20 @@ python -m cli.main video.mp4 --list-players
 """
 
 import argparse
-import hashlib
 import shutil
 import sys
 import time
 from pathlib import Path
 
-from core import config, db, events, jobs, people, pipeline, storage
+from core import config, db, events, jobs, people, pipeline, storage, timeline, video
 
 
-def stage_up(video: Path, label: str = "primary") -> tuple[str, str]:
+def stage_up(source: Path, label: str = "primary") -> tuple[str, str]:
     key = storage.raw_key("cli", label)
-    tmp = video.with_suffix(".cli-copy")
-    shutil.copy(video, tmp)
+    tmp = source.with_suffix(".cli-copy")
+    shutil.copy(source, tmp)
     storage.backend().put(key, str(tmp))
-    return key, hashlib.sha256(video.read_bytes()).hexdigest()
+    return key, video.sha256_file(str(source))
 
 
 def main() -> int:
@@ -48,11 +47,20 @@ def main() -> int:
         return 1
 
     if config.settings.state_database_url:
-        print("The local CLI requires SQLite execution state; use the HTTP service for distributed jobs.", file=sys.stderr)
+        print(
+            "The local CLI requires SQLite execution state; use the HTTP service for distributed jobs.",
+            file=sys.stderr,
+        )
         return 1
     db.conn()
-    detector = pipeline.make_detector()
-    found = people.scan(str(args.video), detector)
+    source = str(args.video)
+    with (
+        timeline.canonical_source(
+            source, video.probe(source), video.sha256_file(source)
+        ) as (canonical, _),
+        pipeline._detector() as detector,
+    ):
+        found = people.scan(canonical, detector)
     if args.list_players:
         for p in found:
             b = p["bbox"]
@@ -84,7 +92,14 @@ def main() -> int:
             "render": not args.no_render,
             "player": {
                 k: player[k]
-                for k in ("player_index", "bbox", "frame_timestamp", "signature")
+                for k in (
+                    "player_index",
+                    "bbox",
+                    "frame_timestamp",
+                    "signature",
+                    "first_seen",
+                    "last_seen",
+                )
             }
             if player
             else None,

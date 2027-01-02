@@ -321,6 +321,7 @@ export type AnalysisFailure = {
 }
 
 export type AnalysisSummary = {
+  video_export_available?: boolean
   /** Engine result contract version this summary was built from. */
   schema_version?: number
   sport: string

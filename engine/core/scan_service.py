@@ -11,7 +11,7 @@ import time
 
 import cv2
 
-from . import db, events, people, pipeline, sessions, storage, video
+from . import db, events, people, pipeline, sessions, storage, timeline, video
 from .errors import EngineError, invalid
 from .storage import RAW_KEY
 
@@ -78,7 +78,7 @@ def build_upload_intent(
     token, label = resolve_scan_session(session_token, angle)
     key = storage.raw_key(token, label)
     upload = storage.backend().upload_slot(key, mime_type, size)
-    if upload["mode"] == "presigned":
+    if upload["mode"] in ("presigned", "presigned_put"):
         db.run(
             "INSERT INTO upload_intents(key, max_bytes, expires_at) VALUES (?,?,?)",
             (key, size, time.time() + 3600),
@@ -115,20 +115,25 @@ async def run_scan(
 
     def work():
         media = video.probe(path)
-        cap = cv2.VideoCapture(path)
-        info = {
-            "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
-            "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
-            "duration": round(media.duration, 1),
-            "has_audio": media.has_audio,
-        }
-        cap.release()
-        detector = pipeline.make_detector()
-        try:
-            return info, people.scan(path, detector, progress)
-        finally:
-            if hasattr(detector, "close"):
-                detector.close()
+        with timeline.canonical_source(path, media, sha or video.sha256_file(path)) as (
+            source,
+            canonical,
+        ):
+            cap = cv2.VideoCapture(source)
+            info = {
+                "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
+                "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
+                "duration": round(canonical.duration, 1),
+                "has_audio": canonical.has_audio,
+                "timeline_normalized": canonical.timeline_normalized,
+            }
+            cap.release()
+            detector = pipeline.make_detector()
+            try:
+                return info, people.scan(source, detector, progress)
+            finally:
+                if hasattr(detector, "close"):
+                    detector.close()
 
     try:
         info, found = await asyncio.to_thread(work)
@@ -140,7 +145,8 @@ async def run_scan(
             else "Could not scan this video."
         )
         await asyncio.to_thread(
-            events.emit, stream,
+            events.emit,
+            stream,
             "scan.failed",
             {
                 "session_token": token,
@@ -155,7 +161,8 @@ async def run_scan(
         raise
 
     await asyncio.to_thread(
-        sessions.add_angle, token,
+        sessions.add_angle,
+        token,
         angle,
         {
             "video_key": key,
@@ -179,7 +186,8 @@ async def run_scan(
         },
     )
     await asyncio.to_thread(
-        events.emit, stream,
+        events.emit,
+        stream,
         "scan.completed",
         {
             "session_token": token,

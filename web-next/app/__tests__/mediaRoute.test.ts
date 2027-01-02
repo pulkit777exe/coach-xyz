@@ -60,3 +60,27 @@ test('anonymous playback does not trust a client-supplied identity header', asyn
   expect(opts.headers.has('x-verified-auth0-id')).toBe(false)
   expect(opts.headers.has('x-service-token')).toBe(false)
 })
+
+test('authorized direct playback grants are limited to the configured origin', async () => {
+  vi.stubEnv('MEDIA_DIRECT_ORIGINS', 'https://private.example')
+  const location = 'https://private.example/video.mp4?grant=temporary'
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 302, headers: { location } }))
+  vi.stubGlobal('fetch', fetchMock)
+  const result = await GET(new NextRequest('http://localhost/api/download/job-1?view=source&delivery=direct'), context)
+  expect(result.status).toBe(302)
+  expect(result.headers.get('location')).toBe(location)
+  expect(result.headers.get('referrer-policy')).toBe('no-referrer')
+  expect(fetchMock.mock.calls[0][0]).toContain('view=source&delivery=direct')
+})
+
+test('an unexpected direct origin falls back to the authenticated byte stream', async () => {
+  vi.stubEnv('MEDIA_DIRECT_ORIGINS', 'https://private.example')
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://unexpected.example/video' } }))
+    .mockResolvedValueOnce(new Response('video', { status: 200 }))
+  vi.stubGlobal('fetch', fetchMock)
+  const result = await GET(new NextRequest('http://localhost/api/download/job-1?delivery=direct'), context)
+  expect(result.status).toBe(200)
+  expect(await result.text()).toBe('video')
+  expect(fetchMock.mock.calls[1][0]).toBe('https://backend.example/api/download/job-1')
+})

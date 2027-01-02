@@ -112,9 +112,10 @@ export default function ResultsSummary({
   const failureNotes = view.failures.map(formatFailureNoteSummary).filter(Boolean)
   const shotEvents = view.shotEvents
   const findings = view.findings
-  const onSeek = status.video_ready
-    ? (seconds: number) => clipRef.current?.seekTo(seconds)
-    : undefined
+  const onSeek =
+    status.video_ready || view.videoExportAvailable
+      ? (seconds: number) => clipRef.current?.seekTo(seconds)
+      : undefined
 
   const scoreTone =
     formScore === null
@@ -188,8 +189,14 @@ export default function ResultsSummary({
 
         <AnalysisQuality view={view} />
 
-        {status.video_ready ? (
-          <AnalysisClip ref={clipRef} jobId={jobId} shotEvents={shotEvents} />
+        {status.video_ready || view.videoExportAvailable ? (
+          <AnalysisClip
+            ref={clipRef}
+            jobId={jobId}
+            shotEvents={shotEvents}
+            annotatedReady={status.video_ready}
+            exportAvailable={view.videoExportAvailable}
+          />
         ) : null}
 
         {scopeNote || angle || provenanceNote || failureNotes.length > 0 ? (

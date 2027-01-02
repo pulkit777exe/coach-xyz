@@ -34,8 +34,14 @@ export default function PlayerAnalysisDetail({ analysis }: { analysis: MyAnalysi
         </div>
       ) : (
         <>
-          {analysis.video_ready ? (
-            <AnalysisClip ref={clip} jobId={analysis.server_job_id} shotEvents={view.shotEvents} />
+          {analysis.video_ready || view.videoExportAvailable ? (
+            <AnalysisClip
+              ref={clip}
+              jobId={analysis.server_job_id}
+              shotEvents={view.shotEvents}
+              annotatedReady={analysis.video_ready}
+              exportAvailable={view.videoExportAvailable}
+            />
           ) : (
             <p className="text-muted-foreground">
               Video unavailable. Saved feedback is shown below.
@@ -76,7 +82,9 @@ export default function PlayerAnalysisDetail({ analysis }: { analysis: MyAnalysi
               <FindingsTimeline
                 findings={view.findings}
                 onSeek={
-                  analysis.video_ready ? (seconds) => clip.current?.seekTo(seconds) : undefined
+                  analysis.video_ready || view.videoExportAvailable
+                    ? (seconds) => clip.current?.seekTo(seconds)
+                    : undefined
                 }
               />
             ) : (

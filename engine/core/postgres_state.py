@@ -58,8 +58,8 @@ def initialize() -> None:
 
     if _pool is not None:
         return
-    if config.settings.storage_backend != "s3" and config.settings.env != "test":
-        raise RuntimeError("Shared engine state requires S3-compatible shared object storage")
+    if config.settings.storage_backend not in ("s3", "blob") and config.settings.env != "test":
+        raise RuntimeError("Shared engine state requires shared object storage (blob or s3)")
     # psycopg connections always use the dedicated schema; no application DDL.
     pool = ConnectionPool(
         config.settings.state_database_url,

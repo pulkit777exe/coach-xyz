@@ -91,7 +91,7 @@ Deploy `render.yaml` or create a Docker web service with `rootDir: engine`.
 | `SERVER_URL` | the production web origin (CORS) |
 | `SENTRY_DSN` | optional |
 
-For single-instance local storage, attach a persistent disk at `/app/data` when media must survive restarts. Free staging uses ephemeral SQLite and media, suitable only for disposable qualification. For shared execution select S3 and a dedicated PostgreSQL state schema following [shared engine state](engine-shared-state.md). Verify:
+For single-instance local storage, attach a persistent disk at `/app/data` when media must survive restarts. Free staging uses a dedicated Private Blob namespace for durable media and ephemeral scratch. Provision the engine execution schema before enabling shared state. For hosted execution select Blob and a dedicated PostgreSQL state schema following [shared engine state](engine-shared-state.md). Verify:
 
 ```bash
 curl -s https://<engine>/health

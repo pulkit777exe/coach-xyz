@@ -1,7 +1,7 @@
 # Shared engine execution state
 
 The default engine still uses SQLite and a single process per persistent data
-directory. PostgreSQL runtime mode is opt-in and requires shared S3-compatible
+directory. PostgreSQL runtime mode is opt-in and requires shared Vercel Private Blob or S3-compatible
 storage. It uses the existing API and preserves stable server and engine job IDs.
 
 ## Provisioning and cutover
@@ -15,7 +15,7 @@ storage. It uses the existing API and preserves stable server and engine job IDs
    and run `cd engine && python -m cli.migrate_state` with migration privileges.
    Runtime startup checks migration checksums and fails closed for a missing or
    inconsistent schema. Use a runtime identity with only necessary privileges.
-4. Set `STORAGE_BACKEND=s3`, the bucket, regional endpoint and scoped credentials.
+4. For hosted media set `STORAGE_BACKEND=blob` and `BLOB_SIGNER_URL` on each engine. Configure the private store credentials and environment-specific namespace on the API. Existing S3 installations may use `STORAGE_BACKEND=s3` with their bucket, endpoint and scoped credentials.
    Configure the web tier `STORAGE_UPLOAD_ORIGINS` with the exact presigned
    POST origin(s), and configure the bucket CORS policy for the web origin.
    Start one engine with a unique writable `DATA_DIR` and verify `/health/deep`,

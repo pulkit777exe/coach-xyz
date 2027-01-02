@@ -13,10 +13,10 @@ flowchart LR
     API --> DB[(PostgreSQL application state and jobs)]
     API --> Engine[FastAPI analysis engine]
     Engine --> State[(SQLite or PostgreSQL execution state)]
-    Engine --> Media[(Local volume or S3-compatible storage)]
+    Engine --> Media[(Vercel Private Blob / local volume / S3)]
     Engine --> Models[MediaPipe and Gemini]
     API --> Email[Resend]
-    Browser -. Presigned S3 upload .-> Media
+    Browser -. Scoped direct upload .-> Media
 ```
 
 | Tier | Responsibilities |
@@ -44,14 +44,14 @@ DDL is defined in `server/migrations/` with a checksummed migration ledger and s
 
 API workers claim PostgreSQL jobs using `FOR UPDATE SKIP LOCKED`, renew expiring leases and fence writes by attempt. Durable retries, status reconciliation and outbox delivery preserve state across restarts. Shared PostgreSQL rate limits are configurable for multi-instance APIs. The default limiter is in-process.
 
-The engine owns its separate scan sessions, jobs, events and checkpoints. SQLite and local media under `DATA_DIR` are the simplest single-instance configuration. A single engine can also use S3 media. Multiple engines sharing execution require a provisioned PostgreSQL execution schema and common S3-compatible storage, with per-process scratch directories and fenced publication. See [shared engine state](docs/runbooks/engine-shared-state.md), [scaling](SCALING.md) and [recovery](docs/runbooks/disaster-recovery.md).
+The engine owns its separate scan sessions, jobs, events and checkpoints. SQLite and local media under `DATA_DIR` are the simplest single-instance configuration. Hosted engines use Vercel Private Blob through the API control-plane signer. Legacy S3 media remains supported. Multiple engines sharing execution require a provisioned PostgreSQL execution schema and common Blob or S3-compatible storage, with per-process scratch directories and fenced publication. See [shared engine state](docs/runbooks/engine-shared-state.md), [scaling](SCALING.md) and [recovery](docs/runbooks/disaster-recovery.md).
 
 ## 3. Analysis request flows
 
 ### Upload and scan
 
 1. The web prepares an upload and obtains signed attribution for authenticated users.
-2. For local storage the API streams multipart upload to the engine. For S3-compatible storage it requests a presigned upload intent and the browser uploads directly to the bucket. Scan-from-key validates the upload and returns the scan session and detected athlete candidates.
+2. For local storage the API streams multipart upload to the engine. For Private Blob or S3 it requests an upload intent and the browser uploads directly to object storage. The API issues operation-scoped Blob URLs, and the engine streams video bytes directly from Blob. Scan-from-key validates the upload and returns the scan session and detected athlete candidates.
 3. The user selects an athlete, sport/role and camera angle where applicable. The scan session links to the raw media object and supports expiry and cleanup.
 
 ### Admission and analysis

@@ -41,6 +41,7 @@ class Settings:
 
     data_dir: Path
     storage_backend: str
+    blob_signer_url: str
     state_database_url: str
     state_pool_size: int
     lease_seconds: int
@@ -50,6 +51,7 @@ class Settings:
     max_upload_bytes: int
 
     workers: int
+    defer_annotated_render: bool
     analysis_fps: float
     pose_model: str
     pose_model_path: str
@@ -94,6 +96,7 @@ def load() -> Settings:
         cors_origins=_list("SERVER_URL", "http://localhost:8000"),
         data_dir=data_dir.resolve(),
         storage_backend=_env("STORAGE_BACKEND", "local").lower(),
+        blob_signer_url=_env("BLOB_SIGNER_URL"),
         state_database_url=_env("ENGINE_STATE_DATABASE_URL"),
         state_pool_size=max(4, int(_num("ENGINE_STATE_POOL_SIZE", 8))),
         lease_seconds=max(10, int(_num("ENGINE_LEASE_SECONDS", 120))),
@@ -102,6 +105,8 @@ def load() -> Settings:
         s3_endpoint=_env("S3_ENDPOINT_URL"),
         max_upload_bytes=int(_num("MAX_UPLOAD_MB", 500)) * 1024 * 1024,
         workers=max(1, int(_num("ENGINE_WORKERS", 1))),
+        defer_annotated_render=_env("DEFER_ANNOTATED_RENDER").lower()
+        in ("1", "true", "yes"),
         analysis_fps=_num("ANALYSIS_FPS", 12),
         pose_model=_env("POSE_MODEL", "lite"),
         pose_model_path=_env("POSE_MODEL_PATH"),

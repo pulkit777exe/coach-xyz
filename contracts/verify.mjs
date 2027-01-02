@@ -168,7 +168,7 @@ check(
 )
 
 const upload = read('api/upload.v1.json')
-check(Array.isArray(upload.upload_modes) && upload.upload_modes.length === 2, 'upload.v1 upload_modes mismatch')
+check(Array.isArray(upload.upload_modes) && upload.upload_modes.length === 3 && ['multipart', 'presigned', 'presigned_put'].every((mode) => upload.upload_modes.includes(mode)), 'upload.v1 upload_modes mismatch')
 for (const mode of upload.upload_modes) {
   const fields = upload[`${mode}_fields`]
   check(Array.isArray(fields) && fields.includes('mode'), `upload.v1 missing ${mode}_fields`)

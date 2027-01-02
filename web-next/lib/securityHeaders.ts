@@ -13,7 +13,7 @@ const SENTRY_CONNECT = [
 ]
 
 /** Direct presigned uploads may connect only to explicitly configured object-store origins. */
-function configuredOrigins(configured: string): string[] {
+export function configuredOrigins(configured: string): string[] {
   const origins = new Set<string>()
   for (const entry of configured.split(',')) {
     const value = entry.trim()
@@ -48,7 +48,12 @@ function configuredOrigins(configured: string): string[] {
  */
 export function buildCsp(
   nonce: string,
-  opts: { dev?: boolean; storageUploadOrigins?: string; newsImageOrigins?: string } = {},
+  opts: {
+    dev?: boolean
+    storageUploadOrigins?: string
+    newsImageOrigins?: string
+    mediaOrigins?: string
+  } = {},
 ): string {
   const dev = opts.dev ?? isDev
   const scriptSrc = [
@@ -61,10 +66,15 @@ export function buildCsp(
   ]
   if (dev) scriptSrc.push("'unsafe-eval'")
 
+  const mediaOrigins = configuredOrigins(
+    opts.mediaOrigins ?? process.env.MEDIA_DIRECT_ORIGINS ?? '',
+  )
+
   const connectSrc = [
     "'self'",
     ...SENTRY_CONNECT,
     API_PROXY,
+    ...mediaOrigins,
     ...configuredOrigins(opts.storageUploadOrigins ?? process.env.STORAGE_UPLOAD_ORIGINS ?? ''),
   ]
   if (dev) connectSrc.push('http://localhost:*', 'ws://localhost:*')
@@ -81,7 +91,7 @@ export function buildCsp(
     `img-src 'self' data: blob: https://s.gravatar.com https://*.googleusercontent.com https://*.githubusercontent.com${newsImageOrigins.length ? ` ${newsImageOrigins.join(' ')}` : ''}`,
     `connect-src ${connectSrc.join(' ')}`,
     "worker-src 'self' blob:",
-    "media-src 'self' blob:",
+    `media-src 'self' blob:${mediaOrigins.length ? ` ${mediaOrigins.join(' ')}` : ''}`,
     "object-src 'none'",
     "frame-src 'none'",
     "frame-ancestors 'none'",
